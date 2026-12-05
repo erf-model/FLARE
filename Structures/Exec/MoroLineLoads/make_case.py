@@ -73,7 +73,7 @@ def parse(argv=None):
     ap.add_argument("--extra-spans", type=int, default=2, help="spans beyond 16/3 and beyond 16/5, in [0, 3]")
     ap.add_argument("--segments", type=int, default=40, help="segments per span, in [2, 400]")
     ap.add_argument("--dt", type=float, default=0.05, help="time step (s), in (0, 1], dividing 1 s")
-    ap.add_argument("--time", type=float, default=120.0, help="length of the run (s), in [40, 3600]")
+    ap.add_argument("--time", type=float, default=120.0, help="length of the run (s), a whole number of seconds in [40, 3600]")
     ap.add_argument("--without-fft", action="store_true", help="erf.use_fft = false, for an ERF built without FFT")
     a = ap.parse_args(argv)
     if not 0.0 <= a.direction <= 360.0:
@@ -82,8 +82,10 @@ def parse(argv=None):
         ap.error("--speed must be in [0, 60] m/s")
     if not 0.0 < a.cd <= 2.0:
         ap.error("--cd must be in (0, 2]")
-    if not (0.0 < a.EA < 1.0e10 and 0.0 < a.insulator_mass <= 1000.0):
-        ap.error("--EA must be in (0, 1e10) N and --insulator-mass in (0, 1000] kg")
+    if not 0.0 < a.EA < 1.0e10:
+        ap.error("--EA must be in (0, 1e10) N")
+    if not 0.0 < a.insulator_mass <= 1000.0:
+        ap.error("--insulator-mass must be in (0, 1000] kg")
     if not 0.5 < a.air_density <= 1.5:
         ap.error("--air-density must be in (0.5, 1.5] kg/m^3")
     if not 0 <= a.extra_spans <= 3:
@@ -92,8 +94,9 @@ def parse(argv=None):
         ap.error("--segments must be in [2, 400]")
     if not 0.0 < a.dt <= 1.0 or abs(1.0 / a.dt - round(1.0 / a.dt)) > 1.0e-9:
         ap.error("--dt must be in (0, 1] s and divide 1 s (the diagnostics are written every 1 s)")
-    if not 40.0 <= a.time <= 3600.0:
-        ap.error("--time must be in [40, 3600] s (the loads are averaged over the last 20 s)")
+    if not 40.0 <= a.time <= 3600.0 or a.time != math.floor(a.time):
+        ap.error("--time must be a whole number of seconds in [40, 3600] (the nodes are written every 1 s"
+                 " and the loads averaged over the last 20 s)")
     return a
 
 

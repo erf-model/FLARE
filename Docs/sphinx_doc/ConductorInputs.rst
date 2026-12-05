@@ -218,7 +218,7 @@ wind, which bend under their loads when the type has a ``frequency`` or a frame
 |                                                           | domain bottom                                            | <                    |                          |
 |                                                           |                                                          | geometry.prob_lo[2]  |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.prescribed_velocity**                        | a uniform wind at every line node and every tower drag   | 3 Reals              | none (the flow is        |
+| **conductors.prescribed_velocity**                        | a uniform wind at every line node and every tower drag   | 3 finite Reals       | none (the flow is        |
 |                                                           | node (m/s) instead of the flow's, for testing            |                      | sampled at the nodes)    |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.stats_start**                                | time (s) from which the running statistics start: of     | Real >= 0            | 0                        |

@@ -84,8 +84,10 @@ def parse(argv=None):
         ap.error("--z0 must be in (0, 1] m")
     if a.seed < 0:
         ap.error("--seed must be >= 0")
-    if a.dt < 0.0 or a.time < 0.0:
-        ap.error("--dt and --time must be >= 0")
+    if not (a.dt >= 0.0 and math.isfinite(a.dt)):
+        ap.error("--dt must be a finite number >= 0 s")
+    if not (a.time >= 0.0 and math.isfinite(a.time)):
+        ap.error("--time must be a finite number >= 0 s")
     if not 0.0 < a.average <= 600.0:
         ap.error("--average must be in (0, 600] s")
     return a
@@ -220,7 +222,7 @@ def main(argv=None):
     d.append("conductors.diagnostics_dir = conductors")
     if a.mode == "prescribed":
         d.append("conductors.prescribed_velocity = %g 0. 0." % a.wind)
-        d.append("conductors.diagnostics_int     = 20")
+        d.append("conductors.diagnostics_int     = %d" % max(1, int(round(1.0 / dt))))   # every 1 s when dt divides 1 s
     else:
         d.append("conductors.diagnostics_int     = %d" % max(1, int(round(1.0 / dt))))
         d.append("conductors.gust_type = random")
