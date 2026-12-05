@@ -245,6 +245,30 @@ of slack and 20 segments in air of density 1.2 kg/m^3 (the unit tests
   :math:`\arctan(f/w)` within 0.02 degrees. The CTest
   ``SingleSpanMa2020_MeanTension`` allows 0.01 % against the chain and 1.5 %
   against the catenary.
+* through ERF, tower 16/4 of Bonneville Power Administration's Moro field
+  test (Kadaba 1988, Texas Tech PhD thesis,
+  https://hdl.handle.net/2346/10112; Mehta and Kadaba 1990, J. Wind Eng.
+  Ind. Aerodyn. 36, 329-338; ``Structures/Exec/MoroLineLoads``): three
+  twin-Chukar phases on 3.8 m strings over five suspension towers with the
+  spans and low points of the thesis's Fig. 9, a uniform wind handed to
+  every node, the loads read from the 16/4 strings' top segments. In still
+  air the vertical load is the weight of the conductor between the low
+  points (its unstretched arc) plus three quarters of the string (MoorDyn
+  reports a string end's tension from its top segment) within 0.01 %; in
+  record N08's wind (19.3 m/s, yaw 1 degree) and N05's (15.0 m/s, yaw 11
+  degrees) the transverse load is the drag on half the arcs either side,
+  three quarters of the string's drag and the pull of the neighbouring
+  strings' larger swing within 0.2 %. With :math:`C_D = 1` the runs carry
+  1.4 to 1.5 times the measured mean loads of the 11 records within 22
+  degrees of normal. The drag coefficient that matches them, 0.65 to 0.71
+  on average, lies 0.02 to 0.03 below the thesis's effective force
+  coefficients in every record once those are put on the same basis (the
+  wind normal to the line and the span the drag acts on), about the share
+  of the string's drag and the neighbours' pull, which the thesis counts as
+  the conductor's. The CTest ``MoroLineLoads_Steady`` allows 0.1 % on the
+  vertical and 0.5 % on the transverse load. We thank Bonneville Power
+  Administration for the field program and R. Kadaba and K. C. Mehta for
+  the published records.
 
 The blowout and swing period agree within 0.1 %, the string swing within
 0.3 % and the still-air sag within 0.11 %; the tests allow 1 % (0.5 % for the
