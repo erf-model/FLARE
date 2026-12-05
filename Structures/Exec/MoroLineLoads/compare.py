@@ -60,10 +60,9 @@ def run(a):
     records = site.read_records()
     if a.records == "cf":
         records = site.cf_records(records)
-    os.makedirs(a.out, exist_ok=True)
-    with open(os.path.join(a.out, "compare.json"), "w") as f:
-        json.dump({"cd": a.cd, "records": [r["record"] for r in records]}, f)
-    launch = shlex.split(a.launcher)
+    # Every finished run is checked against this call's options before anything is written, so a
+    # refused call leaves compare.json, and the runs it describes, as they were.
+    todo = []
     for r, height, speed in decks(records):
         rd = os.path.join(a.out, "%s_%s" % (r["record"], height))
         args = deck_args(a, rd, r, speed)
@@ -75,6 +74,12 @@ def run(a):
                 diff = sorted(k for k in set(have) | set(want) if have.get(k) != want.get(k))
                 raise SystemExit("compare: %s was run with other options (%s); give another --out" % (rd, ", ".join(diff)))
             continue
+        todo.append((r, height, rd, args))
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(a.out, "compare.json"), "w") as f:
+        json.dump({"cd": a.cd, "records": [r["record"] for r in records]}, f)
+    launch = shlex.split(a.launcher)
+    for r, height, rd, args in todo:
         subprocess.run([sys.executable, "-I", os.path.join(HERE, "make_case.py")] + args, check=True, stdout=subprocess.DEVNULL)
         with open(os.path.join(rd, "log"), "w") as log:
             p = subprocess.run(launch + [os.path.abspath(a.exe), "inputs"], cwd=rd, stdout=log, stderr=subprocess.STDOUT)
@@ -101,6 +106,9 @@ def table(a):
             height = "central" if p == "central" else "outer"
             speed = r["v_23p8"] if p == "central" else r["v_15p7"]
             rd = os.path.join(a.out, "%s_%s" % (name, height))
+            if not os.path.exists(os.path.join(rd, "done")):
+                raise SystemExit("compare: %s has not finished (no done marker); rerun `compare.py run` with"
+                                 " compare.json's options (Cd %g)" % (rd, cd))
             with open(os.path.join(rd, "case.json")) as f:
                 case = json.load(f)
             if case["cd"] != cd or case["air_density"] != AIR:

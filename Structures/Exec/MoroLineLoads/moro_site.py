@@ -20,9 +20,10 @@ point stands a (cosh(x_h / a) - 1) above it. The central phase, 8.4 m higher at 
 the outer phases at 16/5, then puts its low point 267.3 m south of 16/4 only for a = 1392.6 m
 (solve_catenary_parameter). The heights of 16/3 then follow from the north low point, 134.4 m for
 every phase. Kadaba's horizontal tension, 45 kN per subconductor at 60 F (p. 81), gives a = 1480 m,
-6 % more, with which Fig. 9's low points would lie at 242.4 m and 270.0 m. His sags of 6.3 m and
-21.0 m (p. 87) are reproduced by neither: the drawing's a gives 6.49 m and 20.98 m below 16/4. The
-drawing's a is used here, as it puts the low points where Fig. 9 shows them. It is sensitive to the
+6 % more, with which Fig. 9's low points would lie at 242.4 m and 270.0 m. Of his sags of 6.3 m and
+21.0 m (p. 87), the drawing's a reproduces the south one (20.97 m below 16/4) and misses the north
+one by 3 % (6.49 m); a = 1480 m gives 6.11 m and 19.7 m at the same low points. The drawing's a
+is used here, as it puts the low points where Fig. 9 shows them. It is sensitive to the
 figure's rounding: 0.05 m on 267.3 m, 241.4 m or 8.4 m moves it by 3 m, 3 m or 8 m.
 """
 import csv

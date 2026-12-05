@@ -261,12 +261,14 @@ of slack and 20 segments in air of density 1.2 kg/m^3 (the unit tests
   strings' larger swing within 0.2 %. With :math:`C_D = 1` the runs carry
   1.4 to 1.5 times the measured mean loads of the 11 records within 22
   degrees of normal. The drag coefficient that matches them, 0.65 to 0.71
-  on average, lies 0.02 to 0.03 below the thesis's effective force
-  coefficients in every record once those are put on the same basis (the
-  wind normal to the line and the span the drag acts on), about the share
-  of the string's drag and the neighbours' pull, which the thesis counts as
-  the conductor's. The CTest ``MoroLineLoads_Steady`` allows 0.1 % on the
-  vertical and 0.5 % on the transverse load. We thank Bonneville Power
+  on average (with sea-level air; the site is 686 m up), lies 0.03 to 0.04
+  below the thesis's effective force coefficients in every record once
+  those are recomputed from its loads (Table 9) and put on the same basis
+  (the wind normal to the line and the span the drag acts on), about the
+  share of the string's drag and the neighbours' pull, which the thesis
+  counts as the conductor's; its printed coefficients (Table 10) lie 0.7 to
+  2.4 % below the recomputed ones. The CTest ``MoroLineLoads_Steady``
+  allows 0.1 % on the vertical and 0.5 % on the transverse load. We thank Bonneville Power
   Administration for the field program and R. Kadaba and K. C. Mehta for
   the published records.
 
@@ -430,7 +432,11 @@ these are the numbers a turbulent-wind run is judged on. With
 ``node_output_int`` every node of every line (the ``node`` column counts
 from 0: the spans' nodes from ``end_a``, then each string's from its top;
 position, clearance, tension, wind and drag) is written to
-``<output_root>_nodes.dat`` for plotting the line's shape.
+``<output_root>_nodes.dat`` for plotting the line's shape. The ``tension`` is the
+magnitude of MoorDyn-C's ``getNodeTen`` (damping included): for an interior node
+the mean of its two segments' tension vectors, for a line's end node, such as a
+string's top, its end segment's, which leaves out the weight and drag of the
+end node itself.
 ``<diagnostics_dir>/total_load.dat`` holds, every ``diagnostics_int`` steps,
 the air's drag on all lines and all lattice towers (``drag_x``, ``drag_y``,
 ``drag_z``, N, ERF frame), the force they put into the air (``force_on_air_x``

@@ -31,7 +31,8 @@ not in this case yet (see Not covered below).
 | Horizontal tension | 42.35 kN per subconductor, the catenary that puts the low points where Fig. 9 shows them | ours, from Fig. 9 (Kadaba p. 81 gives 45 kN) |
 | Heights of 16/3 and 16/5 | from the same catenary | ours, from Fig. 9 |
 | Bundle | one line, diameter 2 x 40.7 mm, as Kadaba's analysis (p. 80); no shelter of the leeward subconductor | Kadaba p. 80 |
-| Drag coefficient | 1.0 by default (`--cd`) | Chukar wind-tunnel data lie near 0.8 to 0.85 at these Reynolds numbers (EPRI TR-106278, Fig. 3-3, read by eye) |
+| Drag coefficient | 1.0 by default (`--cd`) | Chukar wind-tunnel data lie near 0.8 to 0.85 at these Reynolds numbers (EPRI TR-106278, Fig. 3-3, read by eye); the same report's Example 1 (Sec. 5.2) takes 0.93 as Chukar's actual coefficient |
+| Air density | 1.225 kg/m³ (`--air-density`) | **assumed**, sea level; Kadaba uses 1.2253 (p. 80). The site is 686 m up (USGS 3DEP), where at the standard atmosphere's pressure there (93 kPa) air of 0 to 10 °C is 3 to 6 % less dense: cd_match below scales as 1/density and would rise by 3 to 7 % |
 | Axial stiffness EA | 1.26e8 N for the bundle | the 3.0e7 N that `SingleSpanMa2020` takes for Drake (462.7 mm², Ma et al. 2020 Table 3) scaled by Chukar's 975.4 mm² (84 x 3.7 mm and 19 x 2.2 mm, Kadaba p. 43), doubled; **not a supplier figure** |
 | String mass, disc diameter, drag coefficient | 150 kg, 0.254 m, 1.0 | **assumed**; Kadaba gives none of them (the diameter and drag coefficient are the model's defaults) |
 | Line beyond 16/3 and 16/5 | 2 more spans each way, straight, repeating the neighbouring span | **assumed**; Kadaba shows only 16/3 to 16/5 |
@@ -68,13 +69,18 @@ K. C. Mehta:
 
 We thank Bonneville Power Administration for the field program and Dr. Kadaba and Prof. Mehta for
 tables detailed enough to repeat the analysis. `moro_records.csv` holds the values of Kadaba's
-tables needed here, typed from the thesis, with the table each column comes from. The thesis is
-available from the Texas Tech University repository at the handle above and is not redistributed.
+tables needed here, typed from the thesis, with the table each column comes from: published
+measured values, quoted with credit for this comparison. The thesis is available from the Texas
+Tech University repository at the handle above and is not redistributed.
 
 The Chukar wind-tunnel drag coefficients quoted above are from EPRI TR-106278, *Assessment of Wind
 Loads on Power Lines: Methodology and Applications*, final report, June 1997 (J.A. Jones Power
-Delivery, principal investigator L. Shan), Fig. 3-3 (Alcoa data), read by eye. The report is
-available from EPRI and is not redistributed.
+Delivery, principal investigator L. Shan), Fig. 3-3 (Alcoa data), read by eye, and Example 1
+(Sec. 5.2). The report is available from EPRI and is not redistributed.
+
+The site's height, 686 m at tower 16/4, is read from the U.S. Geological Survey's 3D Elevation
+Program (3DEP) elevation service, sampled at 10 m; 3DEP data are in the public domain, and no
+elevation data are redistributed.
 
 Tower 16/4 was located on OpenStreetMap's way of the John Day - Grizzly No. 2 line (45.4794 N,
 120.8135 W: the node whose spans, 449.6 m and 249.2 m, and bearing match Fig. 9 and p. 41), © OpenStreetMap
@@ -122,7 +128,10 @@ MoorDyn reports a string end's tension from its top segment, which leaves out th
 The transverse closed form takes the drag on half the arc of each span either side, three quarters
 of the string's drag (MoorDyn's normal drag on the run's string), and the pull of the bundle's
 horizontal tension where the neighbouring strings swing further than 16/4's (they carry other wind
-and weight spans; about 1 % of the load).
+and weight spans; about 1 % of the load). Half the arcs is slightly short of the span that carries
+the drag to 16/4 on these inclined spans, the arc weighted by the distance from the far tower:
+351.9 m against 351.7 m for the outer phases (0.05 %) and 352.2 m against 351.8 m for the central
+phase (0.11 %), about half of N05's +0.20 %.
 
 The load is read from the top segment's direction, as the field's swing indicators in the top
 linkage measured it. The string sags under its own weight, so its chord (FLARE's
@@ -164,10 +173,16 @@ acts on here (351.7 m, half the arcs either side):
 | Kadaba's Cf, Table 10 (mean) | 0.65 | 0.61 | 0.56 |
 | Kadaba's Cf on the run's basis (mean) | 0.73 | 0.69 | 0.67 |
 | cd_match less Kadaba's on the run's basis, every record | -0.017 to -0.027 | -0.016 to -0.027 | -0.017 to -0.033 |
+| Kadaba's Cf recomputed from Table 9, on the run's basis (mean) | 0.74 | 0.70 | 0.69 |
+| cd_match less that, every record | -0.028 to -0.036 | -0.028 to -0.036 | -0.035 to -0.043 |
 
-Record by record, cd_match lies 0.02 to 0.03 below Kadaba's coefficient on the same basis, about the
-share of the string's drag and the neighbours' pull in the load, which his coefficient counts as the
-conductor's. Two smaller effects, of opposite sign, are left in cd_match: it treats the pull and the
+Table 10 prints coefficients 0.7 to 2.4 % (1.6 % on average) below those his definition gives from
+the loads of Table 9 and the winds of Table 15, with his air density, spans and diameter; its two
+decimals account for most of the spread, not for the mean. Against
+the values recomputed from Table 9, cd_match lies 0.03 to 0.04 below Kadaba's coefficient on the
+same basis, record by record, about the share of the string's drag and the neighbours' pull in the
+load, which his coefficient counts as the conductor's (against Table 10's printed values, 0.02 to
+0.03). Two smaller effects, of opposite sign, are left in cd_match: it treats the pull and the
 string's drag as fixed while the drag coefficient changes, and it subtracts three quarters of the
 string's drag where the field load cell carried all of it. A quasi-static model of the line puts
 each at up to about 0.008 (lowering and raising cd_match), so its precision is about 0.01.

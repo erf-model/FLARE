@@ -979,7 +979,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_MPI AND ERF_ENABLE_FCOMPARE AND NOT WIN3
       add_test(NAME BrokenWire_ThroughERF
                COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/Structures/Exec/BrokenWire/run_study.py"
                        --exe "${_bw_exe}" --out "${CMAKE_CURRENT_BINARY_DIR}/test_files/BrokenWire_ThroughERF"
-                       --launcher "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}"
+                       --launcher "\"${MPIEXEC_EXECUTABLE}\" ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}"
                        --study residual --check 0.2)
       set_tests_properties(BrokenWire_ThroughERF PROPERTIES LABELS "regression;conductors;failure" TIMEOUT 900 PROCESSORS 2)
     else()
@@ -1007,7 +1007,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_MPI AND ERF_ENABLE_FCOMPARE AND NOT WIN3
       add_test(NAME SingleSpanMa2020_MeanTension
                COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Exec/SingleSpanMa2020/run_check.py"
                        --exe "${_ss_exe}" --out "${CMAKE_CURRENT_BINARY_DIR}/test_files/SingleSpanMa2020_MeanTension"
-                       --launcher "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 1 ${_ss_pre}" ${_ss_fft})
+                       --launcher "\"${MPIEXEC_EXECUTABLE}\" ${MPIEXEC_NUMPROC_FLAG} 1 ${_ss_pre}" ${_ss_fft})
       set_tests_properties(SingleSpanMa2020_MeanTension PROPERTIES LABELS "regression;conductors" TIMEOUT 600 PROCESSORS 1
                            PASS_REGULAR_EXPRESSION "SingleSpanMa2020: all checks hold"
                            FAIL_REGULAR_EXPRESSION "SingleSpanMa2020: FAIL")
@@ -1037,7 +1037,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_MPI AND ERF_ENABLE_FCOMPARE AND NOT WIN3
       add_test(NAME MoroLineLoads_Steady
                COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Exec/MoroLineLoads/run_check.py"
                        --exe "${_moro_exe}" --out "${CMAKE_CURRENT_BINARY_DIR}/test_files/MoroLineLoads_Steady"
-                       --launcher "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 1 ${_moro_pre}" ${_moro_fft})
+                       --launcher "\"${MPIEXEC_EXECUTABLE}\" ${MPIEXEC_NUMPROC_FLAG} 1 ${_moro_pre}" ${_moro_fft})
       set_tests_properties(MoroLineLoads_Steady PROPERTIES LABELS "regression;conductors" TIMEOUT 600 PROCESSORS 1
                            PASS_REGULAR_EXPRESSION "MoroLineLoads: all checks hold"
                            FAIL_REGULAR_EXPRESSION "MoroLineLoads: FAIL")

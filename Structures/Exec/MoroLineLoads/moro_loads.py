@@ -40,7 +40,9 @@ def read_string(run, phase, last=20.0):
     t = case["tower_16_4"]                      # 16/4 is the line's t-th tower (1-based)
     spans = 2 * case["extra_spans"] + 2
     towers = spans - 1
-    first_string = spans * (case["segments"] + 1)   # span nodes come first, then 3 nodes per string
+    per = STRING_SEGMENTS + 1                    # nodes per string, top first
+    first_string = spans * (case["segments"] + 1)   # span nodes come first, then the strings
+    last_node = first_string + per * towers - 1
     path = os.path.join(run, "conductors", phase + "_nodes.dat")
     by_time = {}
     with open(path) as f:
@@ -51,6 +53,10 @@ def read_string(run, phase, last=20.0):
             if not r:
                 continue
             node = int(r[inode])
+            if node > last_node:
+                raise SystemExit("moro_loads: %s has node %d, but a line of %d spans of %d segments with %d-segment"
+                                 " strings has nodes 0 to %d; the deck does not match case.json or STRING_SEGMENTS"
+                                 % (path, node, spans, case["segments"], STRING_SEGMENTS, last_node))
             if node >= first_string:
                 by_time.setdefault(float(r[ic]), {})[node] = (float(r[ix]), float(r[iy]), float(r[iz]), float(r[iT]))
     if not by_time:
@@ -64,20 +70,21 @@ def read_string(run, phase, last=20.0):
     n = float(len(times))
 
     def string(k, tm):
-        # top, middle and bottom node of the string at tower k (1-based), or None past the dead ends
+        # top node, the node below it (end of the top segment) and bottom node of the string at
+        # tower k (1-based), or None past the dead ends
         if not 1 <= k <= towers:
             return None
-        b = first_string + 3 * (k - 1)
+        b = first_string + per * (k - 1)
         nodes = by_time[tm]
-        if not all(b + i in nodes for i in range(3)):
+        if not all(b + i in nodes for i in range(per)):
             raise SystemExit("moro_loads: %s lacks the nodes of string %d at t = %g" % (path, k, tm))
-        return nodes[b], nodes[b + 1], nodes[b + 2]
+        return nodes[b], nodes[b + 1], nodes[b + per - 1]
     tr = ve = ten = 0.0
     chord = [0.0, 0.0, 0.0]
     off = {k: 0.0 for k in (t - 1, t, t + 1)}
     for tm in times:
-        top, mid, bot = string(t, tm)
-        seg = [mid[i] - top[i] for i in range(3)]
+        top, below, bot = string(t, tm)
+        seg = [below[i] - top[i] for i in range(3)]
         ls = math.sqrt(sum(c * c for c in seg))
         tr += top[3] * seg[1] / ls
         ve += -top[3] * seg[2] / ls

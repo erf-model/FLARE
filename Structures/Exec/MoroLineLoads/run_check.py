@@ -69,7 +69,7 @@ def main(argv=None):
     ap.add_argument("--exe", required=True, help="FLARE executable built with ERF_ENABLE_STRUCTURES and MoorDyn-C")
     ap.add_argument("--out", required=True, help="directory for the runs; new, empty, or holding only an earlier check's runs")
     ap.add_argument("--launcher", default="", help='prefix of every run, e.g. "mpiexec -n 1"')
-    ap.add_argument("--without-fft", action="store_true")
+    ap.add_argument("--without-fft", action="store_true", help="erf.use_fft = false, for an ERF built without FFT")
     ap.add_argument("--keep", action="store_true", help="keep the runs after a pass")
     a = ap.parse_args(argv)
     exe = shutil.which(a.exe) or a.exe
@@ -122,6 +122,8 @@ def main(argv=None):
     if not a.keep:
         for name in names:
             shutil.rmtree(os.path.join(a.out, name))
+        if not os.listdir(a.out):
+            os.rmdir(a.out)
     return 0
 
 

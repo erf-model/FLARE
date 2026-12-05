@@ -40,6 +40,7 @@ ref = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ref)
 
 SPAN, SEGMENTS, AVERAGE = 300.0, 80, 20.0
+RUN_TIME = 120.0               # the runs' length (s), passed to make_case.py; written every 1 s
 # static_reference.chain(300, L0, 15.95, U, 3e7, 80, moordyn=True)[0] (N), L0 = 300.0204483 m
 CHAIN_MOORDYN = {20.0: 31766.49, 60.0: 76506.12, 100.0: 148786.03}
 
@@ -53,7 +54,7 @@ def rows(path):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--exe", required=True, help="the FLARE executable")
-    ap.add_argument("--out", required=True, help="directory for the runs: new, empty, or holding only u<wind> run directories")
+    ap.add_argument("--out", required=True, help="directory for the runs: new, empty, or holding only this check's u20, u60, u100 run directories")
     ap.add_argument("--launcher", default="", help='prefix of every run, e.g. "mpiexec -n 1"')
     ap.add_argument("--winds", type=float, nargs="+", default=sorted(CHAIN_MOORDYN),
                     help="uniform winds (m/s), each one of %s" % sorted(CHAIN_MOORDYN))
@@ -69,10 +70,18 @@ def main(argv=None):
     if not os.path.isfile(exe):
         ap.error("--exe: %s is not a file" % a.exe)
     exe = os.path.abspath(exe)      # the runs start in their own directories
+    # Only this script's own run directories are ever removed: u<wind> for a pinned wind, holding the
+    # inputs make_case.py writes. Anything else in --out stops the check before it touches a file.
+    own_names = {"u%g" % U for U in CHAIN_MOORDYN}
+
+    def own(n):
+        p = os.path.join(a.out, n)
+        return n in own_names and os.path.isdir(p) and not os.path.islink(p) and os.path.isfile(os.path.join(p, "inputs"))
     if os.path.isdir(a.out):
-        stray = [n for n in os.listdir(a.out) if not (n.startswith("u") and os.path.isdir(os.path.join(a.out, n)))]
+        stray = [n for n in os.listdir(a.out) if not own(n)]
         if stray:
-            ap.error("--out: %s holds %s besides u<wind> run directories; give a new or empty directory" % (a.out, ", ".join(sorted(stray)[:3])))
+            ap.error("--out: %s holds %s besides this check's u<wind> run directories; give a new or empty directory"
+                     % (a.out, ", ".join(sorted(stray)[:3])))
     L0 = ref.rest_length(SPAN, ref.SAG_RATIO, ref.DRAKE_WEIGHT, ref.EA_DEFAULT, SEGMENTS)
     try:
         import numpy  # noqa: F401
@@ -81,7 +90,8 @@ def main(argv=None):
         have_numpy = False
         print("SingleSpanMa2020: numpy not found; the chain's pinned values are used as they are")
     for n in (os.listdir(a.out) if os.path.isdir(a.out) else []):
-        shutil.rmtree(os.path.join(a.out, n))
+        if own(n):
+            shutil.rmtree(os.path.join(a.out, n))
     ok = True
     w_wet = ref.DRAKE_WEIGHT - ref.RHO * ref.G * math.pi * ref.DIAMETER ** 2 / 4.0   # MoorDyn: weight less the displaced air's
     print("%6s %12s %12s %9s %12s %9s %9s %9s" % ("U", "T_run(N)", "T_chain(N)", "diff%", "T_cat(N)", "diff%", "swing", "atan(f/w)"))
@@ -94,7 +104,8 @@ def main(argv=None):
                 ok = False
         d = os.path.join(a.out, "u%g" % U)
         subprocess.run([sys.executable, "-I", os.path.join(HERE, "make_case.py"), "--out", d, "--mode", "prescribed",
-                        "--span", str(SPAN), "--wind", str(U), "--segments", str(SEGMENTS)] + (["--without-fft"] if a.without_fft else []),
+                        "--span", str(SPAN), "--wind", str(U), "--segments", str(SEGMENTS),
+                        "--time", str(RUN_TIME)] + (["--without-fft"] if a.without_fft else []),
                        check=True, stdout=subprocess.DEVNULL)
         with open(os.path.join(d, "run.log"), "w") as log:
             rc = subprocess.run(shlex.split(a.launcher) + [exe, "inputs", "amrex.call_addr2line=0"], cwd=d,
@@ -113,6 +124,10 @@ def main(argv=None):
             ok = False
             continue
         end = data[-1][it]
+        if end < RUN_TIME - 1.0e-6:
+            print("SingleSpanMa2020: FAIL at %g m/s conductors/S.dat ends at %g s, before the deck's %g s" % (U, end, RUN_TIME))
+            ok = False
+            continue
         last = [r for r in data if r[it] >= end - AVERAGE]
         T = sum(0.5 * (r[ia] + r[ib]) for r in last) / len(last)
         swing = abs(sum(r[isw] for r in last) / len(last))
@@ -134,6 +149,8 @@ def main(argv=None):
         print("SingleSpanMa2020: all checks hold")
         for U in a.winds:
             shutil.rmtree(os.path.join(a.out, "u%g" % U), ignore_errors=True)
+        if not os.listdir(a.out):
+            os.rmdir(a.out)
         return 0
     return 1
 
