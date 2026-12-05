@@ -1015,6 +1015,36 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_MPI AND ERF_ENABLE_FCOMPARE AND NOT WIN3
       message(STATUS "SingleSpanMa2020_MeanTension needs Python 3 and is not registered")
     endif()
   endif()
+  # Tower 16/4 of BPA's Moro field test (Kadaba 1988; Structures/Exec/MoroLineLoads/run_check.py):
+  # three twin-Chukar phases over five suspension towers with the published geometry, still air with
+  # conductors.prescribed_velocity, the loads read from the 16/4 strings' top segments. With no wind
+  # the vertical load must lie within 0.1 % of the conductor between the low points of Kadaba's
+  # Fig. 9 plus three quarters of the string (MoorDyn reports a string end's tension from its top
+  # segment); with record N08's wind (west, east) and N05's (central) the transverse load must lie
+  # within 0.5 % of the closed form, eastward or westward as Kadaba's measured loads. The run's loads
+  # are printed beside the measured ones (Kadaba Table 9) for information. MoorDyn-C only.
+  if(NOT ERF_MOORDYN_USE_STUB)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+      resolve_test_exe("" "${ERF_TEST_EXE}" _moro_exe)
+      string(REPLACE ";" " " _moro_pre "${MPIEXEC_PREFLAGS}")
+      # the still-air decks are anelastic with an FFT pressure solve; without FFT they use MLMG
+      set(_moro_fft "")
+      if(NOT ERF_ENABLE_FFT)
+        set(_moro_fft "--without-fft")
+      endif()
+      # the runs are removed after a pass and kept after a failure
+      add_test(NAME MoroLineLoads_Steady
+               COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Exec/MoroLineLoads/run_check.py"
+                       --exe "${_moro_exe}" --out "${CMAKE_CURRENT_BINARY_DIR}/test_files/MoroLineLoads_Steady"
+                       --launcher "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 1 ${_moro_pre}" ${_moro_fft})
+      set_tests_properties(MoroLineLoads_Steady PROPERTIES LABELS "regression;conductors" TIMEOUT 600 PROCESSORS 1
+                           PASS_REGULAR_EXPRESSION "MoroLineLoads: all checks hold"
+                           FAIL_REGULAR_EXPRESSION "MoroLineLoads: FAIL")
+    else()
+      message(STATUS "MoroLineLoads_Steady needs Python 3 and is not registered")
+    endif()
+  endif()
   # Damage states through the fragility tools (Structures/Exec/CascadeStripes/run_case.py): the
   # ensemble driver runs Conductors_RandomGusts at 10 and 25 m/s with two gust seeds each, one shared
   # spin-up of the flow alone per stripe and the line failures on; the towers' footings hold a
