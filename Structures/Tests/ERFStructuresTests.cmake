@@ -1074,3 +1074,21 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_MPI AND ERF_ENABLE_FCOMPARE AND NOT WIN3
     message(STATUS "CascadeStripes_DamageStates needs Python 3 and is not registered")
   endif()
 endif()
+
+if(ERF_ENABLE_STRUCTURES)
+  # The reduction of a terrain-mode load record (compare.py record), an analogue of Kadaba's
+  # reduction of the field records: 0.1 s block means for his 10 samples per second, 1 s block means,
+  # and peak factors (peak - mean) / RMS (his eq. 5.11), checked against the closed forms of a
+  # constant load with one or two raised samples (Structures/Exec/MoroLineLoads/record_check.py).
+  # Python only, with no run, so it needs neither MPI nor FCOMPARE.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME MoroLineLoads_RecordStats
+             COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Exec/MoroLineLoads/record_check.py")
+    set_tests_properties(MoroLineLoads_RecordStats PROPERTIES LABELS "unit;conductors" TIMEOUT 60 PROCESSORS 1
+                         PASS_REGULAR_EXPRESSION "MoroLineLoads record statistics: all checks hold"
+                         FAIL_REGULAR_EXPRESSION "MoroLineLoads record statistics: FAIL")
+  else()
+    message(STATUS "MoroLineLoads_RecordStats needs Python 3 and is not registered")
+  endif()
+endif()

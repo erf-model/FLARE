@@ -5,7 +5,8 @@
 The transverse load on a suspension string of a 500 kV line, measured in the field, against the
 conductor model. Bonneville Power Administration (BPA) instrumented tower 16/4 of the John
 Day-Grizzly line 2 near Moro, Oregon, with load cells and swing indicators on the strings of its three
-phases and an anemometer at 34.7 m. BPA took 23 twelve-minute records from December 1981 to May
+phases and an anemometer at 34.7 m. These are full-scale field measurements on the energized line:
+BPA took 23 twelve-minute records from December 1981 to May
 1982, two of them in zero wind (N04, and N14, the reference the others are zeroed with). Kadaba (1988)
 reduced the other 21 to mean and RMS loads (his Table 9), peak factors (Table 23) and effective force
 coefficients (Table 10). This case puts the line into FLARE with the published geometry and asks:
@@ -15,11 +16,15 @@ coefficients (Table 10). This case puts the line into FLARE with the published g
    (`run_check.py`, CTest)
 2. **Mean load.** With the mean wind of each record handed to the line, how does the run's mean
    transverse load compare with Table 9, and what drag coefficient would match it? (`compare.py`)
+3. **Loads in the flow over the terrain (proof of concept).** With the lines standing on the site's
+   terrain in an ERF LES of record N08's wind, how do the mean, RMS and peak loads at 16/4 compare
+   with Tables 9 and 23? (`make_flow.py`, `make_case.py --mode terrain`, `compare.py record`)
 
-The wind here is uniform along the line (`conductors.prescribed_velocity`), as in Kadaba's own
-analysis: the outer phases take the record's mean wind at 15.7 m and the central phase the wind at
-23.8 m (his Table 15). The flow over the site's terrain, and the RMS and peak loads it needs, are
-not in this case yet (see Not covered below).
+In questions 1 and 2 the wind is uniform along the line (`conductors.prescribed_velocity`), as in
+Kadaba's own analysis: the outer phases take the record's mean wind at 15.7 m and the central phase
+the wind at 23.8 m (his Table 15). In question 3 every line node takes the wind of the LES; the
+lines do not act back on the flow. It is one record on a coarse grid (50 m), a first look rather than
+a validation (see Not covered below).
 
 | Item | Value | Source |
 |---|---|---|
@@ -47,14 +52,25 @@ not in this case yet (see Not covered below).
 - `moro_site.py`: the geometry above, the catenary that gives the heights of 16/3 and 16/5, and the
   wind direction in the case's frame. `python3 moro_site.py` prints the catenary and checks the yaw
   of every record.
-- `make_case.py`: writes a deck (`--mode prescribed`): the three phases, each one line from 2 spans
+- `make_case.py`: writes a deck. `--mode prescribed`: the three phases, each one line from 2 spans
   north of 16/3 to 2 spans south of 16/5 over suspension strings, in still air with the record's wind
-  handed to every node.
+  handed to every node. `--mode terrain`: the same phases (1 extra span each way) on towers standing
+  on the terrain, added to a restart of a flow-only run; the conductor files are written every step.
+- `prepare_terrain.py`: builds the ERF terrain file (`StaticFittedMesh`) of the site from USGS 3DEP
+  elevations: the case frame along the line, the Deschutes canyon to the west, x faces matched so x
+  can be periodic, a flat inflow apron, optional Gaussian smoothing.
+- `make_flow.py`: writes the flow-only deck over that terrain: anelastic LES, power-law wind through
+  the west face with perturbation boxes, column logs at 16/4 and on the apron.
+- `columns.py`: time-weighted mean speed, direction and turbulence intensity at heights above the
+  ground from a column log, beside the record's values at 34.7 m (Tables 3 and 8).
 - `moro_loads.py`: reads the 16/4 string's top segment from a run (`<phase>_nodes.dat`, last 20 s
   of 120 s), and the closed forms the runs are checked against.
 - `run_check.py`: the force-balance check (below). Used by the CTest.
 - `compare.py`: runs two decks per record (outer and central heights) and tabulates the transverse
-  loads against Table 9 (`results.csv`).
+  loads against Table 9 (`results.csv`); `compare.py record` reduces a terrain-mode run's load
+  record as Kadaba reduced the field records (0.1 s blocks, eq. 5.11 peak factors) against Tables 9
+  and 23 (`record_<record>.csv`).
+- `record_check.py`: checks that reduction against closed forms. Used by the CTest.
 
 ## Data and acknowledgements
 
@@ -78,9 +94,10 @@ Loads on Power Lines: Methodology and Applications*, final report, June 1997 (J.
 Delivery, principal investigator L. Shan), Fig. 3-3 (Alcoa data), read by eye, and Example 1
 (Sec. 5.2). The report is available from EPRI and is not redistributed.
 
-The site's height, 686 m at tower 16/4, is read from the U.S. Geological Survey's 3D Elevation
-Program (3DEP) elevation service, sampled at 10 m; 3DEP data are in the public domain, and no
-elevation data are redistributed.
+The site's height, 686 m at tower 16/4, and the terrain of `--mode terrain` are from the U.S.
+Geological Survey's 3D Elevation Program (3DEP), fetched by `prepare_terrain.py` from the
+3DEPElevation ImageServer at 10 m and cached outside the repository. We thank the USGS for the
+data, which are in the public domain; no elevation data are redistributed.
 
 Tower 16/4 was located on OpenStreetMap's way of the John Day - Grizzly No. 2 line (45.4794 N,
 120.8135 W: the node whose spans, 449.6 m and 249.2 m, and bearing match Fig. 9 and p. 41), © OpenStreetMap
@@ -106,6 +123,28 @@ python3 compare.py table --out steady
 Add `--without-fft` for an ERF built without FFT. `compare.py run --cd 0.8 --out steady_cd08`
 repeats it with another drag coefficient; a finished run made with other options is never reused
 (compare.py stops and names it).
+
+The loads in the flow over the terrain, record N08 (needs numpy, rasterio, pyproj and scipy for the
+terrain, numpy and AMReX's `amrex_fextract` for the wind; about 1.5 h for the flow and 2.5 h for the
+record on 4 ranks of an Apple M-series laptop):
+
+```bash
+python3 prepare_terrain.py --out terrain --cache dem --dx 50 --length-x 3200 --length-y 6200 \
+        --west 4700 --inflow-apron 500 --inflow-blend 700 --smooth 100
+python3 make_flow.py --out flow --terrain terrain --direction 263 --speed 15.9
+(cd flow && mpiexec -n 4 path/to/flare inputs)
+python3 columns.py flow --t0 660 --t1 1200 --fextract path/to/amrex_fextract
+python3 make_case.py --out lines --mode terrain --flow-deck flow/inputs --restart flow/chk03037 \
+        --stop-time 1200
+(cd lines && mpiexec -n 4 path/to/flare inputs)
+python3 compare.py record --run lines --record N08
+```
+
+`chk03037` is the flow's checkpoint at t = 600 s on this machine; take the one whose `Header` time is
+near 600 s. `--speed 15.9` is the inflow speed found by trial for N08's 21.4 m/s at 16/4 on this
+terrain (21.4 m/s at the inflow gave 28.8 m/s at 16/4); it gives 21.9 m/s at 34.7 m over the
+record's window, t = 660 to 1200 s. `compare.py record` leaves out the first 60 s after the restart
+(`--skip`), and `columns.py --t0 660` takes the same window.
 
 ## Expected results
 
@@ -200,12 +239,65 @@ at yaw 53 deg than cos^2 of the mean), the effective wind on the line differs fr
 more for some directions than for others, or the force on a yawed conductor does not follow cos^2. Kadaba leaves the records with yaw above 22 deg out of his
 coefficients.
 
+### Loads in the flow over the terrain (N08, proof of concept)
+
+The recipe of How to run, MoorDyn-C 2.7.1 on 4 ranks, December 6, 2026: 64 x 124 x 64 cells, 50 m
+horizontally and 5 m at the ground; the record is the 540 s after the first 60 s of the restart at
+600 s. The wind at 16/4 over the same window (`columns.py --t0 660`):
+
+| Height | Speed (m/s) | N08 | Direction | Turbulence intensity |
+|---|---|---|---|---|
+| 15.7 m | 20.0 | 19.3 (Table 15) | 268 deg | 0.135 |
+| 23.8 m | 21.3 | 20.4 (Table 15) | 269 deg | 0.124 |
+| 34.7 m | 21.9 | 21.4 (Table 3) | 269 deg (263, Table 3) | 0.112 (0.14, Table 8) |
+
+The ratios that do not depend on the drag coefficient, run against Kadaba's Tables 9 and 23:
+
+| Phase | RMS / mean, Cd 1 | Cd 0.7 | measured | peak factor 0.1 s, Cd 1 | Cd 0.7 | measured | peak factor 1 s, Cd 1 | Cd 0.7 | measured |
+|---|---|---|---|---|---|---|---|---|---|
+| West | 0.154 | 0.155 | 0.148 | 2.17 | 2.22 | 3.48 | 2.14 | 2.19 | 2.74 |
+| East | 0.153 | 0.154 | 0.157 | 2.18 | 2.25 | 3.42 | 2.17 | 2.24 | 2.72 |
+| Central | 0.144 | 0.146 | 0.144 | 1.91 | 1.96 | 3.59 | 1.90 | 1.95 | 2.52 |
+
+RMS over mean matches the field within 4 % on every phase. The peak factors are about 40 % below the
+measured ones for the 0.1 s peaks and about 20 % below for the 1 s peaks (see Not covered). Both
+ratios change little with the drag coefficient; the peak factors rise by about 0.05 at Cd 0.7, as
+less aerodynamic damping would give.
+
+The mean and RMS loads, run over measured:
+
+| Phase | mean, Cd 1 | mean, Cd 0.7 | RMS, Cd 1 | RMS, Cd 0.7 |
+|---|---|---|---|---|
+| West | 7.19 / 5.14 kN = 1.40 | 5.08 / 5.14 kN = 0.99 | 1.46 | 1.04 |
+| East | 6.93 / 4.83 kN = 1.43 | 4.90 / 4.83 kN = 1.01 | 1.40 | 0.99 |
+| Central | 7.93 / 5.47 kN = 1.45 | 5.62 / 5.47 kN = 1.03 | 1.45 | 1.04 |
+
+The mean load scales with the drag coefficient (Cd 0.7 gives 0.707 times the load of Cd 1). The
+bundle's drag coefficient was not measured, so the mean load is not a test of the flow: Cd 1 is the
+model's default, and 0.7 lies just below the cd_match of N08 in the uniform wind (0.71 to 0.76), so
+its match is fitted, not predicted. At the same drag coefficient (Cd 1) the terrain run carries
+1.07 (west), 1.03 (east) and 1.05 (central) times the load of the uniform-wind run of N08 above; the
+LES wind at 16/4 is 4 % faster than the record's at 15.7 and 23.8 m, which accounts for most of it
+(speed squared 1.075 and 1.086).
+
 ## Not covered
 
-- **The flow over the site.** The wind here is uniform along the spans, as in Kadaba's analysis. The
-  line stands on the east rim of the Deschutes canyon, 2 km from the river and 580 m above it
-  (USGS 3DEP), and the west winds cross the canyon before they reach it. Runs with ERF's flow over
-  the terrain, and the RMS and peak loads (Tables 9 and 23) they allow, are for a later PR.
+- **The flow over the site** is one record (N08) on one coarse grid: 50 m horizontally, 5 m at the
+  ground, the terrain smoothed with a 100 m Gaussian to keep the slopes on the canyon walls below
+  about 41 degrees (the 10 m DEM reaches 59). It is a first look, not a validation: no grid study, a
+  9-minute record against Kadaba's 12, and the turbulence at 34.7 m is about 20 % below the measured
+  intensity (0.11 against 0.14). The grid filters the small eddies, and the inflow carries only the
+  perturbation boxes' turbulence. The anemometer filter (`columns.py --distance-constant`, tau about
+  0.2 s at 21 m/s) acts on time scales the 50 m grid does not resolve and does not explain the gap.
+  The peak factors may also come out low: the grid lowers the rate of the load's fluctuations and
+  leaves out their non-Gaussian part, and the 9-minute record lowers the expected Gaussian peak
+  factor by about 2.5 % against 12 minutes. Finer
+  grids, a turbulent inflow and the other records are for later PRs.
+- **The wind direction at 16/4** is 268.7 degrees in the LES against N08's 263 at the anemometer:
+  the inflow comes from 263 degrees and the terrain turns it. The transverse drag scales as the
+  square of the sine of the angle between the wind and the line, which is 1.3 % lower at 268.7
+  degrees than at 263. The inflow direction was not tuned by trial as its speed was.
+- **The lines do not act back on the flow** in `--mode terrain` (one-way coupling).
 - **The bundle** is one line without the leeward subconductor's shelter.
 - **EA and the string's mass** are assumed. In a steady wind they change the string's swing but
   hardly the transverse load at its top.
@@ -215,6 +307,18 @@ coefficients.
   removes from the records, is absent from the straight lines here.
 
 ## CTest
+
+`MoroLineLoads_RecordStats` (labels `unit`, `conductors`; Python only, no run, registered whenever
+`ERF_ENABLE_STRUCTURES` is on and Python 3 is found) runs `record_check.py` and passes when it prints
+`MoroLineLoads record statistics: all checks hold`. It reduces a constant load with one raised
+sample (eastward, westward, and with a leading stretch left out) and one with two raised samples
+either side of a 1 s boundary, and checks the mean, RMS and both peak factors against their closed
+forms to 1e-9. The records start off the dt grid, carry 10-digit times as MoorDyn writes them and
+end with a short last step, as a restart that ERF ends on `stop_time` does. It fails, as it should,
+when the 0.1 s block averaging is removed, when the 1 s blocks are 9 samples instead of 10, when
+the 1 s values are running means instead of blocks, when the peak is taken eastward whatever the
+mean load's direction, and when the leading stretch is kept; without the drop of the short last
+step the reduction stops on the uneven step.
 
 `MoroLineLoads_Steady` (labels `regression`, `conductors`; MoorDyn-C only) runs `run_check.py` on one
 rank (with `--without-fft` when `ERF_ENABLE_FFT` is off) and passes when it prints
