@@ -14,6 +14,7 @@
 #include <ERF_DustModel.H>
 #include <ERF_DustModelRegistry.H>
 #include <ERF_DustLayer.H>
+#include <ERF_FileExistsIO.H>
 #include <ERF_DustParams.H>
 #include <ERF_DustAtmCoupling.H>
 #ifdef ERF_USE_FIRE
@@ -123,7 +124,7 @@ private:
     void read_checkpoint (const std::string& restart_chkfile, int step, double time)
     {
         const std::string probe = restart_chkfile + "/Level_0/DustDepositionRate_H";
-        if (!amrex::FileExists(probe)) {
+        if (!flare_file_exists_on_io(probe)) {
             amrex::Print() << "[DUST] No dust state found in checkpoint; starting the dust"
                            << " layer from its initial values at the atmosphere's step and time.\n";
             // the dust clock (blast windows, road start times, PHREEQC and MSHA
@@ -147,7 +148,7 @@ private:
         // from the uninterrupted one at box edges.
         for (auto& nf : m_layer->checkpoint_fields()) {
             const std::string header = restart_chkfile + "/Level_0/" + nf.first + "_H";
-            if (!amrex::FileExists(header)) {
+            if (!flare_file_exists_on_io(header)) {
                 amrex::Print() << "[DUST] Checkpoint has no " << nf.first
                                << "; keeping the initialized values.\n";
                 continue;

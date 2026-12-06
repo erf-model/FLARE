@@ -1,5 +1,6 @@
 #include <ERF_FireLayer.H>
 #include <ERF_FireSuppression.H>
+#include <ERF_FileExistsIO.H>
 #include <AMReX_VisMF.H>
 #include <AMReX_PlotFileUtil.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -167,14 +168,21 @@ void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_
     // hold it on the same level and over the same region: reading it onto another
     // grid would put every cell in the wrong place. search_level (the larger of ERF's
     // max_level and the checkpoint's finest level) only bounds the search below.
+    // The level is found on the I/O rank and broadcast, as ERF's FireCoupler finds the
+    // checkpoint's levels: every rank then takes the same branch below (return, abort or
+    // the collective reads), and the file system sees one query per level, not one per rank.
+    // The optional fields below are tested the same way (ERF_FileExistsIO.H).
     const int fire_lev = m_lev;
     int chk_fire_lev = -1;
-    for (int l = 0; l <= search_level; ++l) {
-        if (amrex::FileExists(restart_chkfile + "/Level_" + std::to_string(l) + "/FirePhi_H")) {
-            chk_fire_lev = l;
-            break;
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+        for (int l = 0; l <= search_level; ++l) {
+            if (amrex::FileExists(restart_chkfile + "/Level_" + std::to_string(l) + "/FirePhi_H")) {
+                chk_fire_lev = l;
+                break;
+            }
         }
     }
+    amrex::ParallelDescriptor::Bcast(&chk_fire_lev, 1, amrex::ParallelDescriptor::IOProcessorNumber());
     if (chk_fire_lev < 0) {
         amrex::Print() << "[FIRE] No fire state found in checkpoint; using ignition defaults.\n";
         return;
@@ -276,7 +284,7 @@ void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_
     {
         if (mf == nullptr) { return; }
         const std::string header = restart_chkfile + "/Level_" + std::to_string(fire_lev) + "/" + name + "_H";
-        if (!amrex::FileExists(header)) {
+        if (!flare_file_exists_on_io(header)) {
             amrex::Print() << "[FIRE] Checkpoint has no " << name
                            << "; keeping the initialized values.\n";
             return;
@@ -340,7 +348,7 @@ void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_
     // t = 0 as one step's rain.
     if (amrex::MultiFab* pa = get_precip_accum_prev_mut()) {
         const std::string header = restart_chkfile + "/Level_" + std::to_string(fire_lev) + "/FirePrecipAccumPrev_H";
-        if (amrex::FileExists(header)) {
+        if (flare_file_exists_on_io(header)) {
             VisMF::Read(*pa, amrex::MultiFabFileFullPrefix(fire_lev, restart_chkfile, "Level_", "FirePrecipAccumPrev"));
         } else {
             amrex::Print() << "[FIRE] Checkpoint has no FirePrecipAccumPrev; the first restarted step"

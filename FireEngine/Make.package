@@ -19,6 +19,7 @@ CEXE_sources += ERF_FrozenWind.cpp
 CEXE_headers += ERF_Fire.H
 CEXE_headers += ERF_FireParams.H
 CEXE_headers += ERF_FireSuppression.H
+CEXE_headers += ERF_FileExistsIO.H
 CEXE_headers += ERF_FireEnginePrerequisites.H
 CEXE_headers += ERF_FireWindAdjust.H
 CEXE_headers += ERF_FireTerrainReader.H
