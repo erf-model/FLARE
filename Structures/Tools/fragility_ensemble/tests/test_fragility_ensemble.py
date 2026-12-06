@@ -183,6 +183,36 @@ class DryRun(Case):
         self.assertEqual(read(os.path.join(m, "inflow_profile")),
                          "0.0 0 7.5 0 300.0\n20.0 0 12.5 0 300.0\n100.0 0 17.5 0.5 300.0\n")
 
+    def test_an_inflow_profile_file_is_scaled_and_moves_with_the_inflow(self):
+        # over terrain ERF takes <face>.inflow_profile = file (dirichlet_file stops there): the same
+        # z u v w theta table, named by inflow_profile_file, scaled and turned as dirichlet_file's
+        d = self.stage("base_inflow")
+        deck = read(os.path.join(d, "span.i")).replace(
+            'xlo.dirichlet_file = "inflow_profile"   # z u v w theta',
+            'xlo.inflow_profile      = "file"\nxlo.inflow_profile_file = "inflow_profile"')
+        with open(os.path.join(d, "span.i"), "w") as f:
+            f.write(deck)
+        code, out, err = call(["run", "--plan", os.path.join(d, "plan.json"), "--dry-run"])
+        self.assertEqual((code, err), (0, ""))
+        m = os.path.join(d, "out", "members", "m003_s10_d90_seed3")
+        gone, new = self.changed_lines(deck, read(os.path.join(m, "span.i")))
+        self.assertIn('xlo.inflow_profile      = "file"', gone)
+        self.assertIn('xlo.inflow_profile_file = "inflow_profile"', gone)
+        self.assertIn('ylo.inflow_profile = "file"', new)
+        self.assertIn('ylo.inflow_profile_file = "inflow_profile"', new)
+        self.assertEqual(read(os.path.join(m, "inflow_profile")),
+                         "0.0 0 7.5 0 300.0\n20.0 0 12.5 0 300.0\n100.0 0 17.5 0.5 300.0\n")
+
+    def test_an_inflow_profile_other_than_a_file_is_refused(self):
+        d = self.stage("base_inflow")
+        deck = read(os.path.join(d, "span.i")).replace(
+            'xlo.dirichlet_file = "inflow_profile"   # z u v w theta', 'xlo.inflow_profile = "log_law"')
+        with open(os.path.join(d, "span.i"), "w") as f:
+            f.write(deck)
+        code, out, err = call(["run", "--plan", os.path.join(d, "plan.json"), "--dry-run"])
+        self.assertNotEqual(code, 0)
+        self.assertIn('xlo.inflow_profile = "log_law" is not supported', err)
+
     def test_an_oblique_wind_enters_through_two_faces_and_a_stripe_carries_its_own_inputs(self):
         d, _ = self.run_inflow()
         m = os.path.join(d, "out", "members", "m011_s20_dm135_seed3")

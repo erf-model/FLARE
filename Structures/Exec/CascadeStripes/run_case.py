@@ -3,13 +3,13 @@
 states DS1-DS4 from the fragility fit.
 
     python3 run_case.py --exe path/to/flare --out case_dir [--mpiexec mpiexec] [--mpiexec-args=...] [--ranks 1]
-                        [--uplift 20000] [--load-start 6 | --no-load-gate] [--without-fft] [--check]
+                        [--uplift 12000] [--load-start 6 | --no-load-gate] [--without-fft] [--check]
 
 The lines are Tests/test_files/Conductors_RandomGusts (two lines over hills, three lattice towers,
 random gusts). The driver runs two stripes, 10 and 25 m/s at 30 m, two gust seeds each, and one shared
 spin-up of 5 steps of the flow alone per stripe; every member restarts from its stripe's checkpoint
 with the lines, the failures (conductors.failure_break, ground_contact, tower_failure = release) and
-runs on to step 15. The towers' footings hold a SYNTHETIC uplift allowable (--uplift, default 20 kN)
+runs on to step 15. The towers' footings hold a SYNTHETIC uplift allowable (--uplift, default 12 kN)
 and every other capacity is 1e9, so the footing uplift alone decides the outcome. The fit then counts
 each damage state per stripe (DS4: 2 or more towers lost).
 
@@ -18,9 +18,10 @@ needs an executable built with ERF_ENABLE_FFT. --without-fft runs every member a
 erf.use_fft = false and erf.terrain_poisson_solver = mlmg instead, for a build without FFT (the CTest
 passes it when ERF_ENABLE_FFT is off). The checks below are the same either way.
 
-The allowable comes from a calibration run with every capacity at 1e9 (README.md): the largest
-footing uplift was 0 at 10 m/s in both seeds and 33 to 66 kN at 25 m/s. 20 kN is a value chosen
-between the two for the test, not a design value.
+The allowable comes from a calibration run with every capacity at 1e9 (README.md): the footing
+uplift was 0 at 10 m/s in both seeds; at 25 m/s its peak was 36 to 44 kN on L1_t1, 19 to 20 kN on
+L2_t1 and 5 to 10 kN on L1_t2. 12 kN is a value chosen for the test below the two larger towers'
+demands, not a design value.
 
 With --check the case ends with return code 1 unless:
   1. every member restarted from its stripe's spin-up checkpoint, two members per checkpoint; the
@@ -205,8 +206,8 @@ def main():
     ap.add_argument("--mpiexec-args", default="", help="further launcher arguments in one string, passed to the "
                                                        "driver: --mpiexec-args='--oversubscribe'")
     ap.add_argument("--ranks", type=int, default=1, help="MPI ranks of each run (default 1)")
-    ap.add_argument("--uplift", type=float, default=20000.0,
-                    help="the towers' synthetic footing uplift allowable, N (default 20000)")
+    ap.add_argument("--uplift", type=float, default=12000.0,
+                    help="the towers' synthetic footing uplift allowable, N (default 12000)")
     ap.add_argument("--load-start", type=float, default=6.0,
                     help="a run starts when the 1-minute load is below this (default 6, the driver's)")
     ap.add_argument("--no-load-gate", action="store_true", help="run without looking at the machine's load")

@@ -50,7 +50,8 @@ of the `xlo`, `xhi`, `ylo` and `yhi` faces, and with `seeds` `conductors.gust_se
 How a member's wind is set:
 
 - **Sounding** (`erf.init_type = input_sounding`): the sounding and, when a lateral face is an
-  `Inflow` with a `dirichlet_file`, that profile are scaled by stripe / base speed and turned by
+  `Inflow` with a `dirichlet_file` (or, over terrain, `inflow_profile = file` with an
+  `inflow_profile_file`), that profile are scaled by stripe / base speed and turned by
   direction - base direction at every height; the base speed and direction are read at
   `reference_height` from the inflow profile when there is one, otherwise from the sounding. In a
   direction that is not periodic the face the wind enters becomes the `Inflow`, the face it leaves
@@ -68,7 +69,7 @@ the run's length and the averaging time are not changed: choose the base deck's 
 fastest member, or give fast stripes their own `erf.fixed_dt` and `max_step`. The manifest holds
 each member's largest wind (`max_wind`) and its largest (|u|/dx + |v|/dy) dt on level 0
 (`courant`), and the driver prints a note for a member above 1. A base deck that sets or drives
-its wind another way (`<face>.velocity`, `<face>.inflow_profile`, boundary planes, a restart,
+its wind another way (`<face>.velocity`, `<face>.inflow_profile = log_law`, boundary planes, a restart,
 another `erf.init_type`, `erf.abl_pressure_grad`, `erf.abl_geo_wind`), has a lateral face that is
 not `Inflow`, `Outflow`, `SlipWall`, `NoSlipWall`, `Symmetry` or periodic, or writes its
 diagnostics outside the run directory is refused with the input's name. Other inputs that hold a

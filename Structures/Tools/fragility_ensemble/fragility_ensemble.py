@@ -239,7 +239,7 @@ def same_value(a, b):
 
 # ---------------------------------------------------------------------------------------------
 # The wind files: ERF's input sounding (z theta qv u v under a header line) and the inflow
-# profile of <face>.dirichlet_file (z u v w [theta])
+# profile of <face>.dirichlet_file or <face>.inflow_profile_file (z u v w [theta])
 # ---------------------------------------------------------------------------------------------
 
 class WindFile:
@@ -708,9 +708,12 @@ class Ensemble:
                 roles[role].append((face, t, sub))
         for role, found in roles.items():
             for face, t, sub in found:
-                for bad in ("inflow_profile", "velocity"):
-                    if bad in sub:
-                        stop("base_deck: %s.%s is not supported; give the inflow as %s.dirichlet_file" % (face, bad, face))
+                if "velocity" in sub:
+                    stop("base_deck: %s.velocity is not supported; give the inflow as %s.dirichlet_file or "
+                         "%s.inflow_profile = file" % (face, face, face))
+                if "inflow_profile" in sub and tokens_of(sub["inflow_profile"])[0].strip('"').lower() != "file":
+                    stop("base_deck: %s.inflow_profile = %s is not supported; give the inflow as %s.dirichlet_file or "
+                         "%s.inflow_profile = file" % (face, sub["inflow_profile"], face, face))
             if not found:
                 continue
             first = found[0]
@@ -726,14 +729,17 @@ class Ensemble:
         if plan.side_type is not None:
             self.template["side"] = (plan.side_type, {})
         if "inflow" in self.template:
-            name = self.template["inflow"][1].get("dirichlet_file")
+            # the profile file: <face>.dirichlet_file, or <face>.inflow_profile_file with inflow_profile = file
+            # (over terrain ERF takes the second); both are z u v w [theta] tables whose u and v are scaled
+            key = "dirichlet_file" if "dirichlet_file" in self.template["inflow"][1] else "inflow_profile_file"
+            name = self.template["inflow"][1].get(key)
             if name is not None:
-                name = tokens_of(name)[0]
+                name = tokens_of(name)[0].strip('"')
                 self.profile = WindFile(os.path.join(deck.directory, name), "profile", "base_deck")
                 if os.path.basename(name) in self.files:
                     stop("base_deck: the inflow profile and the sounding have the same file name")
                 self.files[os.path.basename(name)] = self.profile
-                self.template["inflow"][1]["dirichlet_file"] = '"%s"' % os.path.basename(name)
+                self.template["inflow"][1][key] = '"%s"' % os.path.basename(name)
 
     def _face_changes(self, direction, factor, cx, cy):
         """The boundary inputs of a member whose wind blows along (cx, cy): on each dimension that is

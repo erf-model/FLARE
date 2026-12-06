@@ -40,6 +40,7 @@ erf.theta_ref = 300.0
 erf.init_type = "uniform"
 erf.use_gravity = false
 erf.fixed_dt = 0.5
+erf.fixed_dt_cfl_limit = false   # keep erf.fixed_dt: the checks and golds assume it (erf-model/ERF#5301)
 erf.substepping_cfl = 0.5
 erf.v = 0
 amr.v = 0

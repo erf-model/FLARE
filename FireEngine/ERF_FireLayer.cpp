@@ -926,7 +926,8 @@ void FireLayer::initialize(const ERF& erf,
 
 void FireLayer::advance(const FireForcing& forcing)
 {
-    const Real time = forcing.time;
+    // ERF passes the time in double (FireForcing::time); the fire layer keeps it in Real
+    const Real time = static_cast<Real>(forcing.time);
     const Real dt   = forcing.dt;
     const MultiFab& xvel      = forcing.xvel;
     const MultiFab& yvel      = forcing.yvel;

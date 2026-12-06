@@ -13,6 +13,7 @@
 max_step = 10
 stop_time = 5.0
 erf.fixed_dt = 0.25         # level 0; level 1 takes two steps of 0.125 s
+erf.fixed_dt_cfl_limit = false   # keep erf.fixed_dt: the checks and golds assume it (erf-model/ERF#5301)
 
 geometry.prob_lo     = 0.    0.    0.
 geometry.prob_hi     = 1500. 1000. 300.

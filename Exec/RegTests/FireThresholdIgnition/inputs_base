@@ -37,6 +37,7 @@ erf.sounding_type = Ideal
 # 0.125 s runs every deck; the margin was not derived. An adaptive erf.cfl step
 # would be the horizontal acoustic one, about a tenth of this.
 erf.fixed_dt = 0.125
+erf.fixed_dt_cfl_limit = false   # keep erf.fixed_dt: the checks and golds assume it (erf-model/ERF#5301)
 erf.substepping_cfl = 0.5
 max_step = 100000
 stop_time = 60.0

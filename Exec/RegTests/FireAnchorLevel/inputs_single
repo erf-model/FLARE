@@ -6,6 +6,7 @@ FILE = inputs_base
 amr.max_level = 0
 amr.n_cell = 32 32 8
 erf.fixed_dt = 0.5
+erf.fixed_dt_cfl_limit = false   # keep erf.fixed_dt: the checks and golds assume it (erf-model/ERF#5301)
 max_step = 80
 erf.fire.plot_int = 40
 erf.fire.fuel_map.file = "fuel_full.asc"
