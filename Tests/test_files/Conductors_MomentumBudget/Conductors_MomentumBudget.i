@@ -10,6 +10,7 @@
 max_step  = 10
 stop_time = 1.0e9
 erf.fixed_dt = 0.5          # level 0: 10 m/s on 25 m cells, Courant 0.2
+erf.fixed_dt_cfl_limit = false   # keep erf.fixed_dt: the checks and golds assume it (erf-model/ERF#5301)
 
 geometry.prob_lo     = 0.    0.    0.
 geometry.prob_hi     = 600.  400.  150.

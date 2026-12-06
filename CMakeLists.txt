@@ -46,6 +46,17 @@ set(ERF_ENABLE_UNIT_TESTS OFF)
 if(FLARE_ENABLE_TESTS)
   set(ERF_ENABLE_FCOMPARE ON)   # amrex_fcompare and the other plotfile tools FLARE's tests use
 endif()
+# FLARE's test builds are AMReX testing builds, as ERF's are (erf-model/ERF#5524): ERF derives
+# AMReX_TESTING from ERF_ENABLE_TESTS, which FLARE turns off above. A testing build keeps GCC's
+# -ftrapping-math, so that the tests' floating-point traps do not fire in guarded code such as
+# b != 0 ? a/b : 0, and starts MultiFabs as signaling NaNs. -DAMReX_TESTING=ON or OFF overrides this.
+if(NOT DEFINED AMReX_TESTING)
+  if(FLARE_ENABLE_TESTS OR FLARE_ENABLE_UNIT_TESTS)
+    set(AMReX_TESTING ON)
+  else()
+    set(AMReX_TESTING OFF)
+  endif()
+endif()
 
 if(ERF_ENABLE_FIRE)
   # nvlink refused the fire kernels and the line and plane samplers with "uses too much data

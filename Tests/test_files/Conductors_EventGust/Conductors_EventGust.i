@@ -18,8 +18,8 @@ amr.n_cell           = 30    20    16
 amr.max_level        = 0
 geometry.is_periodic = 0 0 0
 xlo.type           = "Inflow"
-xlo.dirichlet_file = "inflow_profile"   # z u v w theta; no constant inflow density (it would rescale theta),
-                                        # so the inflow k is zero-gradient
+xlo.inflow_profile      = "file"             # each face cell takes the profile at its height above the ground
+xlo.inflow_profile_file = "inflow_profile"   # z u v w theta (its header names them); the inflow k is zero-gradient
 xhi.type           = "Outflow"
 ylo.type           = "SlipWall"
 yhi.type           = "SlipWall"
@@ -39,6 +39,8 @@ erf.use_fft        = true
 
 erf.init_type           = "input_sounding"
 erf.input_sounding_file = "input_sounding"   # the inflow profile; surface pressure in hPa
+erf.input_sounding_wind_above_ground  = true   # the interior starts as the inflow face does:
+erf.input_sounding_theta_above_ground = true   # the sounding at each cell's height above the ground
 erf.prob_name           = "ABL"
 erf.use_gravity         = true
 

@@ -114,7 +114,9 @@ and, through ERF, AMReX::
    cmake --build cmake-build -j
 
 The executable is ``cmake-build/flare``. ``-DFLARE_ENABLE_TESTS=ON`` adds FLARE's
-regression and unit tests (``ctest``); ERF's own tests stay in ERF. GNU make
+regression and unit tests (``ctest``) and builds AMReX in testing mode (``AMReX_TESTING``:
+floating-point traps that hold in optimized code, and MultiFabs that start as signaling NaNs);
+ERF's own tests stay in ERF. GNU make
 builds from ``Exec/`` (``make -C Exec``), with ``USE_DUST = TRUE`` for the dust
 layer. To move the submodule to another ERF commit::
 

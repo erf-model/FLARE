@@ -32,20 +32,31 @@ with the lines (0.9 s steps).
 ### Capacities
 
 Every capacity is 1e9 N except the towers' footing uplift, which is a **synthetic** allowable of
-20 kN (`--uplift`). It is a value chosen for the test between the two stripes' demands, not a
+12 kN (`--uplift`). It is a value chosen for the test between the two stripes' demands, not a
 design value or a supplier's.
 
 It comes from a calibration run of the same plan with every capacity at 1e9 N, which only records
 the peak demands (MoorDyn-C, one rank, built with FFT so the terrain solve is the deck's
-FFT-preconditioned GMRES):
+FFT-preconditioned GMRES; December 5, 2026, after the deck moved to `xlo.inflow_profile = file`
+and an initial state from the sounding above the ground):
 
 | Component | 10 m/s (seeds 7, 8) | 25 m/s (seeds 7, 8) |
 |---|---|---|
-| Span tension, every span | 20.2 to 20.5 kN | 20.3 to 22.0 kN |
-| Footing compression | 24 to 33 kN | 63 to 103 kN |
-| Footing uplift | 0 | 33 to 66 kN |
+| Span tension, every span | 20.2 to 21.0 kN | 20.3 to 21.7 kN |
+| Footing compression | 19 to 27 kN | 36 to 81 kN |
+| Footing uplift, L1_t1 | 0 | 36 to 44 kN |
+| Footing uplift, L2_t1 | 0 | 19 to 20 kN |
+| Footing uplift, L1_t2 | 0 | 5 to 10 kN |
 
-The span tension is mostly the conductors' own weight and moves by about 2 kN between the stripes,
+12 kN lies below the uplift of L1_t1 and L2_t1 at 25 m/s, so the result does not hang on one
+tower's demand landing just above the allowable. Those two towers exceed it on their own, so DS4
+(2 or more towers lost) is reached by two independent footing failures; the third tower, L1_t2,
+fails only after the others release their spans. Until December 2026 the allowable was 20 kN.
+With the initial wind now taken from the sounding above the ground (it was at the height above
+the domain bottom, faster over the hills) L2_t1 reaches only 19 to 20 kN, and seed 7 then lost
+one tower.
+
+The span tension is mostly the conductors' own weight and moves by about 1 kN between the stripes,
 so a conductor rating cannot separate them in this deck. DS2 here comes from the spans that failed
 towers release.
 
@@ -74,24 +85,24 @@ the same.
 
 ## Expected results
 
-Numbers from MoorDyn-C on one rank per run (November 13, 2026). Every member restarted from its
+Numbers from MoorDyn-C on one rank per run (December 5, 2026). Every member restarted from its
 stripe's `chk00005` at 4.5 s, the conductor model reported that the checkpoint holds no conductor
 state, and the conductor logs start at 4.5 s.
 
 | Member | Stripe | Largest peak ratio | Towers lost | Lines released | First failure |
 |---|---|---|---|---|---|
-| seed 7 | 10 m/s | 3.3e-5 | 0 | 0 | none |
-| seed 8 | 10 m/s | 3.0e-5 | 0 | 0 | none |
-| seed 7 | 25 m/s | 3.30 | 3 | 2 | L1_t1 footing uplift, 65.9 kN at 5.4 s |
-| seed 8 | 25 m/s | 2.91 | 3 | 2 | L1_t1 footing uplift, 42.3 kN at 5.4 s |
+| seed 7 | 10 m/s | 2.7e-5 | 0 | 0 | none |
+| seed 8 | 10 m/s | 2.6e-5 | 0 | 0 | none |
+| seed 7 | 25 m/s | 3.27 | 3 | 2 | L1_t1 footing uplift, 36.0 kN at 5.4 s |
+| seed 8 | 25 m/s | 3.94 | 3 | 2 | L1_t1 footing uplift, 21.4 kN at 5.4 s |
 
-At 25 m/s seed 7 loses its towers at 5.4, 6.3 and 8.1 s; seed 8 loses all three at 5.4 s. In
-the calibration run (no failures) the footing uplift at 25 m/s stays above 20 kN at most steps on
-every tower, with peaks between 5.4 and 13.5 s, so the failures do not hang on the first step
-after the restart alone. The towers in this deck are rigid.
+At 25 m/s seed 7 loses its towers at 5.4, 8.1 and 11.7 s; seed 8 at 5.4, 5.4 and 6.3 s. In the
+calibration run (no failures) the uplift peaks fall between 5.4 and 13.5 s, so the failures do not
+hang on the first step after the restart alone. The towers in this deck are rigid.
 
-The MoorDyn stub build gives the same outcomes: no failure at 10 m/s, 3 towers lost and 2 lines
-released at 25 m/s in both seeds (largest peak ratios 3.41 and 2.91).
+The MoorDyn stub build without FFT (`--without-fft`, the CTest's setting in CI) gives on one and
+two ranks: no failure at 10 m/s; at 25 m/s 2 towers lost and 2 lines released in both seeds, L1_t1
+first (38.4 and 23.9 kN at 5.4 s) and then L2_t1 (16.8 kN at 8.1 s and 15.0 kN at 5.4 s).
 
 The fit gives DS1 to DS4 at 0 of 2 members at 10 m/s and 2 of 2 at 25 m/s. With outcomes
 separated between the stripes the curves have no maximum-likelihood estimate (status

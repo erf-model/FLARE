@@ -19,12 +19,15 @@ amr.n_cell       = 80 80 102
 geometry.is_periodic = 0 0 0
 
 # The wind is from the southwest, so the west and south faces take the inflow
-# profile and the east and north faces are outflow.
+# profile (z u v w theta, at each face cell's height above the local ground)
+# and the east and north faces are outflow.
 xlo.type = "Inflow"
-xlo.dirichlet_file = "inflow_xlo.txt"
+xlo.inflow_profile      = "file"
+xlo.inflow_profile_file = "inflow_profile.txt"
 xhi.type = "Outflow"
 ylo.type = "Inflow"
-ylo.dirichlet_file = "inflow_ylo.txt"
+ylo.inflow_profile      = "file"
+ylo.inflow_profile_file = "inflow_profile.txt"
 yhi.type = "Outflow"
 
 amr.max_level = 0
@@ -82,6 +85,8 @@ erf.rayleigh_zdamp    = 1500.0
 erf.init_type = "input_sounding"
 erf.input_sounding_file = "sounding_palisades.txt"
 erf.sounding_type = Ideal
+erf.input_sounding_wind_above_ground  = true   # the interior starts as the inflow faces do:
+erf.input_sounding_theta_above_ground = true   # the sounding at each cell's height above the ground
 
 # The atmosphere rides the raster box-averaged to its own 300 m cell; the fire
 # reads the sharp 30 m one below, which is where the slope has to be right.

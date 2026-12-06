@@ -5,6 +5,7 @@
 
 #include <ERF_FireSuppression.H>
 #include <ERF_FireGrid.H>
+#include <ERF_FileExistsIO.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Reduce.H>
 #include <AMReX_VisMF.H>
@@ -567,7 +568,7 @@ void FireSuppression::read_checkpoint (const std::string& dir, int lev)
 
     auto restore = [&] (MultiFab& mf, const char* name) {
         const std::string header = dir + "/Level_" + std::to_string(lev) + "/" + name + "_H";
-        if (!amrex::FileExists(header)) { return; }
+        if (!flare_file_exists_on_io(header)) { return; }
         VisMF::Read(mf, MultiFabFileFullPrefix(lev, dir, "Level_", name));
     };
     restore(*m_mask,     "FireSuppressionMask");

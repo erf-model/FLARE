@@ -9,7 +9,7 @@ Real SRTM elevation over the 2017 Tubbs Fire footprint — Sonoma/Napa, Californ
 The outer 500 m is tapered to the domain-edge mean with a raised cosine, which makes the field periodic in y and gives the inflow boundary a flat approach. The interior 4 km is untouched real terrain: 297 m of relief with slopes reaching 0.87, about 41 degrees.
 
 ## Wind
-A neutral log-law profile enters at `xlo` as mass inflow and leaves at `xhi` as pressure outflow, following the Askervein real-terrain case, so the wind is driven through the domain rather than recycled and the terrain does not have to match across the x boundary. The profile is anchored at 12 m/s at 10 m with z0 = 0.1 m, held constant above 400 m.
+A neutral log-law profile enters at `xlo` as mass inflow and leaves at `xhi` as pressure outflow, following the Askervein real-terrain case, so the wind is driven through the domain rather than recycled and the terrain does not have to match across the x boundary. The profile is anchored at 12 m/s at 10 m with z0 = 0.1 m, held constant above 400 m. `xlo.inflow_profile = file` reads it from `inflow_tubbs.txt` (columns z u v w under a `# z u v w` header) at each face cell's height above the local ground, and `erf.input_sounding_wind_above_ground` starts the interior the same way. Until 2026-12-05 the deck gave the file as `xlo.dirichlet_file`, which ERF samples at the flat-grid height of each level rather than at the face cells' heights; on the 163 m face the cells are about 14 % closer to the ground than those heights, so the first cell took 10.7 m/s where the profile at its height gives 10.2 m/s. ERF aborts on a `dirichlet_file` over terrain since erf-model/ERF#5459.
 
 ## Physics / Model Features Exercised
 - Wind extraction at a height above true ground over varying terrain
@@ -20,6 +20,8 @@ A neutral log-law profile enters at `xlo` as mass inflow and leaves at `xhi` as 
 - Mass inflow / pressure outflow boundaries with a fire present
 
 ## Expected Results
+The figures below come from runs before 2026-12-05, with the inflow as `xlo.dirichlet_file` (see Wind); they have not been rerun with `xlo.inflow_profile = file`.
+
 - The extraction height tracks the terrain: the reported range spans roughly 12 m over the lowest ground to 284 m over the highest, each being that column's ground plus `wind_ref_ht`.
 - The reference wind reaches about 22 m/s, since the highest columns sample the capped part of the profile, and the effective midflame wind is about 8 m/s after the Wind Adjustment Factor.
 - The fire spreads from a 100 m ignition disk on a slope, at 0.4 to 0.7 m/s at the head, reaching 127 fire cells at 300 s, and crosses terrain without instability.

@@ -4,6 +4,7 @@
  */
 
 #include <ERF_DustLayer.H>
+#include <ERF_FileExistsIO.H>
 #include <fstream>
 #include <cstdio>
 #include <ERF_DustPrerequisites.H>
@@ -1744,7 +1745,7 @@ void
 DustLayer::restart_particles (const std::string& restart_chkfile)
 {
     if (!m_dust_pc) { return; }
-    if (!amrex::FileExists(restart_chkfile + "/DustParticles/Header")) {
+    if (!flare_file_exists_on_io(restart_chkfile + "/DustParticles/Header")) {
         amrex::Print() << "[DUST] Checkpoint has no DustParticles; starting with none.\n";
         return;
     }

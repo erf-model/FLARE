@@ -1048,8 +1048,8 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_MPI AND ERF_ENABLE_FCOMPARE AND NOT WIN3
   # Damage states through the fragility tools (Structures/Exec/CascadeStripes/run_case.py): the
   # ensemble driver runs Conductors_RandomGusts at 10 and 25 m/s with two gust seeds each, one shared
   # spin-up of the flow alone per stripe and the line failures on; the towers' footings hold a
-  # synthetic uplift allowable of 20 kN (the calibration's largest uplift is 0 at 10 m/s and 33 to
-  # 66 kN at 25 m/s). The case requires every member to restart from its stripe's checkpoint with
+  # synthetic uplift allowable of 12 kN (the calibration's uplift is 0 at 10 m/s; at 25 m/s it peaks
+  # at 36 to 44 kN on one tower and 19 to 20 kN on another). The case requires every member to restart from its stripe's checkpoint with
   # no conductor state in it (the run log says so), no failure at 10 m/s, a first failure in footing uplift with a
   # line released and 2 or more towers lost at 25 m/s, and the fit's DS1-DS4 points 0 of 2 and 2 of 2.
   find_package(Python3 COMPONENTS Interpreter QUIET)
