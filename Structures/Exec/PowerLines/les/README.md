@@ -34,7 +34,7 @@ byte for byte:
 (`--network_only` keeps this directory's `input_sounding`; without it the script would replace it
 with the canonical case's RANS sounding). The hills stay 0.3 of the width from the y faces, so that
 the periodic seam is flat. Their tails still leave the two y faces up to 0.012 m apart, more than ERF
-allows a y-periodic terrain file; `--periodic_y` tilts each column linearly in y so the faces match.
+allows a y-periodic terrain file; `--periodic_y` raises each column linearly in y toward its higher face, so the faces match and no height falls below the hills' own (by at most 0.012 m here). The runs whose numbers the conductor theory quotes used the file without it.
 The network is drawn from the hills themselves and does not depend on it.
 
 ## Data and acknowledgements

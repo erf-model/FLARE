@@ -11,21 +11,22 @@
 #   - The wind accelerates over the crest, so the fire-grid wind varies across
 #     the ridge rather than being uniform.
 #   - The extraction height tracks the terrain: the reported height is the
-#     ground of each column plus wind_ref_ht, spanning roughly 6 m at the flat
-#     edges to 100 m over the crest.
+#     ground of each column plus wind_ref_ht (README.md gives the range).
 #   - The fire spreads upslope faster than the flat-ground baseline, through the
 #     slope factor of the ROS model, and remains stable crossing the crest.
 #   - Firebrands lofted from the ridge land at terrain elevations, not at a flat
 #     datum.
 #
 # Configuration:
-#   - Gaussian ridge, crest 100 m at x = 1000 m, half-width 200 m, uniform in y
-#     and decaying to 1e-9 m at both x boundaries so it suits the periodic
-#     domain. Peak slope on the 25 m fire grid is 0.42, about 23 degrees.
-#   - The wind comes from a neutral two-level sounding at 8 m/s, so the flow
-#     over the ridge is resolved rather than imposed.
+#   - Tubbs Fire SRTM raster (terrain_tubbs.txt): 297 m of relief in the
+#     interior 4 km, the outer 500 m tapered to the edge mean (163 m) so the
+#     field is periodic in y and the inflow face is flat (README.md).
+#   - The wind enters at xlo as a neutral log law (inflow_tubbs.txt, 12 m/s at
+#     10 m above the ground), so the flow over the terrain is resolved rather
+#     than imposed.
 #   - The same raster feeds the atmospheric terrain-fitted mesh and the fire
-#     grid, which resolves it at 25 m instead of the 50 m atmospheric spacing.
+#     grid, which resolves it at 31.25 m instead of the 125 m atmospheric
+#     spacing.
 #   - use_terrain_wind is off: those FARSITE factors stand in for terrain flow
 #     that a model does not resolve, and here it is resolved.
 #   - coupling_type is passive so the case isolates the terrain and wind paths
@@ -82,7 +83,7 @@ erf.input_sounding_file = "sounding_tubbs.txt"
 erf.sounding_type = Ideal
 erf.input_sounding_wind_above_ground = true   # the interior starts as the inflow face does
 
-# Terrain: Gaussian ridge, crest 100 m at x = 1000 m, half-width 200 m
+# Terrain: the Tubbs Fire SRTM raster, edges tapered to their mean
 erf.terrain_type = StaticFittedMesh
 erf.terrain_file_name = "terrain_tubbs.txt"
 
@@ -114,7 +115,7 @@ erf.fire.plot_int = 400
 # ============================================================================
 erf.fire.enable = true
 erf.fire.fire_debug = true
-erf.fire.grid_ratio = 4               # 25 m fire cells
+erf.fire.grid_ratio = 4               # 31.25 m fire cells
 erf.fire.coupling_type = "passive"    # isolate the terrain and wind paths
 
 # The level-set path advances the front continuously, so 300 s of spread is

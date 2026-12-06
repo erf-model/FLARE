@@ -9,7 +9,8 @@ Writes, into the output directory:
   network.inputs      the conductors block: the tower type, the transformers and the lines between them
 
 With --network_only it writes only terrain_hills.txt and network.inputs, for a directory whose runs
-bring their own inflow and sounding (the LES of les/).
+bring their own inflow and sounding (the LES of les/). With --periodic_y the terrain's two y faces are
+made to match, as a y-periodic run needs.
 
 Hills are Gaussian bumps at random places; transformers stand on some hilltops and on flat ground
 at random places, and a minimum spanning tree of lines joins them. Each line is a section dead-ended
@@ -253,7 +254,8 @@ def main():
     ap.add_argument("--hill_margin", type=float, default=0.2,
                     help="the hills' centres stay this fraction of the width from the y faces (a y-periodic run wants them flat)")
     ap.add_argument("--periodic_y", action="store_true",
-                    help="tilt each terrain column linearly in y so the heights on the two y faces match (a y-periodic run)")
+                    help="raise each terrain column linearly in y toward its higher face, so the heights on the two y faces "
+                         "match (a y-periodic run)")
     ap.add_argument("--transformers", type=int, default=6, help="number of transformers")
     ap.add_argument("--on_hills", type=int, default=3, help="how many of them stand on hilltops")
     ap.add_argument("--transformer_spacing", type=float, default=450.0,
@@ -301,9 +303,11 @@ def main():
     x, y = np.linspace(0.0, a.lx, nx), np.linspace(0.0, a.ly, ny)
     z = hills_field(hills, x, y)
     if a.periodic_y:
-        # a hill's tail leaves the two y faces a little apart; tilt each column linearly in y so the
-        # faces match, as ERF requires of a y-periodic terrain file
-        z = z - np.outer(z[:, -1] - z[:, 0], y / a.ly)
+        # a hill's tail leaves the two y faces a little apart; raise each column linearly in y toward
+        # its higher face so the faces match, as ERF requires of a y-periodic terrain file, and no
+        # height drops below the hills' own
+        d = z[:, -1] - z[:, 0]
+        z = z + np.outer(np.maximum(d, 0.0), 1.0 - y / a.ly) + np.outer(np.maximum(-d, 0.0), y / a.ly)
     with open(os.path.join(a.out, "terrain_hills.txt"), "w") as f:
         f.write(f"{nx}\n{ny}\n")
         f.write("\n".join(f"{v:.3f}" for v in x) + "\n")
