@@ -15,10 +15,11 @@ Writes, in the current directory:
   fuel_palisades.asc       ESRI ASCII fuel map on the 800 x 800 fire grid:
                            Anderson model 4 (chaparral) on land, 0 (the
                            non-burnable code) over the Pacific and the beach
-  inflow_xlo.txt           z u v w for the west face, neutral log law over
-  inflow_ylo.txt           z0 = 0.1 m anchored at 38 mph (16.99 m/s) 10 m above
-                           that face's mean ground, from 225 degrees; likewise
-                           the south face
+  inflow_profile.txt       xlo/ylo.inflow_profile_file: z u v w theta above the
+                           local ground (a '# z u v w theta' header), neutral
+                           log law over z0 = 0.1 m anchored at 38 mph
+                           (16.99 m/s) at 10 m, from 225 degrees; theta as in
+                           the sounding
   sounding_palisades.txt   ERF input_sounding: 1013.25 hPa at sea level (ERF
                            reads the surface pressure in hPa), neutral to
                            1500 m, 3 K/km above
@@ -197,9 +198,11 @@ with open("fuel_palisades.asc", "w") as f:
 # ---------------------------------------------------------------- inflow
 # Neutral log law over z0 = 0.1 m anchored at the demo's 38 mph 10 m above
 # ground, capped where the law reaches 1.75x that, from 225 degrees. ERF reads
-# the file's heights as absolute (above the domain floor), so each inflow face
-# gets its own file with the profile anchored at that face's mean ground: here
-# the west and south faces are largely ocean, so both sit near sea level.
+# xlo/ylo.inflow_profile_file at each face cell's height above the local
+# ground, so the west and south faces share one table that starts at the
+# ground. Theta is the sounding's: neutral to 1500 m, 3 K/km above. (Before
+# erf-model/ERF#5459 each face had a dirichlet_file at absolute heights,
+# anchored at that face's mean ground; ERF now aborts on that over terrain.)
 z0 = 0.1
 u10 = U10_MPH * 0.44704
 ucap = 1.75 * u10
@@ -210,15 +213,17 @@ wdir = math.radians(WDIR_DEG)
 def uv(z):
     s = min(ucap, ustar / 0.4 * math.log(max(z, z0 * 1.001) / z0))
     return -s * math.sin(wdir), -s * math.cos(wdir)     # meteorological "from" direction
+def theta(z):
+    return 300.0 + max(0.0, z - 1500.0) * 0.003
 z_west  = float(Zb[0, :].mean())
 z_south = float(Zb[:, 0].mean())
-for fname, zg in (("inflow_xlo.txt", z_west), ("inflow_ylo.txt", z_south)):
-    with open(fname, "w") as f:
-        if zg > 0.0:
-            f.write(f"{0.0:12.4f} {0.0:11.5f} {0.0:11.5f} {0.0:6.1f}\n")
-            f.write(f"{zg:12.4f} {0.0:11.5f} {0.0:11.5f} {0.0:6.1f}\n")
-        for z in zin:
-            u, v = uv(z); f.write(f"{zg + z:12.4f} {u:11.5f} {v:11.5f} {0.0:6.1f}\n")
+with open("inflow_profile.txt", "w") as f:
+    # ERF reads every word of a comment line that starts with "z" as a column name
+    f.write("# xlo/ylo.inflow_profile_file: heights above the local ground\n")
+    f.write("# z u v w theta\n")
+    f.write(f"{0.0:12.4f} {0.0:11.5f} {0.0:11.5f} {0.0:6.1f} {theta(0.0):9.2f}\n")
+    for z in zin:
+        u, v = uv(z); f.write(f"{z:12.4f} {u:11.5f} {v:11.5f} {0.0:6.1f} {theta(z):9.2f}\n")
 
 with open("sounding_palisades.txt", "w") as f:
     # First line: surface pressure [hPa], theta [K], qv [g/kg]. ERF reads the
@@ -227,8 +232,7 @@ with open("sounding_palisades.txt", "w") as f:
     f.write("1013.25 300.0 0.0\n")         # sea level
     for z in zin:
         u, v = uv(z)
-        th = 300.0 + max(0.0, z - 1500.0) * 0.003
-        f.write(f"{z:12.4f} {th:9.2f} {0.0:6.2f} {u:11.5f} {v:11.5f}\n")
+        f.write(f"{z:12.4f} {theta(z):9.2f} {0.0:6.2f} {u:11.5f} {v:11.5f}\n")
 
 # ---------------------------------------------------------------- report
 def at(field, x, y, d=DXR):
