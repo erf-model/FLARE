@@ -1,3 +1,6 @@
+# xlo.inflow_profile_file: heights above the local ground
+# z u v w
+      0.0000    0.00000    0.00000    0.0
       0.9000    5.72546    0.00000    0.0
       2.0000    7.80618    0.00000    0.0
       4.0000    9.61236    0.00000    0.0

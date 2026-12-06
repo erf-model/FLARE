@@ -47,8 +47,11 @@ geometry.is_periodic = 0 1 0
 # Mass inflow at xlo, pressure outflow at xhi, following the Askervein real-terrain
 # case. The wind is driven through the domain rather than recycled, so the terrain
 # does not have to match across the x boundary.
+# The profile (z u v w) is taken at each face cell's height above the local
+# ground; the face sits on the 163 m edge mean of the tapered raster.
 xlo.type = "Inflow"
-xlo.dirichlet_file = "inflow_tubbs.txt"
+xlo.inflow_profile      = "file"
+xlo.inflow_profile_file = "inflow_tubbs.txt"
 xhi.type = "Outflow"
 
 amr.max_level = 0
@@ -77,6 +80,7 @@ erf.theta_ref = 300.0
 erf.init_type = "input_sounding"
 erf.input_sounding_file = "sounding_tubbs.txt"
 erf.sounding_type = Ideal
+erf.input_sounding_wind_above_ground = true   # the interior starts as the inflow face does
 
 # Terrain: Gaussian ridge, crest 100 m at x = 1000 m, half-width 200 m
 erf.terrain_type = StaticFittedMesh

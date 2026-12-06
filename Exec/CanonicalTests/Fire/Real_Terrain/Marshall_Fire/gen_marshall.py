@@ -5,10 +5,11 @@ Writes, in the current directory:
   terrain_marshall.txt     50 m raster (513 x 513 nodes) in ERF terrain format,
                            elevation above the domain floor, outer 1.5 km of
                            every edge blended to that edge's mean
-  inflow_xlo.txt           z u v w for the west face, neutral log law, 20 m/s at
-  inflow_yhi.txt           10 m above that face's mean ground, capped at 35 m/s,
-                           from 285 degrees (a westerly with a small northerly
-                           component); the north face likewise
+  inflow_profile.txt       xlo/yhi.inflow_profile_file: z u v w theta above the
+                           local ground (a '# z u v w theta' header), neutral
+                           log law, 20 m/s at 10 m, capped at 35 m/s, from 285
+                           degrees (a westerly with a small northerly
+                           component); theta as in the sounding
   sounding_marshall.txt    ERF input_sounding: 840 hPa at the floor (ERF reads
                            the surface pressure in hPa), neutral to 1500 m,
                            3 K/km above
@@ -153,10 +154,12 @@ with open("terrain_marshall.txt", "w") as f:
 
 # Inflow: neutral log law over z0 = 0.1 m anchored at 20 m/s at 10 m above
 # ground, held at 35 m/s above the height where the law reaches it; from 285
-# degrees. ERF reads the file's heights as absolute (above the domain floor),
-# so each inflow face gets its own file with the profile anchored at that
-# face's mean ground: the west face on the foothill shelf, the north face on
-# the plain.
+# degrees. ERF reads xlo/yhi.inflow_profile_file at each face cell's height
+# above the local ground, so the west and north faces share one table that
+# starts at the ground. Theta is the sounding's: neutral to 1500 m, 3 K/km
+# above. (Before erf-model/ERF#5459 each face had a dirichlet_file at absolute
+# heights, anchored at that face's mean ground; ERF now aborts on that over
+# terrain.)
 z0, u10, ucap = 0.1, 20.0, 35.0
 ustar = 0.4 * u10 / math.log(10.0 / z0)
 zin = [0.9, 2.0, 4.0, 6.1, 8.0, 10.0, 15.0, 20.0, 30.0, 50.0, 75.0, 100.0, 150.0, 200.0,
@@ -165,15 +168,17 @@ wdir = math.radians(285.0)
 def uv(z):
     s = min(ucap, ustar / 0.4 * math.log(max(z, z0 * 1.001) / z0))
     return -s * math.sin(wdir), -s * math.cos(wdir)     # meteorological "from" direction
+def theta(z):
+    return 300.0 + max(0.0, z - 1500.0) * 0.003
 z_west  = float(Zb[0, :].mean())
 z_north = float(Zb[:, -1].mean())
-for fname, zg in (("inflow_xlo.txt", z_west), ("inflow_yhi.txt", z_north)):
-    with open(fname, "w") as f:
-        if zg > 0.0:
-            f.write(f"{0.0:12.4f} {0.0:11.5f} {0.0:11.5f} {0.0:6.1f}\n")
-            f.write(f"{zg:12.4f} {0.0:11.5f} {0.0:11.5f} {0.0:6.1f}\n")
-        for z in zin:
-            u, v = uv(z); f.write(f"{zg + z:12.4f} {u:11.5f} {v:11.5f} {0.0:6.1f}\n")
+with open("inflow_profile.txt", "w") as f:
+    # ERF reads every word of a comment line that starts with "z" as a column name
+    f.write("# xlo/yhi.inflow_profile_file: heights above the local ground\n")
+    f.write("# z u v w theta\n")
+    f.write(f"{0.0:12.4f} {0.0:11.5f} {0.0:11.5f} {0.0:6.1f} {theta(0.0):9.2f}\n")
+    for z in zin:
+        u, v = uv(z); f.write(f"{z:12.4f} {u:11.5f} {v:11.5f} {0.0:6.1f} {theta(z):9.2f}\n")
 with open("sounding_marshall.txt", "w") as f:
     # First line: surface pressure [hPa], theta [K], qv [g/kg]. ERF reads the
     # pressure in hPa, as WRF does; 84000 (Pa) here gave a 27.5 kg/m^3 surface
@@ -181,9 +186,10 @@ with open("sounding_marshall.txt", "w") as f:
     f.write("840.0 300.0 0.0\n")            # at the domain floor, 1510 m ASL
     for z in zin:
         u, v = uv(z)
-        th = 300.0 + max(0.0, z - 1500.0) * 0.003
-        f.write(f"{z:12.4f} {th:9.2f} {0.0:6.2f} {u:11.5f} {v:11.5f}\n")
-    # the sounding is the interior initial state; heights are above the floor
+        f.write(f"{z:12.4f} {theta(z):9.2f} {0.0:6.2f} {u:11.5f} {v:11.5f}\n")
+    # the sounding is the interior initial state; with erf.input_sounding_wind_above_ground
+    # and erf.input_sounding_theta_above_ground its wind and theta are taken at the height
+    # above the local ground, as on the inflow faces
 with open("ignitions_marshall.csv", "w") as f:
     f.write("# time_s cx cy radius   (erf.fire.ignition.schedule_file)\n")
     f.write(f"{300.0:8.1f} {sites[1][1]:10.1f} {sites[1][2]:10.1f} {100.0:6.1f}\n")

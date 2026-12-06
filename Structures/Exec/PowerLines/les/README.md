@@ -20,16 +20,22 @@ that bend, the lines moving with them as MoorDyn coupled points.
 - `input_sounding`: its initial log law (surface pressure in hPa).
 - `inputs_lines`: the run over the hills from the precursor's checkpoint at 7200 s, to 9000 s,
   with the inflow from the planes, pressure outflow, y periodic.
+- `terrain_hills.txt`: the three hills on a 16 m raster of 193 x 97 nodes covering the whole
+  3072 x 1536 m domain, for `inputs_lines` and `rans/`. It is not the parent directory's
+  `../terrain_hills.txt`, which covers that case's 3000 x 2000 m domain.
 
-The network and the terrain come from `../make_case.py`:
+The network and the terrain come from `../make_case.py`, which writes this `terrain_hills.txt`
+byte for byte:
 
     python3 ../make_case.py --out . --network_only --seed 1 --lx 3072 --ly 1536 --lz 768 --terrain_dx 16 \
         --hills 3 --hill_height 60 100 --hill_radius 120 170 --hill_spacing 500 --hill_margin 0.3 \
-        --transformers 4 --on_hills 2 --transformer_spacing 400 --circuit
+        --transformers 4 --on_hills 2 --transformer_spacing 400 --circuit --periodic_y
 
 (`--network_only` keeps this directory's `input_sounding`; without it the script would replace it
 with the canonical case's RANS sounding). The hills stay 0.3 of the width from the y faces, so that
-the periodic seam is flat.
+the periodic seam is flat. Their tails still leave the two y faces up to 0.012 m apart, more than ERF
+allows a y-periodic terrain file; `--periodic_y` tilts each column linearly in y so the faces match.
+The network is drawn from the hills themselves and does not depend on it.
 
 ## Data and acknowledgements
 
@@ -43,8 +49,8 @@ directory `precursor` with `inputs_precursor` and `input_sounding`:
 
     mpiexec -n 4 erf_exec inputs_precursor
 
-then in a sibling directory `lines` with `inputs_lines`, `input_sounding` and the generated
-`network.inputs` and `terrain_hills.txt`:
+then in a sibling directory `lines` with `inputs_lines`, `input_sounding`, this directory's
+`terrain_hills.txt` and the generated `network.inputs`:
 
     mpiexec -n 4 erf_exec inputs_lines
 
@@ -87,7 +93,8 @@ under that load (the swing about the span's inclined chord, the upper end's tens
 gusts from its k (`conductors.gust_type`; the conductor theory's "Gusts from the RANS turbulence"), so
 that the gusts can be compared span by span with the LES. The mesh is terrain-fitted, of the LES's domain and
 spacing, because the k-equation's wall distance is measured from the mesh's bottom, which an immersed terrain
-leaves flat. In a directory with the decks of `rans/`, the clamped `network.inputs` and `terrain_hills.txt`:
+leaves flat. In a directory with the decks of `rans/`, the clamped `network.inputs` and this directory's
+`terrain_hills.txt`:
 
     python3 make_rans_inflow.py ../precursor          # inflow_profile and input_sounding from the precursor's mean
     mpiexec -n 4 erf_exec inputs_spinup               # the RANS flow alone, 1500 s: chk03750

@@ -252,6 +252,8 @@ def main():
     ap.add_argument("--hill_spacing", type=float, default=550.0, help="smallest distance between hill centres (m)")
     ap.add_argument("--hill_margin", type=float, default=0.2,
                     help="the hills' centres stay this fraction of the width from the y faces (a y-periodic run wants them flat)")
+    ap.add_argument("--periodic_y", action="store_true",
+                    help="tilt each terrain column linearly in y so the heights on the two y faces match (a y-periodic run)")
     ap.add_argument("--transformers", type=int, default=6, help="number of transformers")
     ap.add_argument("--on_hills", type=int, default=3, help="how many of them stand on hilltops")
     ap.add_argument("--transformer_spacing", type=float, default=450.0,
@@ -298,6 +300,10 @@ def main():
     nx, ny = int(round(a.lx / a.terrain_dx)) + 1, int(round(a.ly / a.terrain_dx)) + 1
     x, y = np.linspace(0.0, a.lx, nx), np.linspace(0.0, a.ly, ny)
     z = hills_field(hills, x, y)
+    if a.periodic_y:
+        # a hill's tail leaves the two y faces a little apart; tilt each column linearly in y so the
+        # faces match, as ERF requires of a y-periodic terrain file
+        z = z - np.outer(z[:, -1] - z[:, 0], y / a.ly)
     with open(os.path.join(a.out, "terrain_hills.txt"), "w") as f:
         f.write(f"{nx}\n{ny}\n")
         f.write("\n".join(f"{v:.3f}" for v in x) + "\n")

@@ -57,10 +57,22 @@ grass comparison. Dead fuel moisture is 3 / 4 / 6 %, a January Santa Ana.
 A neutral log law over z0 = 0.1 m anchored at the demo's 38 mph (16.99 m/s) 10 m
 above ground and held at 1.75 times that above the height where the law reaches
 it, from 225 degrees. The wind is from the southwest, so the west and south faces
-take the inflow profile (`inflow_xlo.txt`, `inflow_ylo.txt`, each anchored at its
-own face's mean ground) and the east and north faces are outflow. The interior
-starts from the same profile as a sounding, neutral to 1500 m and 3 K/km above,
-at 1013 hPa. Rayleigh damping of w in the top 1500 m absorbs mountain waves.
+take the inflow profile and the east and north faces are outflow. Both inflow
+faces read one table, `inflow_profile.txt` (`xlo/ylo.inflow_profile = file`;
+columns z u v w theta under a `# z u v w theta` header), at each face cell's
+height above the local ground. The interior starts from the same profile as a
+sounding, neutral to 1500 m and 3 K/km above, at 1013 hPa;
+`erf.input_sounding_wind_above_ground` and
+`erf.input_sounding_theta_above_ground` take its wind and theta at each cell's
+height above the ground, as on the inflow faces. Until 2026-12-05 each
+face had a `dirichlet_file` at absolute heights
+(`inflow_xlo.txt`, `inflow_ylo.txt`), anchored at that face's mean ground. ERF
+samples a `dirichlet_file` at the flat-grid height of each level, not at the
+face cells' heights, so the levels whose flat-grid height lay below the face's
+ground took no wind: 21 of the 102 levels on the west face (ground 290 m) and 2
+on the south face (ground 16 m). ERF aborts on a `dirichlet_file` over terrain
+since erf-model/ERF#5459, and the answers of this deck change with the
+conversion. Rayleigh damping of w in the top 1500 m absorbs mountain waves.
 
 ## Fire
 Level set with the directional (Richards ellipse) rate of spread, so head, flank

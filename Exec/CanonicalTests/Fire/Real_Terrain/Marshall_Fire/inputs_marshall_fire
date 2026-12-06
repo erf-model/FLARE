@@ -26,11 +26,15 @@ amr.n_cell = 256 256 40
 
 geometry.is_periodic = 0 0 0
 
+# Both inflow faces take one profile (z u v w theta) at each face cell's height
+# above the local ground
 xlo.type = "Inflow"
-xlo.dirichlet_file = "inflow_xlo.txt"
+xlo.inflow_profile      = "file"
+xlo.inflow_profile_file = "inflow_profile.txt"
 xhi.type = "Outflow"
 yhi.type = "Inflow"
-yhi.dirichlet_file = "inflow_yhi.txt"
+yhi.inflow_profile      = "file"
+yhi.inflow_profile_file = "inflow_profile.txt"
 ylo.type = "Outflow"
 
 amr.max_level = 0
@@ -79,6 +83,8 @@ erf.rayleigh_zdamp    = 500.0
 erf.init_type = "input_sounding"
 erf.input_sounding_file = "sounding_marshall.txt"
 erf.sounding_type = Ideal
+erf.input_sounding_wind_above_ground  = true   # the interior starts as the inflow faces do:
+erf.input_sounding_theta_above_ground = true   # the sounding at each cell's height above the ground
 
 erf.terrain_type = StaticFittedMesh
 erf.terrain_file_name = "terrain_marshall.txt"
