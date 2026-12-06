@@ -235,22 +235,39 @@ class DryRun(Case):
         self.assertIn('xlo.inflow_profile = "log_law" is not supported', err)
 
     def test_an_inflow_profile_erf_would_refuse_is_refused(self):
-        # ERF compares the value with "file" as written and stops on both profile keys at once
-        for old, new, says in (
-                ('xlo.dirichlet_file = "inflow_profile"   # z u v w theta',
-                 'xlo.inflow_profile = "File"\nxlo.inflow_profile_file = "inflow_profile"',
+        # ERF compares the value with "file" as written, stops on inflow_profile with dirichlet_file and on
+        # inflow_profile = file without inflow_profile_file; it ignores inflow_profile_file alone, which the
+        # driver refuses as well, since it would scale a file the run never reads
+        old = 'xlo.dirichlet_file = "inflow_profile"   # z u v w theta'
+        for new, says in (
+                ('xlo.inflow_profile = "File"\nxlo.inflow_profile_file = "inflow_profile"',
                  'xlo.inflow_profile = "File" is not supported'),
-                ('xlo.dirichlet_file = "inflow_profile"   # z u v w theta',
-                 'xlo.dirichlet_file = "inflow_profile"\nxlo.inflow_profile_file = "inflow_profile"',
-                 'xlo gives both dirichlet_file and inflow_profile_file')):
+                ('xlo.dirichlet_file = "inflow_profile"\nxlo.inflow_profile = "file"\n'
+                 'xlo.inflow_profile_file = "inflow_profile"',
+                 'xlo gives both inflow_profile and dirichlet_file, which ERF stops on'),
+                ('xlo.inflow_profile = "file"',
+                 'xlo.inflow_profile = file needs xlo.inflow_profile_file'),
+                ('xlo.dirichlet_file = "inflow_profile"\nxlo.inflow_profile_file = "inflow_profile"',
+                 'xlo.inflow_profile_file is given without xlo.inflow_profile = file; ERF would ignore the file')):
             d = self.stage("base_inflow")
             deck = read(os.path.join(d, "span.i")).replace(old, new)
             with open(os.path.join(d, "span.i"), "w") as f:
                 f.write(deck)
             code, out, err = call(["run", "--plan", os.path.join(d, "plan.json"), "--dry-run"])
-            self.assertNotEqual(code, 0)
+            self.assertNotEqual(code, 0, new)
             self.assertIn(says, err)
 
+    def test_an_inflow_profile_file_erf_would_refuse_is_refused(self):
+        # ERF's reader: exact column counts, the header before the data, T > 0, tke >= 0, two heights
+        for table, says in (
+                ("# z u v T\n0.0 6.0 0.0 300.0\n20.0 10.0 0.0 300.0 1.0\n", "has 5 columns; its table has 4"),
+                ("0.0 6.0 0.0 300.0\n# z u v T\n20.0 10.0 0.0 300.0\n", "must come once, before the data"),
+                ("# z u v T\n0.0 6.0 0.0 0.0\n20.0 10.0 0.0 300.0\n", "has T <= 0"),
+                ("# z u v tke\n0.0 6.0 0.0 -1.0\n20.0 10.0 0.0 1.0\n", "has a negative tke"),
+                ("# z u v\n20.0 10.0 0.0\n", "needs at least two heights")):
+            code, err, deck, m = self.inflow_file_member(table)
+            self.assertNotEqual(code, 0, table)
+            self.assertIn(says, err)
     def test_an_oblique_wind_enters_through_two_faces_and_a_stripe_carries_its_own_inputs(self):
         d, _ = self.run_inflow()
         m = os.path.join(d, "out", "members", "m011_s20_dm135_seed3")

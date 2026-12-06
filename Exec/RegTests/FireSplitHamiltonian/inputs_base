@@ -39,6 +39,7 @@ erf.sounding_type = Ideal
 erf.input_sounding_file = "input_sounding"
 
 erf.fixed_dt = 2.0
+erf.fixed_dt_cfl_limit = false   # keep erf.fixed_dt: the checks and golds assume it (erf-model/ERF#5301)
 erf.substepping_cfl = 0.5
 max_step = 100000
 stop_time = 1200.0

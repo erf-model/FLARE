@@ -17,6 +17,7 @@
 max_step = 150
 stop_time = 300.0
 erf.fixed_dt = 2.0
+erf.fixed_dt_cfl_limit = false   # keep erf.fixed_dt: the checks and golds assume it (erf-model/ERF#5301)
 
 geometry.prob_lo     = 0.    0.    0.
 geometry.prob_hi     = 1500. 1000. 300.

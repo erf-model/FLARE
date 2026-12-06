@@ -250,6 +250,7 @@ INFLOW_FILE_COLUMNS = {"z": "z", "u": "u", "v": "v", "w": "w", "t": "T", "theta"
 def inflow_file_columns(raw, path, option):
     """{column name: index} of an inflow_profile_file, by ERF's rules (ERF_InflowProfile.cpp)."""
     cols = None
+    seen_data = False
     for text in raw:
         tok = text.split()
         if not tok:
@@ -258,8 +259,8 @@ def inflow_file_columns(raw, path, option):
             words = (" ".join(tok)[1:]).lower().split()
             if not words or words[0] != "z":
                 continue
-            if cols is not None:
-                stop("%s: %s has a second '# z ...' column header" % (option, path))
+            if cols is not None or seen_data:
+                stop("%s: the '# z ...' column header of %s must come once, before the data" % (option, path))
             cols = {}
             for i, w in enumerate(words):
                 if w not in INFLOW_FILE_COLUMNS:
@@ -268,6 +269,7 @@ def inflow_file_columns(raw, path, option):
                     stop("%s: column '%s' appears twice in the header of %s" % (option, w, path))
                 cols[INFLOW_FILE_COLUMNS[w]] = i
             continue
+        seen_data = True
         if cols is None:
             if len(tok) == 4:
                 cols = {"z": 0, "u": 1, "v": 2, "T": 3}
@@ -276,7 +278,6 @@ def inflow_file_columns(raw, path, option):
             else:
                 stop("%s: %s has no '# z ...' header and %d columns; ERF reads such a table as z u v T "
                      "(4 columns) or z u v T tke (5)" % (option, path, len(tok)))
-        break
     if cols is not None and not all(c in cols for c in ("z", "u", "v")):
         stop("%s: the columns of %s must include z, u and v" % (option, path))
     return cols or {"z": 0, "u": 1, "v": 2}
@@ -316,6 +317,21 @@ class WindFile:
                 stop("%s: cannot read the row '%s' of %s (%d columns expected)" % (option, text.strip(), path, need))
             if len(tok) < need:
                 stop("%s: the row '%s' of %s has fewer than %d columns" % (option, text.strip(), path, need))
+            if kind == "inflow_file":
+                # ERF's reader: every row has exactly the table's columns, all numbers, T > 0, tke >= 0
+                if len(tok) != len(self.cols):
+                    stop("%s: the row '%s' of %s has %d columns; its table has %d"
+                         % (option, text.strip(), path, len(tok), len(self.cols)))
+                try:
+                    vals = [float(t) for t in tok]
+                except ValueError:
+                    stop("%s: the row '%s' of %s is not all numbers" % (option, text.strip(), path))
+                if not all(math.isfinite(x) for x in vals):
+                    stop("%s: the row '%s' of %s is not finite" % (option, text.strip(), path))
+                if "T" in self.cols and not vals[self.cols["T"]] > 0.0:
+                    stop("%s: the row '%s' of %s has T <= 0" % (option, text.strip(), path))
+                if "tke" in self.cols and vals[self.cols["tke"]] < 0.0:
+                    stop("%s: the row '%s' of %s has a negative tke" % (option, text.strip(), path))
             if not all(math.isfinite(x) for x in (z, u, v)):
                 stop("%s: the row '%s' of %s is not finite" % (option, text.strip(), path))
             if last_z is not None and z <= last_z:
@@ -325,6 +341,8 @@ class WindFile:
         self.data = [r for r in self.rows if r[0] is not None]
         if not self.data:
             stop("%s: %s holds no wind rows" % (option, path))
+        if kind == "inflow_file" and len(self.data) < 2:
+            stop("%s: %s needs at least two heights, as ERF does" % (option, path))
 
     def at(self, height):
         """(u, v) at height by linear interpolation between the rows."""
@@ -760,13 +778,20 @@ class Ensemble:
                 if "velocity" in sub:
                     stop("base_deck: %s.velocity is not supported; give the inflow as %s.dirichlet_file or "
                          "%s.inflow_profile = file" % (face, face, face))
-                # ERF takes the value file in lower case only and stops on both profile keys at once
+                # ERF takes the value file in lower case only, stops on inflow_profile together with
+                # dirichlet_file and on inflow_profile = file without inflow_profile_file, and ignores
+                # inflow_profile_file without inflow_profile = file (the driver stops on that too: it
+                # would scale a file the run never reads)
                 if "inflow_profile" in sub and tokens_of(sub["inflow_profile"])[0].strip('"') != "file":
                     stop("base_deck: %s.inflow_profile = %s is not supported; give the inflow as %s.dirichlet_file or "
                          "%s.inflow_profile = file" % (face, sub["inflow_profile"], face, face))
-                if "dirichlet_file" in sub and "inflow_profile_file" in sub:
-                    stop("base_deck: %s gives both dirichlet_file and inflow_profile_file; ERF takes one"
-                         % face)
+                if "inflow_profile" in sub and "dirichlet_file" in sub:
+                    stop("base_deck: %s gives both inflow_profile and dirichlet_file, which ERF stops on" % face)
+                if "inflow_profile" in sub and "inflow_profile_file" not in sub:
+                    stop("base_deck: %s.inflow_profile = file needs %s.inflow_profile_file" % (face, face))
+                if "inflow_profile_file" in sub and "inflow_profile" not in sub:
+                    stop("base_deck: %s.inflow_profile_file is given without %s.inflow_profile = file; ERF would "
+                         "ignore the file" % (face, face))
             if not found:
                 continue
             first = found[0]

@@ -41,6 +41,7 @@ erf.theta_ref   = 300.0
 erf.abl_geo_wind = 15.0 0.0 0.0
 
 erf.fixed_dt = 0.5
+erf.fixed_dt_cfl_limit = true   # default: a fixed dt above Courant number min(erf.cfl, 0.8) is lowered to it (erf-model/ERF#5301); false keeps erf.fixed_dt
 max_step     = 20
 erf.check_int = -1
 erf.plot_int_1  = 10
