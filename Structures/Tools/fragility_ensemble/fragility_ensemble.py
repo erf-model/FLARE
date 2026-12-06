@@ -238,21 +238,67 @@ def same_value(a, b):
 
 
 # ---------------------------------------------------------------------------------------------
-# The wind files: ERF's input sounding (z theta qv u v under a header line) and the inflow
-# profile of <face>.dirichlet_file or <face>.inflow_profile_file (z u v w [theta])
+# The wind files: ERF's input sounding (z theta qv u v under a header line), the profile of
+# <face>.dirichlet_file (z u v w [theta]) and the profile of <face>.inflow_profile_file, whose
+# columns ERF reads from a '# z ...' header (z u v w T tke in any order; theta for T, k for tke)
+# or, without one, as z u v T (4 columns) or z u v T tke (5 columns)
 # ---------------------------------------------------------------------------------------------
+
+INFLOW_FILE_COLUMNS = {"z": "z", "u": "u", "v": "v", "w": "w", "t": "T", "theta": "T", "tke": "tke", "k": "tke"}
+
+
+def inflow_file_columns(raw, path, option):
+    """{column name: index} of an inflow_profile_file, by ERF's rules (ERF_InflowProfile.cpp)."""
+    cols = None
+    for text in raw:
+        tok = text.split()
+        if not tok:
+            continue
+        if tok[0].startswith("#"):
+            words = (" ".join(tok)[1:]).lower().split()
+            if not words or words[0] != "z":
+                continue
+            if cols is not None:
+                stop("%s: %s has a second '# z ...' column header" % (option, path))
+            cols = {}
+            for i, w in enumerate(words):
+                if w not in INFLOW_FILE_COLUMNS:
+                    stop("%s: unknown column '%s' in the header of %s (accepted: z u v w T tke)" % (option, w, path))
+                if INFLOW_FILE_COLUMNS[w] in cols:
+                    stop("%s: column '%s' appears twice in the header of %s" % (option, w, path))
+                cols[INFLOW_FILE_COLUMNS[w]] = i
+            continue
+        if cols is None:
+            if len(tok) == 4:
+                cols = {"z": 0, "u": 1, "v": 2, "T": 3}
+            elif len(tok) == 5:
+                cols = {"z": 0, "u": 1, "v": 2, "T": 3, "tke": 4}
+            else:
+                stop("%s: %s has no '# z ...' header and %d columns; ERF reads such a table as z u v T "
+                     "(4 columns) or z u v T tke (5)" % (option, path, len(tok)))
+        break
+    if cols is not None and not all(c in cols for c in ("z", "u", "v")):
+        stop("%s: the columns of %s must include z, u and v" % (option, path))
+    return cols or {"z": 0, "u": 1, "v": 2}
+
 
 class WindFile:
     def __init__(self, path, kind, option):
+        """kind: "sounding", "profile" (a dirichlet_file) or "inflow_file" (an inflow_profile_file)."""
         self.path, self.kind = path, kind
-        self.ucol = 3 if kind == "sounding" else 1
         self.rows = []      # [tokens, z, u, v] or [None, text] for a line kept as it is
         try:
             self.text = read_text(path)
             raw = self.text.splitlines()
         except OSError as e:
             stop("%s: cannot read %s (%s)" % (option, path, e.strerror))
-        need = 5 if kind == "sounding" else 4
+        if kind == "sounding":
+            self.cols = {"z": 0, "u": 3, "v": 4}
+        elif kind == "profile":
+            self.cols = {"z": 0, "u": 1, "v": 2, "w": 3}
+        else:
+            self.cols = inflow_file_columns(raw, path, option)
+        need = 5 if kind == "sounding" else (4 if kind == "profile" else max(self.cols.values()) + 1)
         header_left = 1 if kind == "sounding" else 0
         last_z = None
         for text in raw:
@@ -265,7 +311,7 @@ class WindFile:
                 self.rows.append([None, text])
                 continue
             try:
-                z, u, v = float(tok[0]), float(tok[self.ucol]), float(tok[self.ucol + 1])
+                z, u, v = (float(tok[self.cols[c]]) for c in ("z", "u", "v"))
             except (ValueError, IndexError):
                 stop("%s: cannot read the row '%s' of %s (%d columns expected)" % (option, text.strip(), path, need))
             if len(tok) < need:
@@ -298,7 +344,8 @@ class WindFile:
 
     def text_with(self, factor, cosr, sinr):
         """The file with every row's horizontal wind turned by the rotation and all three
-        components multiplied by factor; the other columns and lines are kept as they are."""
+        components multiplied by factor, and a tke column by factor squared; the other columns
+        (theta, qv) and lines are kept as they are."""
         if factor == 1.0 and cosr == 1.0 and sinr == 0.0:
             return self.text
         out = []
@@ -307,9 +354,11 @@ class WindFile:
                 out.append(r[1])
                 continue
             tok = list(r[0])
-            tok[self.ucol], tok[self.ucol + 1] = (fmt(c) for c in turned(r[2], r[3], factor, cosr, sinr))
-            if self.kind == "profile":
-                tok[3] = fmt(factor * float(tok[3]))
+            tok[self.cols["u"]], tok[self.cols["v"]] = (fmt(c) for c in turned(r[2], r[3], factor, cosr, sinr))
+            if "w" in self.cols:
+                tok[self.cols["w"]] = fmt(factor * float(tok[self.cols["w"]]))
+            if "tke" in self.cols:
+                tok[self.cols["tke"]] = fmt(factor * factor * float(tok[self.cols["tke"]]))
             out.append(" ".join(tok))
         return "\n".join(out) + "\n"
 
@@ -711,9 +760,13 @@ class Ensemble:
                 if "velocity" in sub:
                     stop("base_deck: %s.velocity is not supported; give the inflow as %s.dirichlet_file or "
                          "%s.inflow_profile = file" % (face, face, face))
-                if "inflow_profile" in sub and tokens_of(sub["inflow_profile"])[0].strip('"').lower() != "file":
+                # ERF takes the value file in lower case only and stops on both profile keys at once
+                if "inflow_profile" in sub and tokens_of(sub["inflow_profile"])[0].strip('"') != "file":
                     stop("base_deck: %s.inflow_profile = %s is not supported; give the inflow as %s.dirichlet_file or "
                          "%s.inflow_profile = file" % (face, sub["inflow_profile"], face, face))
+                if "dirichlet_file" in sub and "inflow_profile_file" in sub:
+                    stop("base_deck: %s gives both dirichlet_file and inflow_profile_file; ERF takes one"
+                         % face)
             if not found:
                 continue
             first = found[0]
@@ -729,13 +782,14 @@ class Ensemble:
         if plan.side_type is not None:
             self.template["side"] = (plan.side_type, {})
         if "inflow" in self.template:
-            # the profile file: <face>.dirichlet_file, or <face>.inflow_profile_file with inflow_profile = file
-            # (over terrain ERF takes the second); both are z u v w [theta] tables whose u and v are scaled
+            # the profile file: <face>.dirichlet_file (z u v w [theta]), or <face>.inflow_profile_file with
+            # inflow_profile = file (over terrain ERF takes the second; its columns follow its header)
             key = "dirichlet_file" if "dirichlet_file" in self.template["inflow"][1] else "inflow_profile_file"
             name = self.template["inflow"][1].get(key)
             if name is not None:
                 name = tokens_of(name)[0].strip('"')
-                self.profile = WindFile(os.path.join(deck.directory, name), "profile", "base_deck")
+                self.profile = WindFile(os.path.join(deck.directory, name),
+                                        "profile" if key == "dirichlet_file" else "inflow_file", "base_deck")
                 if os.path.basename(name) in self.files:
                     stop("base_deck: the inflow profile and the sounding have the same file name")
                 self.files[os.path.basename(name)] = self.profile

@@ -1864,14 +1864,18 @@ wind from:
 
 * with ``erf.init_type = input_sounding``, to the sounding
   (``erf.input_sounding_file``) and, when a face is an ``Inflow`` with a
-  ``dirichlet_file``, to that profile, which is then the one :math:`S_b` and
-  :math:`\theta_b` are read from;
+  ``dirichlet_file``, or over terrain ``inflow_profile = file`` with an
+  ``inflow_profile_file``, to that profile, which is then the one :math:`S_b` and
+  :math:`\theta_b` are read from. Its w is scaled with u and v, and an
+  ``inflow_profile_file``'s tke column by the square of the factor; the
+  columns of that file are read as ERF reads them, from a ``# z ...`` header
+  or, without one, as z u v T (4 columns) or z u v T tke (5);
 * with ``conductors.prescribed_velocity``, to that velocity in the deck
   (there is no profile and no reference height; the flow is not changed).
 
 The script stops, with the input's name, on a base deck that sets or drives
 its wind in a way it does not scale: a constant ``<face>.velocity``,
-``<face>.inflow_profile``, boundary planes, another ``erf.init_type``, a
+``<face>.inflow_profile = log_law``, boundary planes, another ``erf.init_type``, a
 restart (``amr.restart``), ``erf.abl_pressure_grad`` or ``erf.abl_geo_wind``.
 Other inputs that hold a wind speed are left as they are, among them
 ``conductors.asce74_wind`` and the event gust's inputs.

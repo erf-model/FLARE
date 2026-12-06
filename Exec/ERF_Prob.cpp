@@ -362,7 +362,7 @@ Problem::init_custom_pert_vels (
         });
         ParallelFor(zbx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept
         {
-            z_vel_pert(i, j, k) = 0.0;
+            z_vel_pert(i, j, k) = Real(0.0);
         });
     }
 

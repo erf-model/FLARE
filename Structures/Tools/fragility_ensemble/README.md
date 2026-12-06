@@ -52,7 +52,9 @@ How a member's wind is set:
 - **Sounding** (`erf.init_type = input_sounding`): the sounding and, when a lateral face is an
   `Inflow` with a `dirichlet_file` (or, over terrain, `inflow_profile = file` with an
   `inflow_profile_file`), that profile are scaled by stripe / base speed and turned by
-  direction - base direction at every height; the base speed and direction are read at
+  direction - base direction at every height (the profile's w as well, and an
+  `inflow_profile_file`'s tke column by the square; its columns are read as ERF reads them, from a
+  `# z ...` header or, without one, as z u v T or z u v T tke); the base speed and direction are read at
   `reference_height` from the inflow profile when there is one, otherwise from the sounding. In a
   direction that is not periodic the face the wind enters becomes the `Inflow`, the face it leaves
   the `Outflow`, and a pair of faces the wind blows along become side faces; an inflow face's `KE`

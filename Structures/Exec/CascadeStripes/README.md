@@ -37,8 +37,8 @@ design value or a supplier's.
 
 It comes from a calibration run of the same plan with every capacity at 1e9 N, which only records
 the peak demands (MoorDyn-C, one rank, built with FFT so the terrain solve is the deck's
-FFT-preconditioned GMRES; December 5, 2026, after the deck's inflow became a profile above the
-ground, `xlo.inflow_profile = file`):
+FFT-preconditioned GMRES; December 5, 2026, after the deck moved to `xlo.inflow_profile = file`
+and an initial state from the sounding above the ground):
 
 | Component | 10 m/s (seeds 7, 8) | 25 m/s (seeds 7, 8) |
 |---|---|---|
@@ -48,9 +48,13 @@ ground, `xlo.inflow_profile = file`):
 | Footing uplift, L2_t1 | 0 | 19 to 20 kN |
 | Footing uplift, L1_t2 | 0 | 5 to 10 kN |
 
-12 kN lies below the uplift of L1_t1 and L2_t1 at 25 m/s, so a cascade does not hang on one
-tower's demand landing just above the allowable. Until December 2026 the allowable was 20 kN; with
-the inflow above the ground L2_t1 reaches only 19 to 20 kN, and seed 7 then lost one tower.
+12 kN lies below the uplift of L1_t1 and L2_t1 at 25 m/s, so the result does not hang on one
+tower's demand landing just above the allowable. Those two towers exceed it on their own, so DS4
+(2 or more towers lost) is reached by two independent footing failures; the third tower, L1_t2,
+fails only after the others release their spans. Until December 2026 the allowable was 20 kN.
+With the initial wind now taken from the sounding above the ground (it was at the height above
+the domain bottom, faster over the hills) L2_t1 reaches only 19 to 20 kN, and seed 7 then lost
+one tower.
 
 The span tension is mostly the conductors' own weight and moves by about 1 kN between the stripes,
 so a conductor rating cannot separate them in this deck. DS2 here comes from the spans that failed
@@ -96,9 +100,9 @@ At 25 m/s seed 7 loses its towers at 5.4, 8.1 and 11.7 s; seed 8 at 5.4, 5.4 and
 calibration run (no failures) the uplift peaks fall between 5.4 and 13.5 s, so the failures do not
 hang on the first step after the restart alone. The towers in this deck are rigid.
 
-The MoorDyn stub build gave the same outcomes as MoorDyn-C at the earlier inflow and 20 kN (no
-failure at 10 m/s, 3 towers lost and 2 lines released at 25 m/s in both seeds); it was not rerun
-at 12 kN.
+The MoorDyn stub build without FFT (`--without-fft`, the CTest's setting in CI) gives on one and
+two ranks: no failure at 10 m/s; at 25 m/s 2 towers lost and 2 lines released in both seeds, L1_t1
+first (38.4 and 23.9 kN at 5.4 s) and then L2_t1 (16.8 kN at 8.1 s and 15.0 kN at 5.4 s).
 
 The fit gives DS1 to DS4 at 0 of 2 members at 10 m/s and 2 of 2 at 25 m/s. With outcomes
 separated between the stripes the curves have no maximum-likelihood estimate (status

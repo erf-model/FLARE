@@ -161,14 +161,15 @@ void FireLayer::write_checkpoint (const std::string& checkpointname) const
     }
 }
 
-void FireLayer::read_checkpoint (const std::string& restart_chkfile, int max_level, int step)
+void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_level, int step)
 {
     // The fire state is on the level the fire grid refines. The checkpoint must
     // hold it on the same level and over the same region: reading it onto another
-    // grid would put every cell in the wrong place.
+    // grid would put every cell in the wrong place. search_level (the larger of ERF's
+    // max_level and the checkpoint's finest level) only bounds the search below.
     const int fire_lev = m_lev;
     int chk_fire_lev = -1;
-    for (int l = 0; l <= max_level; ++l) {
+    for (int l = 0; l <= search_level; ++l) {
         if (amrex::FileExists(restart_chkfile + "/Level_" + std::to_string(l) + "/FirePhi_H")) {
             chk_fire_lev = l;
             break;

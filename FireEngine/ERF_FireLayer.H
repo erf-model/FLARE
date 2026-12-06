@@ -142,7 +142,7 @@ public:
     void write_checkpoint(const std::string& checkpointname) const override;
     /// Restore it on a restart (ERF_FireCheckpoint.cpp); aborts when the checkpoint
     /// holds the fire on another level or region.
-    void read_checkpoint(const std::string& restart_chkfile, int max_level, int step) override;
+    void read_checkpoint(const std::string& restart_chkfile, int search_level, int step) override;
     /// The fire plotfile (WriteFirePlotfile, ERF_FirePlotfile.cpp).
     void write_plotfile(const std::string& plotfile_prefix, amrex::Real time, int step) const override;
 
