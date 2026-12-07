@@ -28,16 +28,11 @@ STRING_DRAG_COEFFICIENT = 1.0  # LineInputs::insulator_drag_coefficient (same fi
 STRING_DIAMETER = site.STRING_DIAMETER   # m, written to the deck by make_case.py
 
 
-def read_string(run, phase, last=20.0):
-    """Means over the last `last` seconds of the 16/4 string of `phase` (<phase>_nodes.dat): dict with
-    transverse (N, positive east) and vertical (N), the components of the top segment's tension; the
-    string's chord as unit vector `chord` (x along the line, y east, z up, from the top down) and
-    swing (deg, from the vertical); and the sideways offsets (m, positive east) of the bottoms of the
-    strings at 16/4, 16/3 and 16/5 from their tops (0 at a dead end, where the conductor is fixed).
-    The run must have reached the end time of its deck, and the window must start after t = 0."""
+def _read_strings(run, phase):
+    """The string nodes of `phase` (<phase>_nodes.dat) by time: (case, by_time, first_string, towers, path),
+    by_time[t][node] = (x, y, z, tension). The run must have reached the end time of its deck."""
     with open(os.path.join(run, "case.json")) as f:
         case = json.load(f)
-    t = case["tower_16_4"]                      # 16/4 is the line's t-th tower (1-based)
     spans = 2 * case["extra_spans"] + 2
     towers = spans - 1
     per = STRING_SEGMENTS + 1                    # nodes per string, top first
@@ -64,6 +59,42 @@ def read_string(run, phase, last=20.0):
     t_end = max(by_time)
     if t_end < case["time"] - case["dt"] - 1.0e-9:
         raise SystemExit("moro_loads: %s ends at %g s, before the deck's %g s" % (path, t_end, case["time"]))
+    return case, by_time, first_string, towers, path
+
+
+def _top_segment(top, below):
+    """Transverse (N, positive east) and vertical (N) components of the top segment's tension."""
+    seg = [below[i] - top[i] for i in range(3)]
+    ls = math.sqrt(sum(c * c for c in seg))
+    return top[3] * seg[1] / ls, -top[3] * seg[2] / ls
+
+
+def string_series(run, phase):
+    """Time series of the 16/4 string of `phase`: (times, transverse), the transverse component (N,
+    positive east) of the top segment's tension at every written step, in time order."""
+    case, by_time, first_string, _, path = _read_strings(run, phase)
+    b = first_string + (STRING_SEGMENTS + 1) * (case["tower_16_4"] - 1)
+    times = sorted(by_time)
+    tr = []
+    for tm in times:
+        nodes = by_time[tm]
+        if b not in nodes or b + 1 not in nodes:
+            raise SystemExit("moro_loads: %s lacks the 16/4 string's top nodes at t = %g" % (path, tm))
+        tr.append(_top_segment(nodes[b], nodes[b + 1])[0])
+    return times, tr
+
+
+def read_string(run, phase, last=20.0):
+    """Means over the last `last` seconds of the 16/4 string of `phase` (<phase>_nodes.dat): dict with
+    transverse (N, positive east) and vertical (N), the components of the top segment's tension; the
+    string's chord as unit vector `chord` (x along the line, y east, z up, from the top down) and
+    swing (deg, from the vertical); and the sideways offsets (m, positive east) of the bottoms of the
+    strings at 16/4, 16/3 and 16/5 from their tops (0 at a dead end, where the conductor is fixed).
+    The run must have reached the end time of its deck, and the window must start after t = 0."""
+    case, by_time, first_string, towers, path = _read_strings(run, phase)
+    t = case["tower_16_4"]                      # 16/4 is the line's t-th tower (1-based)
+    per = STRING_SEGMENTS + 1
+    t_end = max(by_time)
     if t_end - last <= 0.0:
         raise SystemExit("moro_loads: %s is shorter (%g s) than the %g s window" % (path, t_end, last))
     times = [tm for tm in by_time if tm >= t_end - last - 1.0e-9]
@@ -84,10 +115,9 @@ def read_string(run, phase, last=20.0):
     off = {k: 0.0 for k in (t - 1, t, t + 1)}
     for tm in times:
         top, below, bot = string(t, tm)
-        seg = [below[i] - top[i] for i in range(3)]
-        ls = math.sqrt(sum(c * c for c in seg))
-        tr += top[3] * seg[1] / ls
-        ve += -top[3] * seg[2] / ls
+        dtr, dve = _top_segment(top, below)
+        tr += dtr
+        ve += dve
         ten += top[3]
         c = [bot[i] - top[i] for i in range(3)]
         lc = math.sqrt(sum(v * v for v in c))

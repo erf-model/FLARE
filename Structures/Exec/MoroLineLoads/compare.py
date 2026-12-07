@@ -5,6 +5,7 @@ Table 9 (Kadaba 1988, Texas Tech PhD thesis, hdl.handle.net/2346/10112).
     python3 compare.py run  --exe path/to/flare --out steady [--records cf|all] [--cd 1.0]
                             [--launcher "mpiexec -n 1"] [--without-fft]
     python3 compare.py table --out steady
+    python3 compare.py record --run lines_n08 [--record N08] [--skip 60]
 
 A run directory already finished (a "done" marker) is kept only if every option of its case.json
 matches the deck this call would write; otherwise compare.py stops and names it, so that runs made
@@ -67,7 +68,7 @@ def run(a):
         rd = os.path.join(a.out, "%s_%s" % (r["record"], height))
         args = deck_args(a, rd, r, speed)
         if os.path.exists(os.path.join(rd, "done")):
-            want = {k: v for k, v in vars(make_case.parse(args)).items() if k != "out"}
+            want = {k: v for k, v in vars(make_case.parse(args)).items() if k != "out" and v is not None}
             with open(os.path.join(rd, "case.json")) as f:
                 have = {k: v for k, v in json.load(f).items() if k != "tower_16_4"}
             if have != want:
@@ -152,6 +153,76 @@ def table(a):
     return 0
 
 
+def record_stats(times, load, skip, dt):
+    """Mean, RMS (standard deviation about the mean) and peak factors of a load record sampled at a fixed
+    step, after the first `skip` seconds, as an analogue of Kadaba's reduction of the field records
+    (Kadaba 1988): his records are instantaneous samples at 10 per second (pp. 61-62), stood for here
+    by 0.1 s block means of the run's load; the 1 s values are means of 10 consecutive samples at 1 s
+    intervals (his description of Figs. 10 and 14), non-overlapping 1 s blocks from the start of the
+    window. The peak factor is g = (peak - mean) / RMS (eq. 5.11, p. 128), the peak taken in the
+    direction of the mean load, from the 0.1 s samples (pf01) and from the 1 s means (pf1).
+    Every step must be the run's fixed dt (erf.fixed_dt), but the last, which ERF shortens to end on
+    stop_time; that last sample is dropped."""
+    steps = [times[i + 1] - times[i] for i in range(len(times) - 1)]
+    if steps and steps[-1] < dt - 1.0e-5:
+        times, load, steps = times[:-1], load[:-1], steps[:-1]
+    if any(abs(h - dt) > 1.0e-5 for h in steps):   # 10-digit times: 1e-6 s at 1000 s
+        raise SystemExit("compare: the load record's steps (%g to %g s) are not the fixed dt %g s"
+                         % (min(steps), max(steps), dt))
+    t0 = times[0] + skip
+    x = [v for tm, v in zip(times, load) if tm >= t0 - 1.0e-9]
+    per = int(round(0.1 / dt))
+    if per < 1 or abs(per * dt - 0.1) > 1.0e-6:
+        raise SystemExit("compare: the run's step %g s does not divide 0.1 s" % dt)
+    blocks = [sum(x[i:i + per]) / per for i in range(0, len(x) - per + 1, per)]
+    if len(blocks) < 20:
+        raise SystemExit("compare: fewer than 2 s of record after the first %g s" % skip)
+    seconds = [sum(blocks[i:i + 10]) / 10.0 for i in range(0, len(blocks) - 9, 10)]
+    mean = sum(blocks) / len(blocks)
+    rms = math.sqrt(sum((v - mean) ** 2 for v in blocks) / len(blocks))
+    sgn = 1.0 if mean >= 0.0 else -1.0
+    pf = {}
+    for key, values in (("pf01", blocks), ("pf1", seconds)):
+        peak = max(sgn * v for v in values)
+        pf[key] = (peak - sgn * mean) / rms if rms > 0.0 else float("nan")
+    return {"mean": mean, "rms": rms, "pf01": pf["pf01"], "pf1": pf["pf1"], "seconds": len(blocks) * 0.1, "dt": dt}
+
+
+def record(a):
+    """Mean, RMS and peak transverse loads of a terrain-mode run against one record's Tables 9 and 23."""
+    with open(os.path.join(a.run, "case.json")) as f:
+        case = json.load(f)
+    if case.get("mode") != "terrain":
+        raise SystemExit("compare: %s is not a terrain-mode run (make_case.py --mode terrain)" % a.run)
+    records = {r["record"]: r for r in site.read_records()}
+    if a.record not in records:
+        raise SystemExit("compare: record %s not in moro_records.csv" % a.record)
+    r = records[a.record]
+    rows = []
+    for p in PHASES:
+        times, load = L.string_series(a.run, p)
+        st = record_stats(times, load, a.skip, case["dt"])
+        rows.append({"record": a.record, "phase": p, "seconds": round(st["seconds"], 1),
+                     "run_mean_N": round(st["mean"], 1), "measured_mean_N": r[p + "_mean"] * 1000.0,
+                     "run_rms_N": round(st["rms"], 1), "measured_rms_N": r[p + "_rms"] * 1000.0,
+                     "run_pf01": round(st["pf01"], 3), "measured_pf01": r["pf01_" + p],
+                     "run_pf1": round(st["pf1"], 3), "measured_pf1": r["pf1_" + p]})
+    with open(os.path.join(a.run, "record_%s.csv" % a.record), "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    print("%s: transverse load at the 16/4 string's top, %g s after the first %g s (run / Kadaba Tables 9, 23;"
+          " his records are 720 s)" % (a.record, rows[0]["seconds"], a.skip))
+    print("%-8s %-20s %-20s %-16s %-16s" % ("phase", "mean kN", "RMS kN", "pf 0.1 s", "pf 1 s"))
+    for x in rows:
+        print("%-8s %6.2f / %5.2f = %4.2f %6.2f / %5.2f = %4.2f %5.2f / %5.2f %5.2f / %5.2f"
+              % (x["phase"], x["run_mean_N"] / 1000.0, x["measured_mean_N"] / 1000.0,
+                 x["run_mean_N"] / x["measured_mean_N"], x["run_rms_N"] / 1000.0, x["measured_rms_N"] / 1000.0,
+                 x["run_rms_N"] / x["measured_rms_N"], x["run_pf01"], x["measured_pf01"], x["run_pf1"],
+                 x["measured_pf1"]))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -165,7 +236,16 @@ def main(argv=None):
     r.add_argument("--without-fft", action="store_true", help="erf.use_fft = false, for an ERF built without FFT")
     t = sub.add_parser("table")
     t.add_argument("--out", required=True, help="the directory of an earlier `run`")
+    rc = sub.add_parser("record")
+    rc.add_argument("--run", required=True, help="a finished run of make_case.py --mode terrain")
+    rc.add_argument("--record", default="N08", help="the record to compare with; default N08")
+    rc.add_argument("--skip", type=float, default=60.0,
+                    help="seconds left out at the start, while the lines settle from rest; >= 0, default 60")
     a = ap.parse_args(argv)
+    if a.cmd == "record":
+        if a.skip < 0.0:
+            ap.error("--skip must be >= 0")
+        return record(a)
     if a.cmd == "run":
         if not 0.0 < a.cd <= 2.0:
             ap.error("--cd must be in (0, 2]")
