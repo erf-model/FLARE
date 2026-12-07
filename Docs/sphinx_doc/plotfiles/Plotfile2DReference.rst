@@ -220,7 +220,17 @@ configuration and runtime details that cannot be inferred from metadata alone.
      - ``Radiation``
      - ``1``
      - ``FillMinus999WhenUnavailable``
-     - Mean water content of the soil column of the two-stream force-restore balance (evolves with erf.radiation.seb_deep_prognostic_enable)
+     - Mean water content of the soil column of the two-stream force-restore balance (evolves with erf.radiation.seb_deep_prognostic_enable; per column with erf.radiation.seb_init_soil_moisture_from_file)
+   * - ``seb_albedo``
+     - ``Radiation``
+     - ``1``
+     - ``FillMinus999WhenUnavailable``
+     - Shortwave albedo of the ground as the two-stream surface energy balance holds it: erf.radiation.surface_albedo_sw, or the wrfinput map with erf.radiation.seb_albedo_from_file; after the first sweep with the snow of erf.radiation.seb_snow_enable
+   * - ``seb_emissivity``
+     - ``Radiation``
+     - ``1``
+     - ``FillMinus999WhenUnavailable``
+     - Longwave emissivity of the ground as the two-stream surface energy balance holds it: erf.radiation.surface_emissivity_lw, or the wrfinput map with erf.radiation.seb_emissivity_from_file
    * - ``seb_rain_rate``
      - ``Radiation``
      - ``kg/m^2/s``
@@ -266,6 +276,46 @@ configuration and runtime details that cannot be inferred from metadata alone.
      - ``kg/m^2``
      - ``FillMinus999WhenUnavailable``
      - Snow melted on the two-stream force-restore surface since the start (the melt water goes to the soil as rain)
+   * - ``seb_soil_factor``
+     - ``Radiation``
+     - ``1``
+     - ``FillMinus999WhenUnavailable``
+     - Soil-water factor of the two-stream surface energy balance's surface moisture, clamp((q_s - wilting point) / (field capacity - wilting point), 0, 1), as last handed to the surface layer (erf.radiation.seb_surface_layer_uses_moisture; the soil of erf.radiation.seb_soil_type, or of each column with erf.radiation.seb_soil_type_from_file)
+   * - ``seb_veg_fraction``
+     - ``Radiation``
+     - ``1``
+     - ``FillMinus999WhenUnavailable``
+     - Vegetated fraction of the two-stream surface energy balance's surface moisture: erf.radiation.seb_vegetation_fraction, 0 without erf.radiation.seb_vegetation_type and on the columns whose land use has no vegetation with erf.radiation.seb_vegetation_type_from_file
+   * - ``seb_canopy_resistance``
+     - ``Radiation``
+     - ``s/m``
+     - ``FillMinus999WhenUnavailable``
+     - Canopy resistance to transpiration of the two-stream surface energy balance without its vapor-deficit factor, as last handed to the surface layer (1e6 without vegetation)
+   * - ``seb_soil_resistance``
+     - ``Radiation``
+     - ``s/m``
+     - ``FillMinus999WhenUnavailable``
+     - Bare-soil resistance to evaporation of the two-stream surface energy balance (Noah-MP's Sakaguchi-Zeng form), as last handed to the surface layer (1e6 without erf.radiation.seb_soil_type)
+   * - ``seb_ground_rh``
+     - ``Radiation``
+     - ``1``
+     - ``FillMinus999WhenUnavailable``
+     - Relative humidity of the bare soil's pore air in the two-stream surface energy balance, as last handed to the surface layer (1 without erf.radiation.seb_soil_type)
+   * - ``seb_canopy_hs``
+     - ``Radiation``
+     - ``1/(kg/kg)``
+     - ``FillMinus999WhenUnavailable``
+     - Vapor-deficit parameter HS of the canopy resistance of the two-stream surface energy balance, as last handed to the surface layer (0 without vegetation)
+   * - ``seb_sw_down``
+     - ``Radiation``
+     - ``W/m^2``
+     - ``FillMinus999WhenUnavailable``
+     - Shortwave reaching the ground at the last RRTMGP call, which the force-restore ground holds between calls (erf.radiation_model = RRTMGP with erf.radiation.seb_enable)
+   * - ``seb_lw_down``
+     - ``Radiation``
+     - ``W/m^2``
+     - ``FillMinus999WhenUnavailable``
+     - Longwave reaching the ground at the last RRTMGP call, which the force-restore ground holds between calls (erf.radiation_model = RRTMGP with erf.radiation.seb_enable)
    * - ``sens_flux``
      - ``SurfaceFlux``
      - ``kg K m^-2 s^-1``
@@ -386,6 +436,26 @@ configuration and runtime details that cannot be inferred from metadata alone.
      - ``K m s^-1``
      - ``FillMinus999WhenUnavailable``
      - Native SHOC surface virtual potential temperature flux
+   * - ``z_inv_thetal``
+     - ``PBL``
+     - ``m``
+     - ``FillMinus999WhenUnavailable``
+     - Inversion height AGL from maximum vertical gradient of liquid-ice potential temperature
+   * - ``pblh_tke``
+     - ``PBL``
+     - ``m``
+     - ``FillMinus999WhenUnavailable``
+     - Boundary-layer height AGL where turbulent kinetic energy drops below threshold
+   * - ``cloud_top_height``
+     - ``PBL``
+     - ``m``
+     - ``FillMinus999WhenUnavailable``
+     - Highest cell-center height AGL where cloud condensate mixing ratio meets threshold
+   * - ``cloud_base_height``
+     - ``PBL``
+     - ``m``
+     - ``FillMinus999WhenUnavailable``
+     - Lowest cell-center height AGL where cloud condensate mixing ratio meets threshold
    * - ``t_sfc``
      - ``LandSurface``
      - ``K``
@@ -636,7 +706,7 @@ The selection contract and the value written after selection are separate:
      - Value: native SHOC diagnostics; ``-999`` when absent.
    * - ``precip_total_accum``, ``precip_frozen_accum``
      - Selectable: the active moisture scheme has any rain, snow, or graupel mass component.
-     - Value: normalized liquid-water-equivalent accumulations; ``precip_frozen_accum`` is defined zero in a rain-only scheme.
+     - Value: normalized liquid-water-equivalent accumulations; ``precip_frozen_accum`` is defined zero in a rain-only scheme. For WSM6 and WDM6, ``precip_frozen_accum`` is the total less the rain, so it includes the cloud ice that reached the surface; otherwise it is snow plus graupel plus hail.
    * - ``precip_rain_accum``
      - Selectable: the active moisture scheme has a rain mass component.
      - Value: normalized rain accumulation, or the derived rain value when a runtime total source is used without a direct rain source.
@@ -667,6 +737,15 @@ The selection contract and the value written after selection are separate:
    * - ``near_surface_diagnostic_source``
      - Selectable: a Noah-MP or SurfaceLayer pathway exists, including a dry source-only request.
      - Value: categorical code ``0`` through ``6``; its ``AlwaysAvailable`` metadata policy records ``missing_value: null``.
+   * - ``z_inv_thetal``
+     - Selectable: fixed request name; requires grids at the written level to span the vertical domain.
+     - Value: midpoint height AGL [m] of the steepest ``d(theta_l)/dz`` within ``[inv_min_z, inv_max_z]``, or ``-999`` when no pair exceeds ``inv_min_grad`` or any cell in the column has invalid state.
+   * - ``pblh_tke``
+     - Selectable: at least one level uses a TKE closure (Deardorff LES, k-equation RANS, MYJ, MYNN2.5, MYNN-EDMF, or SHOC); requires grids to span ``z``.
+     - Value: top-down interpolated height AGL [m] where TKE crosses ``tke_threshold`` below ``tke_max_z``, or ``-999`` when TKE stays below threshold or any cell in the column is invalid.
+   * - ``cloud_top_height``, ``cloud_base_height``
+     - Selectable: the active moisture model carries cloud liquid (``qc``) or cloud ice (``qi``); requires grids to span ``z``.
+     - Value: highest/lowest cell-center height AGL [m] where ``qc + qi >= cloud_q_threshold``, or ``-999`` for clear-sky or invalid columns.
 
 .. _sec:Plotfile2DTopographicRadiation:
 
@@ -913,14 +992,19 @@ hold that one species, as their 3D counterparts ``rain_accum``, ``snow_accum``
 and ``graupel_accum`` do. For ``Morrison``, ``WSM6`` and ``WDM6``,
 ``precip_total_accum`` is the scheme's precipitation total, the 3D
 ``precip_accum``, which also counts the cloud ice (and, for ``Morrison``, the
-cloud water) that fell, so it can exceed the rain plus ``precip_frozen_accum``.
+cloud water) that fell. For ``WSM6`` and ``WDM6`` that cloud ice is in
+``precip_frozen_accum``, so the total is the rain plus ``precip_frozen_accum``.
+For ``Morrison`` the total can exceed the rain plus ``precip_frozen_accum``.
 For the other schemes it is the rain plus the frozen species; for ``SAM`` that
 leaves out the cloud ice that the 3D ``precip_accum`` counts.
 
 ``precip_total_accum`` is the normalized native total when one exists, or the
 sum of normalized rain and frozen accumulations otherwise.
 ``precip_frozen_accum`` is the sum of normalized snow, graupel, and hail
-accumulations. Species absent from the active runtime source contribute zero to
+accumulations, except for ``WSM6`` and ``WDM6``, where it is the normalized
+total less the normalized rain. Being a difference, it can then be slightly
+negative from round-off (about one unit in the last place of the total, so
+around 1e-6 kg/m^2 at 10 mm in a single-precision build). Species absent from the active runtime source contribute zero to
 derived totals. ``precip_hail_accum`` is a fixed descriptor reserved for a
 future scheme that exposes a distinct hail accumulator.
 
@@ -1212,6 +1296,47 @@ References
   concentration in warm clouds: A review of the current state of knowledge and
   perspectives <https://doi.org/10.1029/2017RG000593>`_. *Reviews of
   Geophysics*, 56, 409–453.
+
+.. _sec:Plotfile2DCloudyPBL:
+
+Cloudy boundary-layer height diagnostics
+----------------------------------------
+
+``z_inv_thetal``, ``pblh_tke``, ``cloud_top_height``, and ``cloud_base_height``
+are output-only 2D column height diagnostics reported in meters above local
+ground (AGL) with ``-999`` written when absent, clear-sky, or invalid. They
+complement bulk Richardson-number PBL height (``pblh``) in decoupled and
+cumulus-topped marine boundary layers.
+
+* ``z_inv_thetal`` computes conserved liquid-ice potential temperature
+  :math:`\theta_l = \theta - (L_v q_c + L_s q_i)/(c_{p,d}\Pi)` at each cell
+  center and returns the midpoint height AGL of the adjacent pair
+  :math:`(k, k+1)` maximizing :math:`\Delta\theta_l/\Delta z` within
+  ``[inv_min_z, inv_max_z]`` above ``inv_min_grad``.
+* ``pblh_tke`` scans downward from ``tke_max_z`` for the highest cell with
+  :math:`\mathrm{TKE} \ge \mathrm{tke\_threshold}` and linearly interpolates
+  the crossing between :math:`k` and :math:`k+1`. It is selectable only when
+  at least one level activates a TKE closure (Deardorff LES, k-equation RANS,
+  MYJ, MYNN2.5, MYNN-EDMF, or SHOC); on any level without active TKE it writes
+  ``-999``.
+* ``cloud_base_height`` and ``cloud_top_height`` return the lowest and highest
+  cell-center heights AGL where cloud condensate mixing ratio
+  :math:`q_c + q_i \ge \mathrm{cloud\_q\_threshold}` (selectable when the
+  active moisture model carries ``qc`` or ``qi``).
+
+Each diagnostic validates finite, positive density and finite required inputs
+across the entire column ``[klo, khi]``; a single non-finite or invalid cell
+anywhere in a column (even outside ``[inv_min_z, inv_max_z]`` or above
+``tke_max_z``) blanks the affected diagnostic (and invalid density blanks all
+four) to ``-999``.
+
+All six thresholds are configurable under ``erf.plot2d.cloudy_pbl.*``
+(``inv_min_z`` default ``50.0`` m, ``inv_max_z`` default ``5000.0`` m,
+``inv_min_grad`` default ``0.0`` K m\ :sup:`-1`, ``tke_threshold`` default
+``0.05`` m\ :sup:`2` s\ :sup:`-2`, ``tke_max_z`` default ``5000.0`` m,
+``cloud_q_threshold`` default ``1.0e-5`` kg kg\ :sup:`-1`). Like sampled-level
+outputs, these diagnostics require grids at the written level to span the
+vertical domain in a single box.
 
 .. _sec:Plotfile2DSourceCodes:
 
