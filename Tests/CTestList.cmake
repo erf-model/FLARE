@@ -701,6 +701,43 @@ endif()
 if(ERF_ENABLE_MPI AND NOT WIN32)
 add_test_fire_script(FireAnchorLevel          FireAnchorLevel       run_anchor_level.sh NRANKS 2)
 endif()
+# a refined level that follows the fire (erf.fire.refine_margin): the front of a run without
+# it, the margins kept at every regrid, a box that stops below the domain top, the fire
+# stepping with the finer level, and restart
+if(ERF_ENABLE_MPI AND NOT WIN32)
+add_test_fire_script(FireFollow               FireFollow            run_follow.sh NRANKS 2)
+# a fire grid on part of level 0 (erf.fire.region) with a moving level 1: a checkpoint of 4
+# ranks restarted on 4, 2 and 6 gives every field of the straight run; 6 ranks re-make level 0
+add_test_fire_script(FireFollow_region_restart FireFollow           run_region_restart.sh NRANKS 6
+    ARGS ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${MPIEXEC_PREFLAGS})
+# the fire's reference wind is level 1's inside its box and level 0's outside, in a sheared
+# wind that differs between them; with roughness maps per level and erf.fire.region too
+add_test_fire_script(FireFollow_finer_wind    FireFollow            run_finer_wind.sh NRANKS 2)
+add_test_fire_abort(FireFollow_anchor_abort   FireFollow inputs_base
+    "level 1 follows the fire" "erf.fire.anchor_level=1")
+add_test_fire_abort(FireFollow_height_abort   FireFollow inputs_base
+    "refine_top_cells must be a multiple" "erf.fire.refine_top_cells=5")
+# inputs with which the level would not follow the fire, or would stop only after ignition
+add_test_fire_abort(FireFollow_regrid_abort   FireFollow inputs_base
+    "refine_margin needs erf.regrid_int > 0" "erf.regrid_int=-1")
+add_test_fire_abort(FireFollow_buffer_abort   FireFollow inputs_base
+    "refine_margin needs amr.n_error_buf = 0" "amr.n_error_buf=1")
+add_test_fire_abort(FireFollow_ratio_abort    FireFollow inputs_base
+    "must be a multiple of the refinement ratio 2" "erf.fire.grid_ratio=5")
+add_test_fire_abort(FireFollow_indicator_abort FireFollow inputs_base
+    "a refinement indicator .erf.refinement_indicators = box1. still tags cells" "erf.box1.end_time=100 erf.box1.in_box_hi='1000.0 800.0' max_step=6")
+# what the engine cannot do with a finer level stops at start-up, not at the first fire step
+# that has one: bilinear wind with several fire cells per column of level 1 (the default),
+# the open-column weights, and the atmosphere's rain with the fire stepping with level 1
+add_test_fire_abort(FireFollow_bilinear_abort FireFollow inputs_base
+    "needs erf.fire.wind_interp = nearest" "erf.fire.wind_interp=bilinear max_step=0")
+add_test_fire_abort(FireFollow_open_columns_abort FireFollow inputs_base
+    "finest_level_coupling does not support erf.fire.structures.wind_open_columns"
+    "erf.fire.wind_interp=bilinear erf.fire.advance_with_finer_level=true erf.fire.structures.enable=true erf.fire.structures.file=late.csv erf.fire.structures.wind_open_columns=true max_step=0")
+add_test_fire_abort(FireFollow_rain_abort     FireFollow inputs_base
+    "advance_with_finer_level cannot be combined with erf.fire.precip_source"
+    "erf.fire.advance_with_finer_level=true erf.fire.moisture_dynamic=true erf.fire.precip_source=atmosphere erf.moisture_model=Kessler max_step=0")
+endif()
 # the roughness of the fire layer's wind profiles from the surface layer per column
 # (erf.fire.wind_sample_z0_source = surface_layer) against the scalar: identical over a
 # uniform z0 equal to the scalar, and over a two-value roughness map the closed-form
