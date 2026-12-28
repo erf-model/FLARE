@@ -8,6 +8,10 @@ Reclamation manual) and writes the conductors.<line>.* keys of one line in SI un
     python3 wire_types.py --list
     python3 wire_types.py --type ACSR/Drake --line L1
 
+With --ratings the keys are those of a wire of the ratings along a route (line_ratings.<wire>.*):
+
+    python3 wire_types.py --type ACSR/Drake --ratings drake --horizontal-tension 30000 --max-operating-temperature 100
+
 The sources, the conversions and what the table leaves out are in README.md beside this file. The
 sources give no stiffness for AAC, AAAC and ACSS and no thermal expansion for AAAC and ACSS: without
 --axial-stiffness and --thermal-expansion these keys are written as comments for the user to set. In
@@ -46,6 +50,8 @@ STRANDING = re.compile(r"[0-9]+(/[0-9]+)?\Z")                    # 37 or 26/7; a
 STEEL = "steel_mass_lb_per_kft"                                 # 0 without a steel core
 # a name an inputs file can hold without quotes (FLARE itself refuses only commas)
 LINE_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
+
+WIRE = "w"                                                      # the line's name inside ratings_deck()
 
 
 class WireError(Exception):
@@ -207,6 +213,33 @@ def deck(key, row, line, absorptivity, emissivity, hot=False, axial_stiffness=No
     return out
 
 
+def ratings_deck(key, row, wire, absorptivity, emissivity, max_operating_temperature, hot=False, horizontal_tension=None):
+    """The line_ratings.<wire>.* keys of an inputs file for one wire of a route (erf.structures.model = line_ratings)."""
+    if not LINE_NAME.match(wire) or wire == "-":
+        raise WireError(f"--ratings must be letters, digits, _ and -, and not - alone, got '{wire}'")
+    if max_operating_temperature is None:
+        raise WireError("--ratings needs --max-operating-temperature: the temperature the spans are rated for (C)")
+    if horizontal_tension is not None:
+        in_range("--horizontal-tension", horizontal_tension, 1.0, 1.0e6)
+    # the same checks, values and notes as a conductor's keys; the ratings use these of them
+    used = ("diameter", "mass_per_length", "absorptivity", "emissivity", "resistance", "resistance_temperatures",
+            "max_operating_temperature")
+    old, new = f"conductors.{WIRE}.", f"line_ratings.{wire}."
+    out = [f"# {key}: {row['size_kcmil']} kcmil, {row['stranding']} strands, one conductor (Structures/Tools/wire_types)"]
+    for text in deck(key, row, WIRE, absorptivity, emissivity, hot, max_operating_temperature=max_operating_temperature):
+        name = text.split("=")[0].strip()
+        if text.startswith("# above 100 C"):
+            out.append(text)
+        elif name.startswith(old) and name[len(old):] in used:
+            value, note = text.split("=", 1)[1].split("#", 1)
+            out.append(f"{new + name[len(old):]:<50}={value}#{note.split('; needs conductors.')[0]}")
+    if horizontal_tension is not None:
+        out.append(f"{new + 'horizontal_tension':<50}= {horizontal_tension:<24g}# N; given with --horizontal-tension")
+    else:
+        out.append(f"# {new}horizontal_tension: needed (N) for the spans' sag; set it from the line's stringing data")
+    return out
+
+
 def listing(wires):
     out = [f"{'type':<16}{'kcmil':>7}{'strands':>9}{'diameter':>10}{'mass':>8}{'strength':>10}{'ampacity':>10}",
            f"{'':<16}{'':>7}{'':>9}{'mm':>10}{'kg/m':>8}{'kN':>10}{'A at 75 C':>10}"]
@@ -232,14 +265,28 @@ def main(argv=None):
     ap.add_argument("--current", type=float, help="A, [0, 1e5]; needs conductors.thermal_model = ieee738")
     ap.add_argument("--max-operating-temperature", type=float, help="C, [0, 300]: rates the line's spans; "
                     "needs conductors.thermal_model = ieee738")
+    ap.add_argument("--ratings", metavar="WIRE", help="write the keys of a wire of a route file instead, "
+                    "line_ratings.WIRE.*; needs --max-operating-temperature")
+    ap.add_argument("--horizontal-tension", type=float, help="N, [1, 1e6]: with --ratings, for the spans' sag")
     a = ap.parse_args(argv)
     try:
         wires = load()
         if a.list:
             print("\n".join(listing(wires)))
             return 0
+        if a.ratings is not None:
+            unused = [f for f, v in (("--line", a.line), ("--axial-stiffness", a.axial_stiffness),
+                                     ("--thermal-expansion", a.thermal_expansion), ("--current", a.current)) if v is not None]
+            if unused:
+                raise WireError(f"--ratings does not take {', '.join(unused)}: the ratings do not use it")
+            key = find(wires, a.type)
+            print("\n".join(ratings_deck(key, wires[key], a.ratings, a.absorptivity, a.emissivity,
+                                         a.max_operating_temperature, a.hot, a.horizontal_tension)))
+            return 0
+        if a.horizontal_tension is not None:
+            raise WireError("--horizontal-tension needs --ratings")
         if a.line is None:
-            raise WireError("--type needs --line, the line's name in conductors.lines")
+            raise WireError("--type needs --line, the line's name in conductors.lines, or --ratings, a wire of a route file")
         key = find(wires, a.type)
         print("\n".join(deck(key, wires[key], a.line, a.absorptivity, a.emissivity, a.hot, a.axial_stiffness,
                              a.thermal_expansion, a.current, a.max_operating_temperature)))

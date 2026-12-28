@@ -13,6 +13,7 @@ Table: relations every row must hold (the masses add up, the diameter fits the m
 resistance follows the aluminium area and rises with temperature as aluminium's does).
 Refused: every request out of range stops the tool, named; a stiffness or expansion that the
 table does not have is left out, not guessed.
+Ratings: --ratings writes the same values under line_ratings.<wire>.*, the ones that model reads and no others.
 """
 import contextlib
 import importlib.util
@@ -422,6 +423,51 @@ class Refused(unittest.TestCase):
         rc, out, _ = run("--list")
         self.assertEqual(rc, 0)
         self.assertEqual([r.split()[0] for r in out.splitlines()[2:]], list(wt.load()))
+
+
+class Ratings(unittest.TestCase):
+    USED = {"diameter", "mass_per_length", "absorptivity", "emissivity", "resistance", "resistance_temperatures",
+            "max_operating_temperature"}
+
+    def ratings(self, text, wire):
+        """The line_ratings.<wire>.* keys, read as a conductor's."""
+        self.assertNotIn("conductors.", "".join(r.split("#")[0] for r in text.splitlines()))
+        return keys(text.replace(f"line_ratings.{wire}.", f"conductors.{wire}."), wire)
+
+    def test_the_values_are_the_conductors(self):
+        for key in wt.load():
+            opts = ["--absorptivity", "0.8", "--emissivity", "0.7", "--max-operating-temperature", "90"]
+            line = keys(run("--type", key, "--line", "L1", *opts)[1])
+            rc, out, err = run("--type", key, "--ratings", "my_wire", "--horizontal-tension", "30000", *opts)
+            self.assertEqual((rc, err), (0, ""), key)
+            k = self.ratings(out, "my_wire")
+            self.assertEqual(k.pop("horizontal_tension"), [30000.0])
+            self.assertEqual(set(k), self.USED, key)
+            self.assertEqual(k, {n: line[n] for n in self.USED}, key)
+
+    def test_the_tension_is_not_guessed_and_the_notes_stay(self):
+        rc, out, _ = run("--type", "ACSS/Drake", "--ratings", "d", "--max-operating-temperature", "200")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("horizontal_tension", self.ratings(out, "d"))
+        self.assertIn("# line_ratings.d.horizontal_tension: needed", out)
+        self.assertIn("--hot writes the catalog's value at 200 C", out)
+        self.assertNotIn("thermal_model", out)
+        hot = run("--type", "ACSS/Drake", "--ratings", "d", "--max-operating-temperature", "200", "--hot")[1]
+        self.assertEqual(self.ratings(hot, "d")["resistance_temperatures"], [25.0, 200.0])
+
+    def test_each_request(self):
+        t = ["--type", "ACSR/Drake", "--ratings", "d", "--max-operating-temperature", "90"]
+        for args, says in ((t[:4], "--ratings needs --max-operating-temperature"),
+                           (t + ["--line", "L1"], "--ratings does not take --line"),
+                           (t + ["--current", "5", "--axial-stiffness", "3e7"], "--ratings does not take --axial-stiffness, --current"),
+                           (t + ["--horizontal-tension", "0"], "--horizontal-tension must be in [1, 1e+06]"),
+                           (t[:2] + ["--ratings", "-", *t[4:]], "--ratings must be letters"),
+                           (t[:2] + ["--ratings", "a/b", *t[4:]], "--ratings must be letters"),
+                           (t[:2] + ["--line", "L1", "--horizontal-tension", "5"], "--horizontal-tension needs --ratings")):
+            with self.subTest(args):
+                rc, out, err = run(*args)
+                self.assertEqual((rc, out), (1, ""))
+                self.assertIn(says, err)
 
 
 if __name__ == "__main__":
