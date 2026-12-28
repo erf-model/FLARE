@@ -1204,7 +1204,7 @@ Conductors::write_seafloors (const MultiFab* z_phys_nd, const Geometry& geom)
                 }
             }
         }
-        if (m_surface) {
+        if (m_surface.given()) {
             // the surface ERF gave, bilinear between its nodes, as the clearances are measured
             std::vector<Real> pos, hr;
             for (const double xa : x) { for (const double yb : y) { pos.insert(pos.end(), {static_cast<Real>(xa), static_cast<Real>(yb), Real(0.0)}); } }
@@ -2672,35 +2672,13 @@ void
 Conductors::set_ground_surface (const FArrayBox& surface, const Geometry& geom)
 {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!m_ground_set, "Conductors::set_ground_surface: call before set_ground");
-    m_surface = std::make_unique<FArrayBox>(surface.box(), 1, The_Pinned_Arena());
-    // the surface may have just been filled by a kernel (init_terrain_surface): let it finish before the host reads it
-    Gpu::streamSynchronize();
-    m_surface->template copy<RunOn::Host>(surface, 0, 0, 1);
-    m_surface_geom = geom;
+    m_surface.set(surface, geom);
 }
 
 void
 Conductors::ground_heights (const MultiFab* z_phys_nd, const Geometry& geom, const std::vector<Real>& pos, std::vector<Real>& h) const
 {
-    if (!m_surface) {
-        erf_actuator::terrain_heights(z_phys_nd, geom, pos, h);
-        return;
-    }
-    // bilinear between the surface's nodes, the cell's four corners, as on a fitted mesh's bottom
-    const Box& b = m_surface->box();
-    const int k = b.smallEnd(2);
-    const auto plo = m_surface_geom.ProbLoArray();
-    const auto dxi = m_surface_geom.InvCellSizeArray();
-    const auto s = m_surface->const_array();
-    const std::vector<Real> wpos = erf_actuator::wrap_periodic(pos, geom);
-    h.resize(pos.size() / 3);
-    for (std::size_t p = 0; p < h.size(); ++p) {
-        const Real xi = (wpos[3*p] - plo[0]) * dxi[0], yi = (wpos[3*p+1] - plo[1]) * dxi[1];
-        const int i = std::clamp(static_cast<int>(std::floor(xi)), b.smallEnd(0), b.bigEnd(0) - 1);
-        const int j = std::clamp(static_cast<int>(std::floor(yi)), b.smallEnd(1), b.bigEnd(1) - 1);
-        const Real wx = xi - static_cast<Real>(i), wy = yi - static_cast<Real>(j);
-        h[p] = (Real(1.0) - wy) * ((Real(1.0) - wx) * s(i, j, k) + wx * s(i+1, j, k)) + wy * ((Real(1.0) - wx) * s(i, j+1, k) + wx * s(i+1, j+1, k));
-    }
+    m_surface.heights(z_phys_nd, geom, pos, h);
 }
 
 void
@@ -3204,53 +3182,11 @@ Conductors::step_thermal (double time, double dt, const std::vector<std::vector<
         T_pts[p] = static_cast<double>(getTgivenRandRTh(r, rt)) - 273.15;
     }
     // the fire's burning cells as point sources, at the terrain plus source_height
-    std::vector<erf_conductors::FireSource> src;
-    double r_min2 = 0.0;
-    const bool has_fire = (fire != nullptr && fire->heat_release != nullptr);
-    if (has_fire && !m_thermal->settings().radiative_fraction_given) {
-        Abort("conductors.thermal.radiative_fraction is needed when the run has a fire (the fraction of its heat release it radiates)");
-    }
-    if (has_fire && !(m_thermal->settings().cutoff_radius > 0.0)) {
-        Abort("conductors.thermal.cutoff_radius is needed (> 0, m) when the run has a fire: only burning cells within it of the "
-              "lines are gathered every step");
-    }
-    // the domain's length where periodic, for the nearest image of a source
-    const std::array<double,2> period{{geom.isPeriodic(0) ? static_cast<double>(geom.ProbLength(0)) : 0.0,
-                                       geom.isPeriodic(1) ? static_cast<double>(geom.ProbLength(1)) : 0.0}};
-    if (has_fire) {
-        const auto& s = m_thermal->settings();
-        std::array<double,3> lo{{std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), std::numeric_limits<double>::max()}};
-        std::array<double,3> hi{{-lo[0], -lo[1], -lo[2]}};
-        for (std::size_t p = 0; p < all.size() / 3; ++p) {
-            for (int d = 0; d < 3; ++d) {
-                lo[static_cast<std::size_t>(d)] = std::min(lo[static_cast<std::size_t>(d)], static_cast<double>(all[3*p+static_cast<std::size_t>(d)]));
-                hi[static_cast<std::size_t>(d)] = std::max(hi[static_cast<std::size_t>(d)], static_cast<double>(all[3*p+static_cast<std::size_t>(d)]));
-            }
-        }
-        src = erf_conductors::gather_fire_sources(*fire, lo, hi, s.cutoff_radius, period);
-        const double dA = static_cast<double>(fire->geom.CellSize(0)) * static_cast<double>(fire->geom.CellSize(1));
-        r_min2 = dA / 3.14159265358979323846;
-        if (!src.empty()) {
-            std::vector<Real> sp(3 * src.size(), Real(0.0));
-            for (std::size_t j = 0; j < src.size(); ++j) {
-                sp[3*j] = static_cast<Real>(src[j].x);
-                sp[3*j+1] = static_cast<Real>(src[j].y);
-            }
-            if (z_phys_nd != nullptr && !m_surface) {
-                // the terrain under a source is read from the anchor level, which must cover it
-                std::string outside;
-                if (!erf_actuator::points_covered_by(U.boxArray(), geom, sp, Real(0.0),
-                                                     outside, erf_actuator::CoverZ::Footprint)) {
-                    Abort("conductors.thermal_model: a burning fire cell lies outside the conductors' anchor level " +
-                          std::to_string(m_anchor) + " (" + outside + "), whose terrain gives the fire's height there; refine "
-                          "that level over the fire or set conductors.thermal.cutoff_radius to leave far cells out");
-                }
-            }
-            std::vector<Real> h;
-            ground_heights(z_phys_nd, geom, sp, h);
-            for (std::size_t j = 0; j < src.size(); ++j) { src[j].z = static_cast<double>(h[j]) + s.source_height; }
-        }
-    }
+    const erf_conductors::FireOnLines on = erf_conductors::fire_on_lines(fire, all, m_thermal->settings(), m_surface, U.boxArray(),
+                                                                         z_phys_nd, geom, m_anchor, "conductors.thermal.");
+    const std::vector<erf_conductors::FireSource>& src = on.sources;
+    const double r_min2 = on.r_min2;
+    const std::array<double,2>& period = on.period;
     m_thermal->advance(time, dt, m_lines, wind, T_air, src, r_min2, period, write_row);
     if (!m_tower_thermal) { return; }
     // each member's air temperature and the fire's irradiance on it: the Gauss means over its three points
@@ -3733,28 +3669,6 @@ Conductors::write_total_load (double time, bool first) const
 }
 
 namespace erf_conductors {
-
-void trim_log_after (const std::string& fname, double t, bool at_too)
-{
-    std::ifstream in(fname);
-    if (!in) { return; }
-    std::vector<std::string> kept;
-    std::string line;
-    bool dropped = false;
-    // the logs print the time to ten significant digits
-    const double tol = 1.0e-9 * std::max(1.0, std::abs(t));
-    while (std::getline(in, line)) {
-        std::istringstream ls(line);
-        double row_t = 0.0;
-        if ((ls >> row_t) && (row_t > t + tol || (at_too && row_t > t - tol))) { dropped = true; continue; }
-        kept.push_back(line);
-    }
-    in.close();
-    if (!dropped) { return; }
-    std::ofstream out(fname, std::ios::trunc);
-    if (!out) { Abort("cannot rewrite the conductor log '" + fname + "'"); }
-    for (const auto& l : kept) { out << l << "\n"; }
-}
 
 std::string coupling_converged (const std::vector<double>& F0, const std::vector<double>& F, const std::vector<double>& Fn,
                                 double tolerance, bool& converged)

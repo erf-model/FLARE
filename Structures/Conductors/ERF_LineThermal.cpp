@@ -6,10 +6,7 @@
 #include "ERF_ConductorLine.H"
 
 #include <ERF_DiagnosticsLog.H>
-#include <ERF_StructureModel.H>
 
-#include <AMReX_FArrayBox.H>
-#include <AMReX_GpuContainers.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Utility.H>
@@ -28,277 +25,10 @@ namespace erf_conductors {
 namespace {
 
 constexpr double pi = 3.14159265358979323846;
-/// No conductor survives this temperature [C]: a solve that does not stop below it has gone wrong.
-constexpr double T_ceiling = 3000.0;
-/// The lowest air or conductor temperature the solver looks at [C].
-constexpr double T_floor = -150.0;
-
-double sign_of (double x) { return (x > 0.0) ? 1.0 : ((x < 0.0) ? -1.0 : 0.0); }
-
-/**
- * The root of the increasing function g on [lo, hi] (g(lo) <= 0 <= g(hi)): bisection until the bracket is
- * 1e-12 of the temperature (at most 200 halvings; about 60 from a bracket of 1000 K).
- */
-template <class G>
-double bracketed_root (const G& g, double lo, double hi)
-{
-    for (int it = 0; it < 200; ++it) {
-        const double m = 0.5 * (lo + hi);
-        if (hi - lo <= 1.0e-12 * std::max(1.0, std::abs(m))) { return m; }
-        const double gm = g(m);
-        if (gm == 0.0) { return m; }
-        if (gm < 0.0) { lo = m; } else { hi = m; }
-    }
-    return 0.5 * (lo + hi);
-}
-
-/**
- * The root of g (increasing in practice) near T0: bracket it by doubling steps away from T0, then solve.
- * what names the solve in the abort when no root lies in [T_floor, T_ceiling].
- */
-template <class G>
-double solve_temperature (const G& g, double T0, const std::string& what)
-{
-    const double g0 = g(T0);
-    if (g0 == 0.0) { return T0; }
-    double step = 1.0;
-    if (g0 < 0.0) {
-        double lo = T0;
-        while (true) {
-            const double hi = std::min(T0 + step, T_ceiling);
-            const double ghi = g(hi);
-            if (!std::isfinite(ghi)) { Abort(what + ": the heat balance is not finite at " + std::to_string(hi) + " C"); }
-            if (ghi >= 0.0) { return bracketed_root(g, lo, hi); }
-            if (hi >= T_ceiling) {
-                Abort(what + ": the conductor would pass " + std::to_string(T_ceiling) + " C; the heat balance has no "
-                      "solution below it (check heat_capacity, the current and the fire's radiative_fraction)");
-            }
-            lo = hi; step *= 2.0;
-        }
-    }
-    double hi = T0;
-    while (true) {
-        const double lo = std::max(T0 - step, T_floor);
-        const double glo = g(lo);
-        if (!std::isfinite(glo)) { Abort(what + ": the heat balance is not finite at " + std::to_string(lo) + " C"); }
-        if (glo <= 0.0) { return bracketed_root(g, lo, hi); }
-        if (lo <= T_floor) { Abort(what + ": no solution of the heat balance above " + std::to_string(T_floor) + " C"); }
-        hi = lo; step *= 2.0;
-    }
-}
 
 bool in_range (double v, double lo, double hi) { return std::isfinite(v) && v >= lo && v <= hi; }
 
 } // namespace
-
-AirFilm ieee738_air (double T_film, double elevation)
-{
-    AirFilm a;
-    a.mu  = 1.458e-6 * std::pow(T_film + 273.0, 1.5) / (T_film + 383.4);                                  // eq 13
-    a.rho = (1.293 - 1.525e-4 * elevation + 6.379e-9 * elevation * elevation) / (1.0 + 0.00367 * T_film); // eq 15
-    a.k   = 2.424e-2 + 7.477e-5 * T_film - 4.407e-9 * T_film * T_film;                                    // eq 17
-    return a;
-}
-
-double ieee738_wind_angle_factor (double phi)
-{
-    return 1.194 - std::cos(phi) + 0.194 * std::cos(2.0 * phi) + 0.368 * std::sin(2.0 * phi);           // eq 19
-}
-
-double ieee738_forced_convection (double D, double V, double phi, double T, double T_a, double elevation)
-{
-    const AirFilm a = ieee738_air(0.5 * (T + T_a), elevation);
-    const double Re = D * a.rho * V / a.mu;                                                                   // eq 11
-    const double K = ieee738_wind_angle_factor(phi);
-    const double q1 = K * (1.01 + 1.35 * std::pow(Re, 0.52)) * a.k * (T - T_a);                               // eq 9
-    const double q2 = K * 0.754 * std::pow(Re, 0.6) * a.k * (T - T_a);                                        // eq 10
-    return (std::abs(q1) >= std::abs(q2)) ? q1 : q2;
-}
-
-double ieee738_natural_convection (double D, double T, double T_a, double elevation)
-{
-    const AirFilm a = ieee738_air(0.5 * (T + T_a), elevation);
-    return sign_of(T - T_a) * 3.645 * std::sqrt(a.rho) * std::pow(D, 0.75) * std::pow(std::abs(T - T_a), 1.25); // eq 7
-}
-
-double ieee738_convection (double D, double V, double phi, double T, double T_a, double elevation)
-{
-    const double qf = ieee738_forced_convection(D, V, phi, T, T_a, elevation);
-    const double qn = ieee738_natural_convection(D, T, T_a, elevation);
-    return (std::abs(qf) >= std::abs(qn)) ? qf : qn;
-}
-
-double ieee738_radiation (double D, double emissivity, double T, double T_s)
-{
-    const double a = (T + 273.0) / 100.0, b = (T_s + 273.0) / 100.0;
-    return 17.8 * D * emissivity * (a * a * a * a - b * b * b * b);                                            // eq 21
-}
-
-double LineThermalProps::resistance_at (double T) const
-{
-    const double t0 = resistance_temperatures[0], t1 = resistance_temperatures[1];
-    return resistance[0] + (resistance[1] - resistance[0]) / (t1 - t0) * (T - t0);                            // eq 33
-}
-
-double heat_gain (const LineThermalProps& p, const ThermalSettings& s, double T, double T_a, double T_s, double V, double phi,
-                  double E_fire)
-{
-    const double qJ = (p.current > 0.0) ? p.current * p.current * p.resistance_at(T) : 0.0;
-    const double qs = p.absorptivity * p.diameter * s.solar_flux;
-    const double qf = p.absorptivity * p.diameter * E_fire;
-    return qJ + qs + qf - ieee738_convection(p.diameter, V, phi, T, T_a, s.elevation)
-           - ieee738_radiation(p.diameter, p.emissivity, T, T_s);
-}
-
-double steady_temperature (const LineThermalProps& p, const ThermalSettings& s, double T_a, double V, double phi, double E_fire,
-                           const std::string& where)
-{
-    // g = -heat_gain has one sign change: the losses grow faster than the Joule heating above T_a
-    return solve_temperature([&] (double T) { return -heat_gain(p, s, T, T_a, T_a, V, phi, E_fire); }, T_a,
-                             "conductors.thermal_model" + (where.empty() ? std::string() : " (" + where + ")") +
-                             ": the steady temperature");
-}
-
-double steady_rating (const LineThermalProps& p, const ThermalSettings& s, double T_max, double T_a, double T_s, double V,
-                      double phi, double E_fire)
-{
-    LineThermalProps idle = p;
-    idle.current = 0.0;
-    const double q_net = -heat_gain(idle, s, T_max, T_a, T_s, V, phi, E_fire);   // q_c + q_r - q_s - q_f
-    return (q_net > 0.0) ? std::sqrt(q_net / p.resistance_at(T_max)) : 0.0;
-}
-
-double implicit_step (const LineThermalProps& p, const ThermalSettings& s, double T_old, double dt,
-                      double T_a, double T_s, double V, double phi, double E_fire, const std::string& where)
-{
-    return solve_temperature([&] (double T) { return p.heat_capacity * (T - T_old) - dt * heat_gain(p, s, T, T_a, T_s, V, phi, E_fire); },
-                             T_old, "conductors.thermal_model" + (where.empty() ? std::string() : " (" + where + ")") +
-                             ": a temperature step");
-}
-
-std::vector<FireSource> gather_fire_sources (const StructureFire& fire, const std::array<double,3>& lo,
-                                             const std::array<double,3>& hi, double reach, const std::array<double,2>& period)
-{
-    std::vector<double> mine;   // x, y, Q per source
-    if (fire.heat_release != nullptr) {
-        const MultiFab& q = *fire.heat_release;
-        const auto plo = fire.geom.ProbLoArray();
-        const auto dx = fire.geom.CellSizeArray();
-        const double dA = static_cast<double>(dx[0]) * static_cast<double>(dx[1]);
-        for (MFIter mfi(q); mfi.isValid(); ++mfi) {
-            const Box& bx = mfi.validbox();
-            // the box on the host (ghost cells included, component 0): the fire's fields live in device memory on
-            // a GPU build; dtoh_memcpy waits for the copy
-            const FArrayBox& src = q[mfi];
-            FArrayBox h(src.box(), 1, The_Pinned_Arena());
-            Gpu::dtoh_memcpy(h.dataPtr(), src.dataPtr(0), h.nBytes());
-            const auto a = h.const_array();
-            const auto lo3 = lbound(bx), hi3 = ubound(bx);
-            for (int k = lo3.z; k <= hi3.z; ++k) {
-                for (int j = lo3.y; j <= hi3.y; ++j) {
-                    for (int i = lo3.x; i <= hi3.x; ++i) {
-                        const double v = static_cast<double>(a(i, j, k));
-                        if (!std::isfinite(v)) {
-                            Abort("conductors.thermal_model: the fire's heat release is not finite in fire cell (" +
-                                  std::to_string(i) + ", " + std::to_string(j) + ")");
-                        }
-                        if (!(v > 0.0)) { continue; }
-                        const double x = static_cast<double>(plo[0]) + (i + 0.5) * static_cast<double>(dx[0]);
-                        const double y = static_cast<double>(plo[1]) + (j + 0.5) * static_cast<double>(dx[1]);
-                        // the distance wraps in a periodic direction: no cell is left out there
-                        const bool far_x = !(period[0] > 0.0) && (x < lo[0] - reach || x > hi[0] + reach);
-                        const bool far_y = !(period[1] > 0.0) && (y < lo[1] - reach || y > hi[1] + reach);
-                        if (reach >= 0.0 && (far_x || far_y)) { continue; }
-                        mine.insert(mine.end(), {x, y, v * dA});
-                    }
-                }
-            }
-        }
-    }
-    // every rank gets every rank's sources
-    const int nprocs = ParallelDescriptor::NProcs();
-    if (mine.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-        Abort("conductors.thermal_model: too many burning fire cells on one rank; set conductors.thermal.cutoff_radius smaller");
-    }
-    const int n = static_cast<int>(mine.size());
-    std::vector<int> counts(static_cast<std::size_t>(nprocs), 0), disp(static_cast<std::size_t>(nprocs), 0);
-    // a sum, not ParallelAllGather::AllGather: that leaves counts as it was in a build without MPI
-    counts[static_cast<std::size_t>(ParallelDescriptor::MyProc())] = n;
-    ParallelDescriptor::ReduceIntSum(counts.data(), nprocs);
-    Long sum = 0;
-    for (int r = 0; r < nprocs; ++r) { sum += counts[static_cast<std::size_t>(r)]; }
-    if (sum > static_cast<Long>(std::numeric_limits<int>::max())) {
-        Abort("conductors.thermal_model: too many burning fire cells to gather; set conductors.thermal.cutoff_radius smaller");
-    }
-    int total = 0;
-    for (int r = 0; r < nprocs; ++r) { disp[static_cast<std::size_t>(r)] = total; total += counts[static_cast<std::size_t>(r)]; }
-    std::vector<double> all(static_cast<std::size_t>(total));
-    const int root = ParallelDescriptor::IOProcessorNumber();
-    ParallelDescriptor::Gatherv(mine.data(), n, all.data(), counts, disp, root);
-    if (total > 0) { ParallelDescriptor::Bcast(all.data(), static_cast<std::size_t>(total), root); }
-    std::vector<FireSource> src(static_cast<std::size_t>(total / 3));
-    for (std::size_t j = 0; j < src.size(); ++j) { src[j] = FireSource{all[3*j], all[3*j+1], 0.0, all[3*j+2]}; }
-    // one order whatever the boxes and ranks, so that the sums do not depend on the decomposition
-    std::sort(src.begin(), src.end(), [] (const FireSource& a, const FireSource& b) {
-        if (a.y != b.y) { return a.y < b.y; }
-        if (a.x != b.x) { return a.x < b.x; }
-        return a.Q < b.Q;
-    });
-    return src;
-}
-
-std::vector<double> fire_irradiance (const std::vector<double>& nodes, const std::vector<double>& tangents,
-                                     const std::vector<FireSource>& sources, double radiative_fraction,
-                                     double cutoff, double r_min2, const std::array<double,2>& period)
-{
-    // the nearest image's offset in a periodic direction
-    auto image = [] (double d, double L) { return (L > 0.0) ? d - L * std::round(d / L) : d; };
-    const std::size_t n = nodes.size() / 3;
-    std::vector<double> E(n, 0.0);
-    const double cut2 = (cutoff > 0.0) ? cutoff * cutoff : std::numeric_limits<double>::infinity();
-    for (std::size_t m = 0; m < n; ++m) {
-        const double tx = tangents[3*m], ty = tangents[3*m+1], tz = tangents[3*m+2];
-        double sum = 0.0;
-        for (const FireSource& s : sources) {
-            const double rx = image(nodes[3*m] - s.x, period[0]), ry = image(nodes[3*m+1] - s.y, period[1]), rz = nodes[3*m+2] - s.z;
-            const double r2 = rx * rx + ry * ry + rz * rz;
-            if (r2 > cut2) { continue; }
-            // sin of the angle between the ray and the axis: |t x r| / |r|
-            double sin_psi = 1.0;
-            if (r2 > 0.0) {
-                const double cx = ty * rz - tz * ry, cy = tz * rx - tx * rz, cz = tx * ry - ty * rx;
-                sin_psi = std::min(1.0, std::sqrt((cx * cx + cy * cy + cz * cz) / r2));
-            }
-            sum += s.Q * sin_psi / (4.0 * pi * std::max(r2, r_min2));
-        }
-        E[m] = radiative_fraction * sum;
-    }
-    return E;
-}
-
-std::vector<double> span_tangents (const std::vector<double>& nodes)
-{
-    const std::size_t n = nodes.size() / 3;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(n >= 2, "span_tangents: a span has at least two nodes");
-    std::vector<double> t(3 * n);
-    for (std::size_t m = 0; m < n; ++m) {
-        const std::size_t a = (m == 0) ? 0 : m - 1, b = (m + 1 == n) ? n - 1 : m + 1;
-        double d[3], len2 = 0.0;
-        for (int c = 0; c < 3; ++c) { d[c] = nodes[3*b+static_cast<std::size_t>(c)] - nodes[3*a+static_cast<std::size_t>(c)]; len2 += d[c] * d[c]; }
-        const double len = std::sqrt(len2);
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(len > 0.0, "span_tangents: two neighbouring nodes coincide");
-        for (int c = 0; c < 3; ++c) { t[3*m+static_cast<std::size_t>(c)] = d[c] / len; }
-    }
-    return t;
-}
-
-double span_mean (const std::vector<double>& v)
-{
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(v.size() >= 2, "span_mean: a span has at least two nodes");
-    double s = 0.5 * (v.front() + v.back());
-    for (std::size_t m = 1; m + 1 < v.size(); ++m) { s += v[m]; }
-    return s / static_cast<double>(v.size() - 1);
-}
 
 bool LineThermal::selected ()
 {
@@ -348,9 +78,9 @@ std::string LineThermal::check (const ThermalSettings& s, const std::string& lin
             return k + "resistance must be two positive values (ohm/m at the two resistance_temperatures; needed with a current or a max_operating_temperature)";
         }
         // the line through them stays positive over every temperature the solver looks at
-        if (!(p.resistance_at(T_floor) > 0.0 && p.resistance_at(T_ceiling) > 0.0)) {
-            return k + "resistance: the line through the two values must stay positive from " + std::to_string(static_cast<int>(T_floor)) +
-                   " to " + std::to_string(static_cast<int>(T_ceiling)) + " C";
+        if (!(p.resistance_at(solver_T_floor) > 0.0 && p.resistance_at(solver_T_ceiling) > 0.0)) {
+            return k + "resistance: the line through the two values must stay positive from " + std::to_string(static_cast<int>(solver_T_floor)) +
+                   " to " + std::to_string(static_cast<int>(solver_T_ceiling)) + " C";
         }
     }
     return std::string();
@@ -494,12 +224,7 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
                 const double u = static_cast<double>(wind[i][3*node]), v = static_cast<double>(wind[i][3*node+1]),
                              w = static_cast<double>(wind[i][3*node+2]);
                 const double V = std::sqrt(u * u + v * v + w * w);
-                // the angle between the wind and the axis; a calm takes the wind across the conductor
-                double phi = 0.5 * pi;
-                if (V > 0.0) {
-                    const double c = std::abs(u * t[3*m] + v * t[3*m+1] + w * t[3*m+2]) / V;
-                    phi = std::acos(std::min(1.0, c));
-                }
+                const double phi = wind_angle({{u, v, w}}, {{t[3*m], t[3*m+1], t[3*m+2]}});
                 const double Ta = T_air[i][node];
                 if (!std::isfinite(Ta) || !std::isfinite(V)) {
                     Abort("conductors." + m_names[i] + ": the air temperature or the wind is not finite at node " + std::to_string(node));

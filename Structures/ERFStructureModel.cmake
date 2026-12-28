@@ -8,6 +8,10 @@ function(erf_structure_model_add target)
                         "(it needs the MoorDyn set-up of Structures/ERFStructures.cmake)")
   endif()
   target_sources(${target} PRIVATE
+    ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_FireRadiation.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_GroundSurface.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_LineHeatBalance.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_LogTrim.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/MoorDyn/ERF_MoorDynSystem.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_MemberDrag.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_TowerInputs.cpp
@@ -36,6 +40,7 @@ function(erf_structure_model_add target)
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_ConductorModel.cpp
   )
   target_include_directories(${target} PUBLIC
+    $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/Common>
     $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/MoorDyn>
     $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/Towers>
     $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/Conductors>
