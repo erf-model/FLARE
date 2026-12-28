@@ -1,5 +1,5 @@
 # The unit tests of FLARE's structures (Structures/), added to ERF's gtest executables by
-# Tests/Unit/CMakeLists.txt when ERF_ENABLE_STRUCTURES is ON. The tests include ERF's shared
+# Tests/Unit/CMakeLists.txt when ERF_ENABLE_STRUCTURES or ERF_ENABLE_LINE_RATINGS is ON. The tests include ERF's shared
 # helpers in Submodules/ERF/Tests/Unit (ERF_GTestTempDir.H) and its MovingBodies
 # (ERF_GTestThrowOnAbort.H).
 set(_erf_structures_tests_dir ${CMAKE_CURRENT_LIST_DIR})
@@ -10,6 +10,15 @@ function(erf_structures_unit_tests target)
     ${_erf_structures_tests_dir}
     ${ERF_SOURCE_DIR}/Tests/Unit
     ${ERF_SOURCE_DIR}/Tests/Unit/MovingBodies)
+  # Motivation: a route file must be read whole or refused with its row; the spans must hang where the closed form
+  # puts them over the ground; each span's rating must be its worst point's, from the wind, the air and the fire there,
+  # the same on every rank; the logs must continue across a restart (Structures/Ratings/; no MoorDyn).
+  target_sources(${target} PRIVATE
+    ${_erf_structures_tests_dir}/ERF_GTestLineRatings.cpp
+  )
+  if(NOT ERF_ENABLE_STRUCTURES)
+    return()
+  endif()
   # Motivation: a lattice tower's member drag must be the normal-flow drag of every node, equal
   # the hand values in a uniform wind and the fine integral in a log-law wind; the one-mode tower
   # must respond to a step load with its frequency and damping and its foundation must take the
@@ -130,6 +139,14 @@ function(erf_structures_parallel_tests target)
     ${_erf_structures_tests_dir}
     ${ERF_SOURCE_DIR}/Tests/Unit
     ${ERF_SOURCE_DIR}/Tests/Unit/MovingBodies)
+  # Motivation: the ratings along a route sample the flow and gather the fire over the ranks and share the spans out
+  # among them: every rank must hold the serial results (the same tests as in the unit executable).
+  target_sources(${target} PRIVATE
+    ${_erf_structures_tests_dir}/ERF_GTestLineRatings.cpp
+  )
+  if(NOT ERF_ENABLE_STRUCTURES)
+    return()
+  endif()
   # Motivation: the SubDyn file reader is the tower code's one collective (the I/O rank reads,
   # every rank receives the broadcast): every rank must get the same frame and the same refusals.
   target_sources(${target} PRIVATE

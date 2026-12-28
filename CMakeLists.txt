@@ -33,6 +33,7 @@ option(ERF_ENABLE_DUST "Enable the dust coupling and FLARE's dust layer (Dust/)"
 
 # FLARE's own options
 option(ERF_ENABLE_STRUCTURES "Build FLARE's structures in Structures/ (the MoorDyn-C wrapper, the tower models and the conductor model; implies ERF_ENABLE_MOVING_BODIES)" OFF)
+option(ERF_ENABLE_LINE_RATINGS "Build FLARE's ratings along a line route in Structures/Ratings/ without the other structures, so without MoorDyn-C (ERF_ENABLE_STRUCTURES=ON includes them; implies ERF_ENABLE_MOVING_BODIES)" OFF)
 option(ERF_MOORDYN_USE_STUB "Build FLARE's structures against the bundled MoorDyn stub instead of MoorDyn-C (for testing where MoorDyn-C is not installed)" OFF)
 if(ERF_MOORDYN_USE_STUB AND NOT ERF_ENABLE_STRUCTURES)
   message(FATAL_ERROR "ERF_MOORDYN_USE_STUB needs ERF_ENABLE_STRUCTURES=ON: the stub stands in for MoorDyn-C in FLARE's structures")
@@ -68,7 +69,7 @@ endif()
 ########################## STRUCTURES ##################################
 
 # MoorDyn-C (or the stub) and ERF_ENABLE_MOVING_BODIES, before ERF is configured
-if(ERF_ENABLE_STRUCTURES)
+if(ERF_ENABLE_STRUCTURES OR ERF_ENABLE_LINE_RATINGS)
   include(${PROJECT_SOURCE_DIR}/Structures/ERFStructures.cmake)
 endif()
 
@@ -106,7 +107,7 @@ function(flare_add_models target)
     include("${ERF_DUST_MODEL_DIR}/ERFDustModel.cmake")
     erf_dust_model_add(${target})
   endif()
-  if(ERF_ENABLE_STRUCTURES)
+  if(ERF_ENABLE_STRUCTURES OR ERF_ENABLE_LINE_RATINGS)
     set(ERF_STRUCTURE_MODEL_DIR "${PROJECT_SOURCE_DIR}/Structures")
     include("${ERF_STRUCTURE_MODEL_DIR}/ERFStructureModel.cmake")
     erf_structure_model_add(${target})

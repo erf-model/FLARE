@@ -1,8 +1,9 @@
 # FLARE's structures (Structures/): the MoorDyn-C wrapper and the lattice tower models.
-# The top-level CMakeLists.txt includes this file when ERF_ENABLE_STRUCTURES is ON.
+# The top-level CMakeLists.txt includes this file when ERF_ENABLE_STRUCTURES or ERF_ENABLE_LINE_RATINGS is ON.
 # It turns on the actuator core and the structure coupling (ERF_ENABLE_MOVING_BODIES)
 # before ERF is configured, and finds MoorDyn-C or builds the bundled stub. The sources
-# listed in ERFStructureModel.cmake are compiled into flare (flare_add_models).
+# listed in ERFStructureModel.cmake are compiled into flare (flare_add_models). With
+# ERF_ENABLE_LINE_RATINGS alone (the ratings along a route, Structures/Ratings/) MoorDyn is not needed.
 
 list(APPEND CMAKE_MESSAGE_CONTEXT "Structures")
 message(STATUS "Configuring FLARE structures (Structures/)")
@@ -11,9 +12,15 @@ message(STATUS "Configuring FLARE structures (Structures/)")
 # ERF_ENABLE_MOVING_BODIES on for this configure (a normal variable shadowing the cache entry,
 # so a later configure with ERF_ENABLE_STRUCTURES=OFF gets the cached choice back)
 if(NOT ERF_ENABLE_MOVING_BODIES)
-  message(STATUS "ERF_ENABLE_STRUCTURES=ON turns ERF_ENABLE_MOVING_BODIES on for this configure")
+  message(STATUS "FLARE's structures turn ERF_ENABLE_MOVING_BODIES on for this configure")
 endif()
 set(ERF_ENABLE_MOVING_BODIES ON)
+
+if(NOT ERF_ENABLE_STRUCTURES)
+  message(STATUS "Line ratings only (ERF_ENABLE_LINE_RATINGS=ON): no MoorDyn")
+  list(POP_BACK CMAKE_MESSAGE_CONTEXT)
+  return()
+endif()
 
 set(MOORDYN_DIR "" CACHE PATH "MoorDyn-C install prefix (Structures/setup_moordyn.sh); read unless ERF_MOORDYN_USE_STUB=ON")
 

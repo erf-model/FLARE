@@ -1,0 +1,6 @@
+# line  wire      x     y     height above the ground (m)
+A   drake      600   500   30.0
+A   drake      900   500   30.0
+A   drake     1200   600   30.0
+B   drake      300   200   30.0
+B   drake      600   200   30.0

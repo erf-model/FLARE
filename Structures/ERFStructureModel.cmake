@@ -1,17 +1,30 @@
 # The sources of FLARE's structures. FLARE's CMakeLists.txt (flare_add_models) includes
-# this file with ERF_ENABLE_STRUCTURES and calls erf_structure_model_add with the target to
-# compile them into; ERF_STRUCTURE_MODEL_DIR holds this directory during the call. The conductor model (Conductors/ERF_ConductorModel.cpp)
-# registers on ERF's structure coupling as erf.structures.model = conductors.
+# this file with ERF_ENABLE_STRUCTURES or ERF_ENABLE_LINE_RATINGS and calls erf_structure_model_add
+# with the target to compile them into; ERF_STRUCTURE_MODEL_DIR holds this directory during the call.
+# The models register on ERF's structure coupling: erf.structures.model = conductors
+# (Conductors/ERF_ConductorModel.cpp, ERF_ENABLE_STRUCTURES only) and line_ratings
+# (Ratings/ERF_LineRatingModel.cpp, with either option; it needs no MoorDyn).
 function(erf_structure_model_add target)
-  if(NOT ERF_ENABLE_STRUCTURES)
+  if(NOT ERF_ENABLE_STRUCTURES AND NOT ERF_ENABLE_LINE_RATINGS)
     message(FATAL_ERROR "FLARE's Structures/ directory is compiled in with ERF_ENABLE_STRUCTURES=ON "
-                        "(it needs the MoorDyn set-up of Structures/ERFStructures.cmake)")
+                        "(it needs the MoorDyn set-up of Structures/ERFStructures.cmake) or ERF_ENABLE_LINE_RATINGS=ON")
   endif()
   target_sources(${target} PRIVATE
     ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_FireRadiation.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_GroundSurface.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_LineHeatBalance.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_LogTrim.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Ratings/ERF_LineRatings.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Ratings/ERF_LineRatingModel.cpp
+  )
+  target_include_directories(${target} PUBLIC
+    $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/Common>
+    $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/Ratings>
+    $<INSTALL_INTERFACE:include>)
+  if(NOT ERF_ENABLE_STRUCTURES)
+    return()
+  endif()
+  target_sources(${target} PRIVATE
     ${ERF_STRUCTURE_MODEL_DIR}/MoorDyn/ERF_MoorDynSystem.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_MemberDrag.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_TowerInputs.cpp
@@ -40,7 +53,6 @@ function(erf_structure_model_add target)
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_ConductorModel.cpp
   )
   target_include_directories(${target} PUBLIC
-    $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/Common>
     $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/MoorDyn>
     $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/Towers>
     $<BUILD_INTERFACE:${ERF_STRUCTURE_MODEL_DIR}/Conductors>
