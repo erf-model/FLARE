@@ -275,6 +275,9 @@ Test configuration options
        ``RigidLink``, ``HeatedFrame``, ``LatticeFrame``, ``MemberChecks``; ``FrameSubDyn`` also in
        the parallel executable) and the MoorDyn-C wrapper (``MoorDynSystem``), which runs against
        the bundled stub with ``ERF_MOORDYN_USE_STUB=ON`` or against the installed MoorDyn-C.
+   * - ``ERF_ENABLE_LINE_RATINGS``
+     - Enables the ratings along a line route (``Structures/Ratings``) and their tests (``LineRatings``,
+       also in the parallel executable) without MoorDyn-C; ``ERF_ENABLE_STRUCTURES`` includes them.
    * - ``ERF_PARTICLES_PRECISION``
      - Selects particle precision when particles are enabled.
 

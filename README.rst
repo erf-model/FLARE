@@ -126,7 +126,9 @@ layer. To move the submodule to another ERF commit::
 
 The fire engine is built in by default (``ERF_ENABLE_FIRE=ON``); dust is opt-in
 (``ERF_ENABLE_DUST=ON``), and so are the structures (``ERF_ENABLE_STRUCTURES=ON``,
-with ``ERF_MOORDYN_USE_STUB=ON`` where MoorDyn-C is not installed). A deck turns the fire on with ``erf.fire.enable = true``
+with ``ERF_MOORDYN_USE_STUB=ON`` where MoorDyn-C is not installed). The ratings along a
+line route (``erf.structures.model = line_ratings``) need no MoorDyn-C and build alone with
+``ERF_ENABLE_LINE_RATINGS=ON``. A deck turns the fire on with ``erf.fire.enable = true``
 and selects the engine with ``erf.fire.engine = flare``, the default; the
 ``erf.fire.*`` keys are listed in the inputs documentation. Each case folder
 holds the inputs it needs and a README with the expected behaviour.

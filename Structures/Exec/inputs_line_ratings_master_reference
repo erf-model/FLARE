@@ -1,0 +1,51 @@
+# ==============================================================================
+# Every line_ratings.* input (erf.structures.model = line_ratings): the current each span along a line route may carry
+# in the run's weather. Docs/sphinx_doc/ConductorInputs.rst, "Line ratings along a route"; theory/Conductors.rst.
+# Not a runnable deck: add the lines to one. Needs a build with ERF_ENABLE_LINE_RATINGS=ON or ERF_ENABLE_STRUCTURES=ON.
+# ==============================================================================
+erf.structures.model = line_ratings
+line_ratings.route_file = route.txt                           # The file that lists the lines' supports (format in ConductorInputs.rst). String. Default:
+                                                              #   must be set
+line_ratings.span_shape = sag                                 # Sag: a parabola between the supports, from the wire's weight and
+                                                              #   tension; fixed_height: height_above_ground everywhere. sag,
+                                                              #   fixed_height. Default: sag
+#line_ratings.height_above_ground = 12.0                      # Height of every point above the ground (m); the route file's heights
+                                                              #   are then not used. Real in [0.1, 1000]; needs span_shape =
+                                                              #   fixed_height. Default: none: needed with fixed_height
+line_ratings.point_spacing = 25.0                             # Longest distance between the points of a span (m), over the ground; a
+                                                              #   span has at least 3 points, its ends included. Real in [0.1, 10000].
+                                                              #   Default: 25
+line_ratings.output_int = 1                                   # Steps of the anchor level between ratings; the first step is always
+                                                              #   rated. Integer >= 1. Default: 1
+line_ratings.anchor_level = -1                                # The level whose flow is sampled; its grids must cover the whole route.
+                                                              #   -1 (amr.max_level) or 0 to amr.max_level. Default: -1
+line_ratings.diagnostics_dir = line_ratings                   # Directory of line_rating.dat and line_limit.dat. String. Default:
+                                                              #   line_ratings
+line_ratings.solar_flux = 900.0                               # The sun's flux on the conductor (W/m^2), constant. Real in [0, 1500].
+                                                              #   Default: 0
+line_ratings.elevation = 300.0                                # The lines' elevation above sea level (m), for the air's density in the
+                                                              #   forced convection. Real in [-500, 9000]. Default: 0
+line_ratings.radiative_fraction = 0.3                         # The fraction of the fire's heat release that it radiates. Real in (0,
+                                                              #   1]. Default: none: needed when the run has a fire
+line_ratings.cutoff_radius = 500.0                            # Burning cells farther than this from a point do not radiate to it (m).
+                                                              #   Real in [0, 1e6]; > 0 when the run has a fire. Default: 0: must be set
+                                                              #   when the run has a fire
+line_ratings.source_height = 2.0                              # Height of the fire's point sources above the ground (m). Real in [0,
+                                                              #   1000]. Default: 0
+
+# a wire of the route file, here drake
+line_ratings.drake.diameter = 0.0281                          # The conductor's diameter (m). Real in [0.001, 1]. Default: must be set
+line_ratings.drake.max_operating_temperature = 100.0          # The conductor temperature the spans are rated for (C). Real in [0,
+                                                              #   300]. Default: must be set
+line_ratings.drake.absorptivity = 0.5                         # Absorptivity of the sun's and the fire's radiation. Real in [0, 1].
+                                                              #   Default: must be set
+line_ratings.drake.emissivity = 0.5                           # Emissivity. Real in [0, 1]. Default: must be set
+line_ratings.drake.resistance = 7.283e-5 8.688e-5             # AC resistance at the two resistance_temperatures (ohm/m), linear
+                                                              #   through them. 2 Reals in [1e-9, 1], positive at
+                                                              #   max_operating_temperature. Default: must be set
+line_ratings.drake.resistance_temperatures = 25.0 75.0        # The temperatures of the two resistances (C). 2 increasing Reals in
+                                                              #   [-50, 500]. Default: must be set
+line_ratings.drake.mass_per_length = 1.628                    # Mass per unit length (kg/m), for the sag. Real in [0.001, 100].
+                                                              #   Default: must be set with span_shape = sag
+line_ratings.drake.horizontal_tension = 30000.0               # The horizontal part of the tension (N), for the sag. Real in [1, 1e6].
+                                                              #   Default: must be set with span_shape = sag

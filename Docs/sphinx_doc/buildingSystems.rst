@@ -608,6 +608,10 @@ CMake can also generate makefiles for the Ninja build system for faster compilat
      - Builds FLARE's structures in ``Structures/``: the MoorDyn-C line-dynamics wrapper (see :ref:`sec:CouplingToMoorDyn`) and the lattice tower models (see :ref:`sec:TowerFrame`); turns ``ERF_ENABLE_MOVING_BODIES`` on and adds ``Structures`` to ``ERF_STRUCTURE_MODEL_DIRS``; needs MoorDyn-C 2.3 or newer at ``MOORDYN_DIR`` unless ``ERF_MOORDYN_USE_STUB=ON``. CMake only.
      - OFF
      - ON/OFF
+   * - ``ERF_ENABLE_LINE_RATINGS``
+     - Builds only the ratings along a line route of FLARE's structures (``erf.structures.model = line_ratings``, see :ref:`sec:LineRatings`), which need no MoorDyn-C; turns ``ERF_ENABLE_MOVING_BODIES`` on. ``ERF_ENABLE_STRUCTURES=ON`` includes them. CMake only.
+     - OFF
+     - ON/OFF
    * - ``ERF_MOORDYN_USE_STUB``
      - Builds FLARE's structures against the bundled MoorDyn stub library (the C API without line dynamics) instead of MoorDyn-C, for testing where MoorDyn-C is not installed (needs ``ERF_ENABLE_STRUCTURES=ON``)
      - OFF
