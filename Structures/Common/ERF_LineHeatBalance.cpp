@@ -160,7 +160,7 @@ double implicit_step (const LineThermalProps& p, const ThermalSettings& s, doubl
 }
 
 std::string first_step_air_note (const std::vector<std::vector<double>>& T_air, const std::vector<std::string>& names,
-                                 const std::string& what)
+                                 const std::string& what, const std::vector<std::vector<int>>& ids, const std::string& where)
 {
     double lo = std::numeric_limits<double>::infinity(), hi = -std::numeric_limits<double>::infinity();
     std::size_t g_hi = 0, n_hi = 0;
@@ -173,11 +173,14 @@ std::string first_step_air_note (const std::vector<std::vector<double>>& T_air, 
     }
     if (!(hi - lo > first_step_air_spread)) { return std::string(); }
     std::ostringstream os;
-    os << "the first step's air is " << hi << " C at " << what << " " << n_hi << " of " << (g_hi < names.size() ? names[g_hi] : std::string("?"))
+    // the number the logs and the other messages use: the entry's id where the caller gave one, else its index
+    const long long label = (g_hi < ids.size() && n_hi < ids[g_hi].size()) ? static_cast<long long>(ids[g_hi][n_hi])
+                                                                           : static_cast<long long>(n_hi);
+    os << "the first step's air is " << hi << " C at " << what << " " << label << " of " << (g_hi < names.size() ? names[g_hi] : std::string("?"))
        << " and " << lo << " C at the coldest " << what << ": the surroundings start at each " << what << "'s own air temperature, so a "
        << what << " that starts in a fire's plume keeps radiating to it, and its surroundings return to the ambient air only at "
        << "conductors.thermal.surroundings_rate (not at all with 0); begin the run, or the restart that starts the temperatures, "
-       << "before the fire reaches the lines";
+       << "before the fire reaches the " << where;
     return os.str();
 }
 

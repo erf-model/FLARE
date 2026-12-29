@@ -26,6 +26,9 @@ and flux the script works out, with IEEE Std 738-2023's balance written here in 
 and, with the sun up, asks that both differ from their values without the sun by at least ten times the tolerance,
 so that a balance that left the sun out could not pass.
 
+--branch names the convective loss a run is meant to test (low_reynolds: eq 9; high_reynolds: eq 10; natural: eq 7).
+Every rating row must then have that loss the largest by 5 % at least, so that the row cannot pass on another branch.
+
 Pure Python. Exit status 0 when every check passes.
 """
 import argparse
@@ -62,16 +65,22 @@ def beam(epoch, lat, lon, elevation, air):
     return q * (1.0 + 1.148e-4 * elevation - 1.108e-8 * elevation ** 2), alt
 
 
-def convection(D, V, phi, T, Ta, elev):
-    """IEEE Std 738-2023 eqs 6 to 10 with the air of eqs 13, 15 and 17 and K_angle of eq 19 (T > Ta here)."""
+def branches(D, V, phi, T, Ta, elev):
+    """IEEE Std 738-2023's three convective losses [W/m]: eqs 9 and 10 (forced, with K_angle of eq 19) and eq 7
+    (natural), with the air of eqs 13, 15 and 17 (T > Ta here). The largest is the loss."""
     tf = 0.5 * (T + Ta)
     mu = 1.458e-6 * (tf + 273.0) ** 1.5 / (tf + 383.4)
     rho = (1.293 - 1.525e-4 * elev + 6.379e-9 * elev ** 2) / (1.0 + 0.00367 * tf)
     k = 2.424e-2 + 7.477e-5 * tf - 4.407e-9 * tf ** 2
     ka = 1.194 - math.cos(phi) + 0.194 * math.cos(2 * phi) + 0.368 * math.sin(2 * phi)
     re = D * rho * V / mu
-    forced = ka * k * (T - Ta) * max(1.01 + 1.35 * re ** 0.52, 0.754 * re ** 0.6)
-    return max(forced, 3.645 * math.sqrt(rho) * D ** 0.75 * (T - Ta) ** 1.25)
+    return {"low_reynolds": ka * k * (T - Ta) * (1.01 + 1.35 * re ** 0.52),
+            "high_reynolds": ka * k * (T - Ta) * (0.754 * re ** 0.6),
+            "natural": 3.645 * math.sqrt(rho) * D ** 0.75 * (T - Ta) ** 1.25}
+
+
+def convection(D, V, phi, T, Ta, elev):
+    return max(branches(D, V, phi, T, Ta, elev).values())
 
 
 def loss(w, T, Ta, V, phi, sun):
@@ -111,6 +120,8 @@ def main():
     p.add_argument("--temperature-tol", type=float, default=0.02, help="K")
     p.add_argument("--line", default="S1")
     p.add_argument("--sun-is", choices=["up", "down"], required=True)
+    p.add_argument("--branch", choices=["low_reynolds", "high_reynolds", "natural"], default=None,
+                   help="the convective loss that must be the largest in every rating row, by 5 % at least")
     a = p.parse_args()
     d = deck(a.deck)
     start = calendar.timegm(time.strptime(d["start_datetime"], "%Y-%m-%d %H:%M:%S"))
@@ -144,6 +155,12 @@ def main():
                 bad.append("%s at t = %s: E_sun = %.4f, not in [%.4f, %.4f]" % (name, r[0], E, least, q))
             # the balance with the row's own air, wind and flux; columns as the headers name them
             Ta, V, phi = float(r[6]), float(r[7]), math.radians(float(r[8]))
+            if name == "conductor_rating.dat" and a.branch:
+                b = branches(w["D"], V, phi, w["tmax"], Ta, elevation)
+                rest = max(v for key, v in b.items() if key != a.branch)
+                if b[a.branch] < 1.05 * rest:
+                    bad.append("rating at t = %s: the %s loss is %.2f W/m against %.2f for another branch: the run does not test it"
+                               % (r[0], a.branch, b[a.branch], rest))
             if name == "conductor_rating.dat":
                 got, want, without, tol, what = float(r[4]), rating(w, Ta, V, phi, E), rating(w, Ta, V, phi, 0.0), a.rating_tol, "rating"
             elif r is rows[1]:

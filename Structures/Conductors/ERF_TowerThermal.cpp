@@ -272,7 +272,13 @@ void TowerThermal::advance (double time, double dt, const std::vector<erf_towers
     }
     m_E.assign(m_names.size(), {});
     if (fresh) {
-        const std::string note = first_step_air_note(T_air, m_names, "member");
+        // the members' ids, as the log and the other messages name them
+        std::vector<std::vector<int>> ids(m_names.size());
+        for (std::size_t t = 0; t < m_names.size() && t < frames.size(); ++t) {
+            if (frames[t] == nullptr) { continue; }                  // refused below, with its own message
+            for (const auto& mem : frames[t]->frame().inputs().members) { ids[t].push_back(mem.id); }
+        }
+        const std::string note = first_step_air_note(T_air, m_names, "member", ids, "towers");
         if (!note.empty()) { Print() << "conductors.thermal.towers: WARNING: " << note << "\n"; }
     }
     for (std::size_t t = 0; t < m_names.size(); ++t) {

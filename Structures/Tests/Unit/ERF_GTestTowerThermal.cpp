@@ -26,7 +26,7 @@
 //     members' checks to the steel's temperatures; the checkpoint restores the temperatures and the rebuild count to
 //     the bit; a checkpoint of other towers is refused; in air 13.15 K warmer the surroundings move by
 //     surroundings_rate times the step, a checkpoint restores them, and they stay with a rate of 0; a first step
-//     with one member in air more than 20 K warmer than the others prints the warning, a uniform one does not.
+//     with one member in air more than 20 K warmer than the others prints the warning with the member's id, a uniform one does not.
 
 #include <cmath>
 #include <filesystem>
@@ -398,7 +398,7 @@ TEST(TowerThermal, AFrameIsRebuiltWhenItsSteelHasSoftenedAndSurvivesARestart)
         day.advance(0.0, 1.0, frames, air, cold, false);
         day0.advance(0.0, 1.0, frames, air, cold, false);
         const double T1 = day.temperature(0, 0);
-        // a first step with one member in air 33 K warmer than the others is named; a uniform one is not
+        // a first step with one member in air 33 K warmer than the others is named by the member's id; a uniform one is not
         {
             std::vector<std::vector<double>> uneven = air;
             uneven[0][1] = 60.0;
@@ -410,8 +410,10 @@ TEST(TowerThermal, AFrameIsRebuiltWhenItsSteelHasSoftenedAndSurvivesARestart)
             plume_start.advance(0.0, 1.0, frames, uneven, cold, false);
             const std::string out = testing::internal::GetCapturedStdout();
             if (amrex::ParallelDescriptor::IOProcessor()) {
-                EXPECT_NE(out.find("conductors.thermal.towers: WARNING: the first step's air is 60 C at member 1 of t1 and 26.85 C at the "
-                                   "coldest member"), std::string::npos) << out;
+                EXPECT_NE(out.find("conductors.thermal.towers: WARNING: the first step's air is 60 C at member " +
+                                   std::to_string(in.members[1].id) + " of t1 and 26.85 C at the coldest member"), std::string::npos) << out;
+                EXPECT_NE(in.members[1].id, 1) << "the id differs from the position, so the message is told apart";
+                EXPECT_NE(out.find("before the fire reaches the towers"), std::string::npos) << out;
             }
         }
         day.advance(1.0, 3600.0, frames, warm, cold, false);
