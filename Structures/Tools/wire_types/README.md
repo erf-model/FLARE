@@ -65,13 +65,15 @@ conductor keys first: when a key appears twice the last one is used, so an old `
 |---|---|---|
 | `--list` | | print the types with their diameter, mass, strength and ampacity |
 | `--type` | | the type, FAMILY/Code, in any case |
-| `--line` | | the line's name in `conductors.lines`; needed with `--type`; letters, digits, `_` and `-` |
+| `--line` | | the line's name in `conductors.lines`; needed with `--type` unless `--ratings` is given; letters, digits, `_` and `-` |
 | `--absorptivity`, `--emissivity` | 0.5, 0.5 | the surface's, in [0, 1]; the catalogs' ampacities use 0.5 |
 | `--hot` | off | ACSS only: the resistance at 25 and 200 °C instead of 25 and 75 °C, for conductors above 100 °C (IEEE Std 738-2023, 4.4.6) |
 | `--axial-stiffness` | the table's (ACSR), else not written | EA in N; over the type's total area it must be a modulus in [40, 210] GPa, which is for aluminium and steel that share the tension: for a hot ACSS line on its steel core alone, set `conductors.<line>.axial_stiffness` in the inputs file |
 | `--thermal-expansion` | the table's (ACSR, AAC), else not written | in 1/K, in [0, 1e-4] |
 | `--current` | not written | in A, in [0, 1e5]; heats the line; FLARE does not use it if `conductors.thermal_model` is not `ieee738` |
 | `--max-operating-temperature` | not written | in °C, in [0, 300]; rates the line's spans; FLARE stops if `conductors.thermal_model` is not `ieee738` |
+| `--ratings` | | instead of `--line`: writes the keys of a wire of a route file, `line_ratings.<wire>.*` (`erf.structures.model = line_ratings`), from the same values; needs `--max-operating-temperature` and does not take `--axial-stiffness`, `--thermal-expansion` or `--current` |
+| `--horizontal-tension` | written as a comment | with `--ratings`: in N, in [1, 1e6], for the spans' sag |
 
 A value out of range stops the tool, which names the option.
 
@@ -144,5 +146,5 @@ ACSS ampacities are then within 1 % of the printed ones.
 
 ## CTest
 
-`WireTypes_Ampacity`, `WireTypes_Sources`, `WireTypes_Table` and `WireTypes_Refused` need Python 3.
+`WireTypes_Ampacity`, `WireTypes_Sources`, `WireTypes_Table`, `WireTypes_Refused` and `WireTypes_Ratings` need Python 3.
 The unit tests `WireTypes.*` hold the model's `steady_rating()` to the same ampacities.

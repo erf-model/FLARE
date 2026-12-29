@@ -12,9 +12,10 @@
 #                       other; a damaged table is refused
 #   WireTypes_Refused   every request out of range stops the tool, named; a stiffness or expansion
 #                       that no source gives is left out
+#   WireTypes_Ratings   --ratings writes the same values as line_ratings.<wire>.*
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
-  foreach(_wt_class Ampacity Sources Table Refused)
+  foreach(_wt_class Ampacity Sources Table Refused Ratings)
     add_test(NAME WireTypes_${_wt_class}
              COMMAND "${Python3_EXECUTABLE}" -I
                      "${PROJECT_SOURCE_DIR}/Structures/Tools/wire_types/tests/test_wire_types.py"

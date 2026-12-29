@@ -24,7 +24,9 @@
 #include "ERF_ConductorInputs.H"
 #include "ERF_ConductorLine.H"
 #include "ERF_Gusts.H"
+#include "ERF_GroundSurface.H"
 #include "ERF_LineThermal.H"
+#include "ERF_LogTrim.H"
 #include "ERF_TowerThermal.H"
 #include "ERF_RunningStats.H"
 #include "ERF_Transformer.H"
@@ -598,8 +600,7 @@ private:
     int m_coupling_logged_unconverged{0};                           //!< unconverged coupling steps since coupling.dat's last row
     std::map<std::size_t,int> m_coupling_unconverged_in_a_row;      //!< per group (by its first line): unconverged coupling steps in a row
     bool m_coupling_warned{false};
-    std::unique_ptr<amrex::FArrayBox> m_surface;                    //!< the terrain's height at the nodes, for an immersed terrain
-    amrex::Geometry m_surface_geom;
+    erf_conductors::GroundSurface m_surface;                        //!< the terrain's height at the nodes, for an immersed terrain
     std::vector<std::unique_ptr<erf_towers::TowerModel>> m_models;  //!< per tower: its structural model, null when it stands still
     /** The frame models: per tower type with a frame_file, per tower type and cross-arm height (mm) with frame_panels. */
     std::map<std::string, TowerFrame> m_frames;
@@ -656,15 +657,6 @@ private:
 };
 
 namespace erf_conductors {
-/**
- * Drop the data rows of a whitespace-separated log whose time (the first column) is later than t,
- * keeping the header and every other line: a run restarted from a checkpoint at t continues the
- * log from there, without the rows the run it continues wrote after the checkpoint. With at_too
- * the row at t goes as well, for a log whose rows carry the time a step starts at (the restarted
- * run writes that row again). A missing file is left alone. Call on one rank.
- */
-void trim_log_after (const std::string& fname, double t, bool at_too = false);
-
 /**
  * The convergence test of one iteration of a coupling step between lines and their moving towers.
  * F0 holds the lines' pulls on the towers at the coupling step's start, F the iterate, Fn the pulls

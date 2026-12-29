@@ -631,3 +631,103 @@ other types these must be set.
 | **conductors.<transformer>.allowable_moment**             | the overturning moment about the centre of its base it   | Real >= 0 (0: not    | 0                        |
 |                                                           | may take (N m); flagged above it                         | checked)             |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+
+.. _sec:LineRatingInputs:
+
+Line ratings along a route
+==========================
+
+``erf.structures.model = line_ratings`` writes the current that each span of any
+number of lines may carry in the run's weather and beside its fire, without
+modelling the lines' motion (theory: :ref:`sec:LineRatings`). It puts nothing into
+the flow and needs no MoorDyn: build with ``-DERF_ENABLE_LINE_RATINGS=ON`` (CMake
+only), or with ``-DERF_ENABLE_STRUCTURES=ON``, which includes it. A run has one
+structure model, so a run with ``conductors`` takes its ratings from that model
+(``conductors.<line>.max_operating_temperature``).
+
+``<wire>`` below is a wire's name in the route file; every wire a span uses needs its keys.
+
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| Parameter                                                 | Definition                                               | Acceptable Values    | Default                  |
++===========================================================+==========================================================+======================+==========================+
+| **line_ratings.route_file**                               | the file that lists the lines' supports (see below)      | String               | must be set              |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.span_shape**                               | sag: a parabola between the supports, from the wire's    | sag, fixed_height    | sag                      |
+|                                                           | weight and tension; fixed_height: height_above_ground    |                      |                          |
+|                                                           | everywhere                                               |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.height_above_ground**                      | height of every point above the ground (m); the route    | Real in [0.1, 1000]; | none: needed with        |
+|                                                           | file's heights are then not used                         | needs span_shape =   | fixed_height             |
+|                                                           |                                                          | fixed_height         |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.point_spacing**                            | longest distance between the points of a span (m), over  | Real in [0.1, 10000] | 25                       |
+|                                                           | the ground; a span has at least 3 points, its ends       |                      |                          |
+|                                                           | included                                                 |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.output_int**                               | steps of the anchor level between ratings; the first     | Integer >= 1         | 1                        |
+|                                                           | step is always rated                                     |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.anchor_level**                             | the level whose flow is sampled; its grids must cover    | -1 (amr.max_level)   | -1                       |
+|                                                           | the whole route                                          | or 0 to              |                          |
+|                                                           |                                                          | amr.max_level        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.diagnostics_dir**                          | directory of line_rating.dat and line_limit.dat          | String               | line_ratings             |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.solar_flux**                               | the sun's flux on the conductor (W/m^2), constant        | Real in [0, 1500]    | 0                        |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.elevation**                                | the lines' elevation above sea level (m), for the air's  | Real in [-500, 9000] | 0                        |
+|                                                           | density in the forced convection                         |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.radiative_fraction**                       | the fraction of the fire's heat release that it radiates | Real in (0, 1]       | none: needed when the    |
+|                                                           |                                                          |                      | run has a fire           |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.cutoff_radius**                            | burning cells farther than this from a point do not      | Real in [0, 1e6]; >  | 0: must be set when the  |
+|                                                           | radiate to it (m)                                        | 0 when the run has a | run has a fire           |
+|                                                           |                                                          | fire                 |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.source_height**                            | height of the fire's point sources above the ground (m)  | Real in [0, 1000]    | 0                        |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.diameter**                          | the conductor's diameter (m)                             | Real in [0.001, 1]   | must be set              |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.max_operating_temperature**         | the conductor temperature the spans are rated for (C)    | Real in [0, 300]     | must be set              |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.absorptivity**                      | absorptivity of the sun's and the fire's radiation       | Real in [0, 1]       | must be set              |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.emissivity**                        | emissivity                                               | Real in [0, 1]       | must be set              |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.resistance**                        | AC resistance at the two resistance_temperatures         | 2 Reals in [1e-9,    | must be set              |
+|                                                           | (ohm/m), linear through them                             | 1], positive at the  |                          |
+|                                                           |                                                          | rated temperature    |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.resistance_temperatures**           | the temperatures of the two resistances (C)              | 2 increasing Reals   | must be set              |
+|                                                           |                                                          | in [-50, 500]        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.mass_per_length**                   | mass per unit length (kg/m), for the sag                 | Real in [0.001, 100] | must be set with         |
+|                                                           |                                                          |                      | span_shape = sag         |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.horizontal_tension**                | the horizontal part of the tension (N), for the sag      | Real in [1, 1e6]     | must be set with         |
+|                                                           |                                                          |                      | span_shape = sag         |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+
+The route file has one row per support: the line, the wire, x and y in the domain's
+coordinates (m), and the height of the conductor above the ground there (m),
+separated by blanks or commas. ``#`` starts a comment::
+
+   # line     wire      x      y     height
+   north      drake     1200   3400  32.0
+   north      drake     1510   3425  30.5
+   north      cardinal  1820   3450  32.0
+   north      -         2140   3500  31.0
+   feeder,drake,900,100,14
+   feeder,drake,980,160,14
+
+* A line's rows stand together, in order along the line. Support k and the next hold span k (from 0).
+* The wire of a row is that of the span that starts there. The last row of a line starts none: give ``-`` or repeat
+  the wire before it.
+* Names are letters, digits, ``_`` and ``-``.
+* A row that does not fit stops the run, which names the file and the row.
+* A span whose sag reaches the ground, or that leaves the domain, stops the run at start-up. Periodic sides are not
+  checked: a line may cross them.
+
+``Structures/Tools/wire_types`` writes a wire's keys for 29 common conductors (``--ratings``).
+``Structures/Exec/inputs_line_ratings_master_reference`` lists every key in the form of an inputs file.

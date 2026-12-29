@@ -96,8 +96,8 @@ if(ERF_ENABLE_DUST)
   )
 endif()
 
-if(ERF_ENABLE_STRUCTURES)
-  # FLARE's structures (Structures/): the MoorDyn wrapper and the tower models
+if(ERF_ENABLE_STRUCTURES OR ERF_ENABLE_LINE_RATINGS)
+  # FLARE's structures (Structures/): the MoorDyn wrapper, the tower models and the ratings along a route
   include(${PROJECT_SOURCE_DIR}/Structures/Tests/Unit/ERFStructuresUnitTests.cmake)
   erf_structures_unit_tests(${flare_unit_exe})
 endif()
@@ -142,9 +142,9 @@ if(ERF_ENABLE_FIRE)
   set_tests_properties(FireDustGTests_FpeTraps PROPERTIES LABELS "unit;fire" TIMEOUT 600)
 endif()
 
-# The structures' one collective, the SubDyn reader (the I/O rank reads, every rank gets the
-# broadcast), on 2 ranks, with ERF's parallel test main
-if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_MPI)
+# The structures' collectives on 2 ranks, with ERF's parallel test main: the SubDyn reader (the I/O rank
+# reads, every rank gets the broadcast) and the ratings along a route
+if((ERF_ENABLE_STRUCTURES OR ERF_ENABLE_LINE_RATINGS) AND ERF_ENABLE_MPI)
   set(flare_parallel_exe flare_parallel_tests)
   add_executable(${flare_parallel_exe})
   target_sources(${flare_parallel_exe} PRIVATE

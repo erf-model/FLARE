@@ -4350,3 +4350,86 @@ not change, against an impulse of :math:`-4.5 \times 10^5` N s. The unit test
 support holds every spread point with its own line's or tower type's reach,
 and ``Conductors.WithoutDragOnFlowNothingIsPutIntoTheFlow`` that it is empty
 without ``drag_on_flow``.
+
+.. _sec:LineRatings:
+
+Ratings along a route without line motion
+-----------------------------------------
+
+A rating study asks for the weakest span among many, over kilometres of line. The
+span's exact motion matters little for that: a few metres of blowout or a few
+decimetres of thermal sag barely change the wind the conductor feels.
+``erf.structures.model = line_ratings`` therefore keeps the rating
+:eq:`lt-rating` and drops the rest of the conductor model: no MoorDyn, no moving
+line, no heat stored in the conductor, no force on the air. The flow is the
+same, to the bit, with the model and without it. The inputs are in
+:ref:`sec:LineRatingInputs`.
+
+A route file gives the supports of any number of lines. A support at
+:math:`(x_a, y_a)` holds the conductor at the ground's height plus its own height,
+:math:`z_a`. Span :math:`k`, of horizontal length :math:`L`, hangs between its two
+supports as the parabola
+
+.. math::
+   :label: lr-parabola
+
+   z(s) = (1 - s)\, z_a + s\, z_b - 4 d\, s (1 - s), \qquad d = \frac{w L^2}{8 H}, \qquad 0 \le s \le 1 ,
+
+with :math:`w = 9.81\, m` the wire's weight per metre and :math:`H` the horizontal
+part of its tension, which is given and does not follow the temperature. The
+parabola is the shallow-span form of the catenary: for a 300 m span of Drake
+at 30 kN (:math:`d` = 5.99 m) the two differ by less than 0.01 m. With
+``span_shape = fixed_height`` every point is at one height above the ground instead.
+The ground is the terrain-following mesh's, the immersed terrain's surface, or
+the domain's bottom.
+
+The span is divided into equal steps no longer than ``point_spacing``. At each
+point the wind (all three components) and the air's temperature are interpolated
+from the flow at the start of the step, the fire's irradiance is that of
+`Conductor temperature under a fire`_, and :eq:`lt-rating` gives
+:math:`I_n`. The span's rating is the lowest, and the line's is its lowest
+span's.
+
+What differs from the conductor model's ratings:
+
+* The surroundings are at the air's temperature at that time and point,
+  :math:`T_{s,n} = T_{a,n}`, as IEEE Std 738-2023 has it. The conductor model keeps
+  the first step's. The rating thus follows a day that warms, and nothing has to
+  be kept from step to step. In a fire's hot plume the conductor is taken to
+  radiate to the plume, which it does not, so the rating there is too low
+  (on the safe side).
+* A row carries the time of the state it rates, the start of the step. The
+  conductor model's rows carry the end of that step.
+* The span does not move: neither its blowout nor its thermal sag brings it closer
+  to the ground or the fire.
+
+Outputs and restart
+~~~~~~~~~~~~~~~~~~~
+
+``<diagnostics_dir>/line_rating.dat`` has one row per span and output step, with the
+columns of ``conductor_rating.dat``. The points of a line are numbered from 0 over
+the whole line; two spans share the number of the support between them, but each
+takes its own direction there. ``<diagnostics_dir>/line_limit.dat`` has one row per
+line and output step: the time, the line, its rating, the span and the point that
+set it, that point's x, y and z, the rating without the fire's radiation and the
+span that sets that one. Of equal spans the first is named.
+
+The checkpoint holds the count of steps, for ``output_int``. A restart continues
+both files without the rows from the checkpoint's time on, which it writes again.
+A run may also start the ratings at a restart, from a checkpoint written without
+them.
+
+Limitations
+~~~~~~~~~~~
+
+* The rating is of the wind the mesh resolves, at one instant. The notes under
+  `Span rating`_ hold here too: it is a steady rating in unsteady weather, and
+  needs averaging before it is compared with an operator's.
+* Near the ground a coarse mesh gives a wind between two cell heights; the
+  sampling is linear in height, without a log law.
+* On a map projection (map factors not 1) the wind and the air are sampled where the
+  span lies on the mesh, and lengths are the mesh's: :math:`L` is off by the map
+  factor, and the sag by its square. A factor of 1.03 changes a 6 m sag by 0.4 m.
+* The sun is one constant flux, with no time of day, clouds or line direction.
+* Embedded boundaries (``erf.terrain_type = EB``) and moving terrain are refused.
+* Nothing shades the conductor from the fire, and each span is one conductor, not a bundle.
