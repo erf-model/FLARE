@@ -139,6 +139,12 @@ conductors.thermal.elevation = 0.0         # Real in [-500, 9000] (m). The lines
                                                 #   the air's density. Default: 0
 conductors.thermal.solar_flux = 0.0        # Real in [0, 1500] (W/m^2). The sun's flux on the conductors, normal to
                                                 #   them. Default: 0
+conductors.thermal.surroundings_rate = 5.0 # Real in [0, 3600] (K/h). The fastest the surroundings the conductors
+                                                #   (and the heated tower members) radiate to follow the air
+                                                #   temperature at each node or member. They start at the first
+                                                #   step's air temperature; a fire's plume, which heats the air
+                                                #   much faster, hardly moves them. 0 keeps the first step's
+                                                #   temperature for the whole run. Default: 5
 #conductors.thermal.reference_temperature = 15.0  # Real in [-50, 300] (C). The temperature at which the spans have
                                                 #   their input lengths. Default: none (each span's mean steady
                                                 #   temperature at the first step). The first step changes the

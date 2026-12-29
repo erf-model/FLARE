@@ -362,6 +362,12 @@ other types these must be set.
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.solar_flux**                         | the sun's flux on the conductors, normal to them (W/m^2) | Real in [0, 1500]    | 0                        |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.thermal.surroundings_rate**                  | the fastest the surroundings the conductors and the      | Real in [0, 3600]    | 5                        |
+|                                                           | heated tower members radiate to follow the air           |                      |                          |
+|                                                           | temperature at each node or member (K/h). They start at  |                      |                          |
+|                                                           | the first step's air temperature. 0 keeps that           |                      |                          |
+|                                                           | temperature for the whole run                            |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.reference_temperature**              | the temperature at which the spans have their input      | Real in [-50, 300]   | none: each span's mean   |
 |                                                           | unstretched lengths (C), a stringing temperature say.    |                      | steady temperature at    |
 |                                                           | The lines start at their input lengths: the first step   |                      | the first step (it       |

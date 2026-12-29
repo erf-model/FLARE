@@ -6,6 +6,7 @@
 
 #include "ERF_FrameInputs.H"
 #include "ERF_FrameTower.H"
+#include "ERF_LineHeatBalance.H"
 #include "ERF_MemberChecks.H"
 
 #include <ERF_DiagnosticsLog.H>
@@ -155,6 +156,9 @@ std::string check (const TowerThermalSettings& s)
     if (!(std::isfinite(s.reduction_tolerance) && s.reduction_tolerance > 0.0 && s.reduction_tolerance <= 0.2)) {
         return t + "tower_reduction_tolerance must be in (0, 0.2] (the relative change of k_y or k_E that rebuilds a frame)";
     }
+    if (!in_range(s.surroundings_rate, 0.0, 3600.0)) {
+        return t + "surroundings_rate must be in [0, 3600] K/h (the fastest the surroundings follow the air temperature; 0 keeps the first step's)";
+    }
     return std::string();
 }
 
@@ -238,6 +242,7 @@ TowerThermalSettings read_tower_settings ()
     pt.query("tower_emissivity", s.emissivity);
     pt.query("tower_convection", s.convection);
     pt.query("tower_reduction_tolerance", s.reduction_tolerance);
+    pt.query("surroundings_rate", s.surroundings_rate);   // the conductors' key: one rule for both
     return s;
 }
 
@@ -272,17 +277,19 @@ void TowerThermal::advance (double time, double dt, const std::vector<erf_towers
                                          frames[t]->temperature().size() == nm,
                                          "TowerThermal::advance: a frame, an air temperature and an irradiance per member are needed");
         if (fresh) {
-            // each member starts at its air temperature, the steady state without the fire, which its surroundings keep
+            // each member starts at its air temperature, the steady state without the fire, and so do its surroundings
             m_T[t] = T_air[t];
             m_Ts[t] = T_air[t];
         }
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_T[t].size() == nm, "TowerThermal::advance: the tower's members changed");
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_T[t].size() == nm && m_Ts[t].size() == nm, "TowerThermal::advance: the tower's members changed");
         const auto& ids = frames[t]->frame().inputs().members;
         for (std::size_t m = 0; m < nm; ++m) {
             if (!std::isfinite(T_air[t][m]) || !std::isfinite(E[t][m])) {
                 Abort("conductors.thermal.towers: tower " + m_names[t] + ", member " + std::to_string(ids[m].id) +
                       ": the air temperature or the fire's irradiance is not finite");
             }
+            // the surroundings follow the ambient air, not a plume: at most surroundings_rate
+            if (!fresh) { m_Ts[t][m] = follow_ambient(m_Ts[t][m], T_air[t][m], m_s.surroundings_rate, dt); }
             m_T[t][m] = member_implicit_step(m_sec[t][m], m_s, m_T[t][m], dt, T_air[t][m], m_Ts[t][m], E[t][m],
                                              "conductors.thermal.towers: tower " + m_names[t] + ", member " + std::to_string(ids[m].id));
             if (!(m_T[t][m] < steel_limit)) {

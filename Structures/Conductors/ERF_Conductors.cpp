@@ -174,7 +174,8 @@ Conductors::Conductors (ConductorInputs_t in, int anchor)
         for (const std::string& prefix : prefixes) {
             const auto set = ParmParse::getEntries(prefix);
             std::string unused;
-            for (const char* key : {"solar_flux", "reference_temperature", "radiative_fraction", "source_height", "absorptivity",
+            for (const char* key : {"solar_flux", "surroundings_rate", "elevation", "cutoff_radius", "reference_temperature",
+                                    "radiative_fraction", "source_height", "absorptivity",
                                     "emissivity", "heat_capacity", "thermal_expansion", "current", "resistance",
                                     "resistance_temperatures"}) {
                 if (set.count(prefix + "." + key) > 0) { unused += (unused.empty() ? "" : ", ") + std::string(key); }

@@ -157,6 +157,15 @@ double implicit_step (const LineThermalProps& p, const ThermalSettings& s, doubl
                              ": a temperature step");
 }
 
+double follow_ambient (double T_s, double T_a, double rate, double dt)
+{
+    const double reach = rate * dt / 3600.0;
+    const double d = T_a - T_s;
+    if (!(reach > 0.0)) { return T_s; }
+    if (std::abs(d) <= reach) { return T_a; }
+    return T_s + ((d > 0.0) ? reach : -reach);
+}
+
 double wind_angle (const std::array<double,3>& wind, const std::array<double,3>& axis)
 {
     const double V = std::sqrt(wind[0] * wind[0] + wind[1] * wind[1] + wind[2] * wind[2]);

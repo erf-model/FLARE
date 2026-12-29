@@ -51,6 +51,9 @@ std::string LineThermal::check (const ThermalSettings& s, const std::string& lin
     if (!in_range(s.cutoff_radius, 0.0, 1.0e6)) { return t + "cutoff_radius must be in [0, 1e6] m (needed, > 0, when the run has a fire)"; }
     if (!in_range(s.elevation, -500.0, 9000.0)) { return t + "elevation must be in [-500, 9000] m above sea level"; }
     if (!in_range(s.solar_flux, 0.0, 1500.0)) { return t + "solar_flux must be in [0, 1500] W/m^2"; }
+    if (!in_range(s.surroundings_rate, 0.0, 3600.0)) {
+        return t + "surroundings_rate must be in [0, 3600] K/h (the fastest the surroundings follow the air temperature; 0 keeps the first step's)";
+    }
     if (s.reference_temperature_given && !in_range(s.reference_temperature, -50.0, 300.0)) {
         return t + "reference_temperature must be in [-50, 300] C (the temperature of the spans' input lengths)";
     }
@@ -113,6 +116,7 @@ ThermalSettings read_settings ()
     pt.query("cutoff_radius", s.cutoff_radius);
     pt.query("elevation", s.elevation);
     pt.query("solar_flux", s.solar_flux);
+    pt.query("surroundings_rate", s.surroundings_rate);
     s.reference_temperature_given = pt.query("reference_temperature", s.reference_temperature) != 0;
     return s;
 }
@@ -163,6 +167,8 @@ LineThermal::LineThermal (const std::vector<std::string>& line_names, const std:
             << (m_s.radiative_fraction_given ? ", fire radiation fraction " + std::to_string(m_s.radiative_fraction) : std::string())
             << ", sources " << m_s.source_height << " m above the ground"
             << (m_s.cutoff_radius > 0.0 ? ", cutoff " + std::to_string(m_s.cutoff_radius) + " m" : std::string())
+            << (m_s.surroundings_rate > 0.0 ? ", surroundings follow the air by at most " + std::to_string(m_s.surroundings_rate) + " K/h"
+                                            : std::string(", surroundings at the first step's air temperature"))
             << (m_s.reference_temperature_given ? ", input lengths at " + std::to_string(m_s.reference_temperature) + " C"
                                                 : std::string(", input lengths at the first step's steady temperature")) << "\n";
 }
@@ -201,7 +207,7 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
         const std::vector<Real> pos = line.node_positions();
         if (fresh) {
             m_T[i].assign(T_air[i].begin(), T_air[i].end());
-            // the surroundings each node radiates to: the air around it before the fire
+            // the surroundings each node radiates to start at the air around it; follow_ambient() moves them later
             m_Ts[i].assign(T_air[i].begin(), T_air[i].end());
         }
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_T[i].size() == nn && m_Ts[i].size() == nn, "LineThermal::advance: the line's nodes changed");
@@ -233,6 +239,9 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
                 if (fresh) {
                     m_T[i][node] = steady_temperature(p, m_s, Ta, V, phi, 0.0, where);
                     T0[m] = m_T[i][node];
+                } else {
+                    // the surroundings follow the ambient air, not a plume: at most surroundings_rate
+                    m_Ts[i][node] = follow_ambient(m_Ts[i][node], Ta, m_s.surroundings_rate, dt);
                 }
                 m_T[i][node] = implicit_step(p, m_s, m_T[i][node], dt, Ta, m_Ts[i][node], V, phi, E[m], where);
                 m_E[i][node] = E[m];

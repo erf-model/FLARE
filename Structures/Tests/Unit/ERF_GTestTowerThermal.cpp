@@ -24,7 +24,8 @@
 //     a long step under a fire heats every member near its steady temperature and rebuilds the frame at the members'
 //     temperatures; a second such step does not; a short warming below the tolerance leaves the frame but moves the
 //     members' checks to the steel's temperatures; the checkpoint restores the temperatures and the rebuild count to
-//     the bit; a checkpoint of other towers is refused.
+//     the bit; a checkpoint of other towers is refused; in air 13.15 K warmer the surroundings move by
+//     surroundings_rate times the step, a checkpoint restores them, and they stay with a rate of 0.
 
 #include <cmath>
 #include <filesystem>
@@ -252,6 +253,15 @@ TEST(TowerThermal, EveryKeyIsRangeChecked)
     EXPECT_TRUE(check(s).empty());
     s.convection = std::nan("");
     EXPECT_NE(check(s).find("tower_convection"), std::string::npos);
+    for (const double bad : {-0.1, 3600.5, std::nan("")}) {
+        s = TowerThermalSettings{}; s.surroundings_rate = bad;
+        EXPECT_NE(check(s).find("conductors.thermal.surroundings_rate"), std::string::npos) << bad;
+    }
+    s = TowerThermalSettings{}; s.surroundings_rate = 0.0;
+    EXPECT_TRUE(check(s).empty());
+    s.surroundings_rate = 3600.0;
+    EXPECT_TRUE(check(s).empty());
+    EXPECT_EQ(TowerThermalSettings{}.surroundings_rate, 5.0);
     s = TowerThermalSettings{}; s.emissivity = 0.0;
     EXPECT_NE(erf_gtest::abort_message([&] { TowerThermal bad(s, {"t"}, {{angle_100x8()}}, scratch().string()); }).find("tower_emissivity"),
               std::string::npos);
@@ -375,6 +385,38 @@ TEST(TowerThermal, AFrameIsRebuiltWhenItsSteelHasSoftenedAndSurvivesARestart)
     EXPECT_EQ(tt.rebuilds(0), 2);
     // (backward Euler's lag of about (tau / dt) 250 K = 1e-5 K)
     for (std::size_t m = 0; m < nm; ++m) { EXPECT_NEAR(tt.temperature(0, m), 26.85, 1e-4); }
+    // the surroundings follow the air by at most surroundings_rate: an hour in air at 40 C moves them 5 K, and the
+    // step convects with 40 C and radiates to 31.85 C; with a rate of 0 they keep the first step's 26.85 C
+    {
+        const std::vector<std::vector<double>> warm{std::vector<double>(nm, 40.0)};
+        TowerThermalSettings keep;
+        keep.surroundings_rate = 0.0;
+        TowerThermal day(TowerThermalSettings{}, {"t1"}, {sec}, dir), day0(keep, {"t1"}, {sec}, dir);
+        day.advance(0.0, 1.0, frames, air, cold, false);
+        day0.advance(0.0, 1.0, frames, air, cold, false);
+        const double T1 = day.temperature(0, 0);
+        day.advance(1.0, 3600.0, frames, warm, cold, false);
+        day0.advance(1.0, 3600.0, frames, warm, cold, false);
+        for (std::size_t m = 0; m < nm; ++m) {
+            EXPECT_DOUBLE_EQ(day.surroundings_temperature(0, m), 31.85) << m;
+            EXPECT_EQ(day0.surroundings_temperature(0, m), 26.85) << m;
+        }
+        EXPECT_NEAR(day.temperature(0, 0), member_implicit_step(sec[0], day.settings(), T1, 3600.0, 40.0, 31.85, 0.0), 1e-9);
+        EXPECT_NEAR(day0.temperature(0, 0), member_implicit_step(sec[0], keep, T1, 3600.0, 40.0, 26.85, 0.0), 1e-9);
+        EXPECT_GT(day.temperature(0, 0), day0.temperature(0, 0) + 0.05) << "warmer surroundings leave the member warmer";
+        // a checkpoint holds the moved surroundings
+        const std::string chk_day = (scratch() / "chk_day").string();
+        std::filesystem::create_directories(chk_day);
+        day.write_checkpoint(chk_day);
+        TowerThermal day_back(TowerThermalSettings{}, {"t1"}, {sec}, dir);
+        day_back.restore(chk_day);
+        for (std::size_t m = 0; m < nm; ++m) { EXPECT_EQ(day_back.surroundings_temperature(0, m), day.surroundings_temperature(0, m)) << m; }
+        EXPECT_NE(day_back.surroundings_temperature(0, 0), 40.0);
+        EXPECT_NE(day_back.surroundings_temperature(0, 0), 26.85);
+        // within reach the surroundings are the air's, to the bit
+        day.advance(3601.0, 7200.0, frames, warm, cold, false);
+        EXPECT_EQ(day.surroundings_temperature(0, 0), 40.0);
+    }
     // a checkpoint of another tower is refused
     TowerThermal other(TowerThermalSettings{}, {"t2"}, {sec}, dir);
     EXPECT_NE(erf_gtest::abort_message([&] { other.restore(chk); }).find("does not match tower t2"), std::string::npos);

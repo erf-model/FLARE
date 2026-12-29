@@ -6,8 +6,8 @@ Conductors_FireHeating's deck has one 300 m span over a fire. `write` reads the 
 the tension that gives that sag and as many points as the line has nodes. `check` compares the two logs. The
 conductor model stamps a row with the end of the step whose start it rated, line_ratings with that start.
 
-The span is the same at the first step only: the conductor then heats and sags (by 1 mm in the first 2 s), and it keeps
-radiating to the first step's air, which here does not change. The nodes are equally spaced along the conductor and the
+The span is the same at the first step only: the conductor then heats and sags (by 1 mm in the first 2 s), and its
+surroundings follow its node's air (conductors.thermal.surroundings_rate), which here hardly changes. The nodes are equally spaced along the conductor and the
 points along the ground (by up to 0.05 m apart), hence the tolerances: 0.02 A without the fire's radiation, 0.2 % with it.
 """
 import sys
