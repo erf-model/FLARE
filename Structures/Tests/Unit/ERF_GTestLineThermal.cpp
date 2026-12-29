@@ -55,7 +55,11 @@
 //     of its angle to its axis at the end of the step (about sin 23.44 deg of it on the east-west span's level middle,
 //     nearly all of it on the north-south span), the
 //     temperatures and the ratings are those of the balance with that flux, and both logs carry it in a last column;
-//     at night the flux is 0 and the conductor is as without a sun; a restart continues to the bit.
+//     at night the flux is 0 and the conductor is as without a sun; a restart continues to the bit; a restart with the
+//     constant model or with another start of the run is refused by conductors.thermal.solar_model or start_datetime,
+//     a checkpoint from before the solar record is taken, and a restored model gives no rating before it has stepped.
+// AFirstStepInPlumeAirIsNamed: first_step_air_note() is empty for air within 20 K and names the hottest node and both
+//     temperatures beyond it; the conductor model prints it as a warning on such a first step, and not on a uniform one.
 
 #include <cmath>
 #include <filesystem>
@@ -72,6 +76,7 @@
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
+#include <AMReX_ParallelDescriptor.H>
 
 #include <ERF_StructureModel.H>
 
@@ -673,6 +678,50 @@ TEST(LineThermal, AStepInPlumeAirLeavesTheSurroundingsNearTheAmbientAir)
         << "radiating to the plume air would differ";
 }
 
+TEST(LineThermal, AFirstStepInPlumeAirIsNamed)
+{
+    // the note: nothing for air within 20 K, the hottest node and both temperatures beyond it
+    const std::vector<std::string> names{"A", "B"};
+    EXPECT_EQ(first_step_air_note({{30.0, 31.0}, {29.0}}, names, "node"), "");
+    EXPECT_EQ(first_step_air_note({{30.0, 50.0}, {40.0}}, names, "node"), "") << "20 K is within the spread";
+    EXPECT_EQ(first_step_air_note({}, {}, "node"), "");
+    const std::string note = first_step_air_note({{30.0, 31.0}, {29.0, 500.0, 60.0}}, names, "member");
+    EXPECT_NE(note.find("the first step's air is 500 C at member 1 of B and 29 C at the coldest member"), std::string::npos) << note;
+    EXPECT_NE(note.find("conductors.thermal.surroundings_rate"), std::string::npos) << note;
+    EXPECT_NE(first_step_air_note({{30.0, 50.5}}, {"A"}, "node").find("50.5 C at node 1 of A"), std::string::npos);
+
+    // the conductor model prints it on a first step with a node in a plume, and not otherwise
+    ConductorInputs in;
+    in.air_density = 1.2;
+    in.diagnostics_dir = (scratch() / "plume_start").string();
+    std::filesystem::create_directories(in.diagnostics_dir);
+    LineInputs s;
+    s.name = "P1";
+    s.end_a = {{100.0, 500.0, 30.0}};
+    s.end_b = {{400.0, 500.0, 30.0}};
+    s.lengths = {301.5}; s.diameter = D; s.mass_per_length = 1.628; s.axial_stiffness = 3.0e7;
+    s.output_root = in.diagnostics_dir + "/P1";
+    std::vector<std::unique_ptr<ConductorLine>> lines;
+    lines.push_back(std::make_unique<ConductorLine>(s, in, 9.81, in.diagnostics_dir + "/P1.moordyn.txt"));
+    const unsigned nn = lines[0]->num_nodes(), nk = lines[0]->num_kinematics_points();
+    const std::vector<std::vector<amrex::Real>> calm{std::vector<amrex::Real>(3 * nk, 0.0)};
+    auto first_step = [&] (const std::vector<double>& air) {
+        LineThermal th(ThermalSettings{}, {"P1"}, {drake()}, in.diagnostics_dir);
+        testing::internal::CaptureStdout();
+        th.advance(0.0, 1.0, lines, calm, {air}, {}, 0.0, {{0.0, 0.0}}, false);
+        // the surroundings do start in the plume: the note says what the model does
+        EXPECT_EQ(th.surroundings_temperature(0, 2), air[2]);
+        return testing::internal::GetCapturedStdout();
+    };
+    std::vector<double> air(nn, 30.0);
+    EXPECT_EQ(first_step(air).find("WARNING"), std::string::npos);
+    air[2] = 500.0;
+    const std::string out = first_step(air);
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+        EXPECT_NE(out.find("conductors: WARNING: the first step's air is 500 C at node 2 of P1 and 30 C at the coldest node"), std::string::npos) << out;
+    }
+}
+
 TEST(LineThermal, TheRatingMatchesTheIndependentCalculation)
 {
     const LineThermalProps p = drake();
@@ -942,6 +991,41 @@ TEST(LineThermal, TheSunFollowsTheDateAtEveryNode)
         ASSERT_EQ(back.node_solar_flux(0, m), th.node_solar_flux(0, m));
     }
     EXPECT_EQ(back.span_rating(1, 0, true, lines).current, th.span_rating(1, 0, true, lines).current);
+
+    // a restart keeps the solar model and the start of the run; a checkpoint from before the record is taken
+    {
+        LineThermal fixed(ts, {"EW", "NS"}, {p, p}, in.diagnostics_dir);
+        std::string msg = erf_gtest::abort_message([&] { fixed.restore(chk, lines); });
+        EXPECT_NE(msg.find("conductors.thermal.solar_model = constant, but the checkpoint '" + chk + "/thermal' was written with clear_sky"),
+                  std::string::npos) << msg;
+        LineThermal moved(ts, {"EW", "NS"}, {p, p}, in.diagnostics_dir, SolarSource(start + 3600.0, 40.0, 0.0, SolarAtmosphere::Clear, 0.0));
+        msg = erf_gtest::abort_message([&] { moved.restore(chk, lines); });
+        EXPECT_NE(msg.find("start_datetime = \"2026-06-21 06:50:00\", but the checkpoint"), std::string::npos) << msg;
+        EXPECT_NE(msg.find("was written with \"2026-06-21 05:50:00\""), std::string::npos) << msg;
+        // the checkpoint as it was written before the record: every line but the last
+        std::string text;
+        {
+            std::ifstream f(chk + "/thermal");
+            std::ostringstream all;
+            all << f.rdbuf();
+            text = all.str();
+        }
+        const std::size_t at = text.rfind("solar clear_sky");
+        ASSERT_NE(at, std::string::npos);
+        const std::string old = in.diagnostics_dir + "/chk_old";
+        // one rank writes the file every rank then reads
+        if (amrex::ParallelDescriptor::IOProcessor()) {
+            std::filesystem::create_directories(old);
+            std::ofstream f(old + "/thermal");
+            f << text.substr(0, at);
+        }
+        amrex::ParallelDescriptor::Barrier();
+        LineThermal from_old(ts, {"EW", "NS"}, {p, p}, in.diagnostics_dir, source), from_old_fixed(ts, {"EW", "NS"}, {p, p}, in.diagnostics_dir);
+        EXPECT_EQ(erf_gtest::abort_message([&] { from_old.restore(old, lines); }), "");
+        EXPECT_EQ(erf_gtest::abort_message([&] { from_old_fixed.restore(old, lines); }), "");
+        // a restored model holds no air, wind or sun until it has stepped: no rating from zeros
+        EXPECT_NE(erf_gtest::abort_message([&] { from_old.span_rating(0, 0, true, lines); }).find("before the first step"), std::string::npos);
+    }
 
     // 18 h on it is midnight: no sun, and after a day-long step the conductor is as without one
     th.advance(64800.0 - 86400.0, 86400.0, lines, wind, air, {}, 0.0, {{0.0, 0.0}}, false);

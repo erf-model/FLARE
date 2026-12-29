@@ -161,6 +161,7 @@ private:
     std::vector<LineThermalProps> m_p;
     std::string m_dir;
     bool m_started{false};
+    bool m_sampled{false};    //!< advance() ran in this run: the air, wind and sun of a step are held
     bool m_restored{false};   //!< restore() ran: the log continues rather than starting afresh
     std::vector<std::vector<double>> m_T;     //!< per line, per node [C]
     std::vector<std::vector<double>> m_Ts;    //!< per line, per node: the surroundings' temperature [C]

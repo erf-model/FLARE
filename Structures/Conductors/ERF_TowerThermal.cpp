@@ -271,6 +271,10 @@ void TowerThermal::advance (double time, double dt, const std::vector<erf_towers
         m_Ts.assign(m_names.size(), {});
     }
     m_E.assign(m_names.size(), {});
+    if (fresh) {
+        const std::string note = first_step_air_note(T_air, m_names, "member");
+        if (!note.empty()) { Print() << "conductors.thermal.towers: WARNING: " << note << "\n"; }
+    }
     for (std::size_t t = 0; t < m_names.size(); ++t) {
         const std::size_t nm = m_sec[t].size();
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(frames[t] != nullptr && T_air[t].size() == nm && E[t].size() == nm &&

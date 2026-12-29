@@ -14,7 +14,8 @@
 // TheSunFollowsTheDate: line_ratings.solar_model = clear_sky on 21 June 2026 at 40 N: at 06:00 UTC the east-west spans
 //     receive about sin(23.44 deg) of IEEE 738's 578 W/m^2 for a sun 14.8 deg up, each rating is the balance's with the flux logged for its point, and
 //     line_rating.dat carries that flux in a last column; at midnight the flux is 0 and the ratings are those without a
-//     sun; the constant model keeps solar_flux and the log's twelve columns.
+//     sun; the constant model keeps solar_flux and the log's twelve columns; a restart with the same setting is
+//     taken, one with another start_datetime or with the other model is refused by its key.
 // ASpanOnTheGroundOrOutOfTheDomainIsRefused.
 // EveryInputIsChecked: a missing key and a value out of range, each by its name.
 // TheTieGoesToTheFirstSpan.
@@ -428,6 +429,18 @@ TEST(LineRatings, TheSunFollowsTheDate)
 {
     const Keys more{{"point_spacing", {50.0}}, {"drake.horizontal_tension", {3.0e5}}};
     const std::string dir = inputs("sun", route, more);
+    // the keys go when the test ends, also when an assertion ends it early
+    struct Keys_guard {
+        ~Keys_guard () {
+            amrex::ParmParse().remove("start_datetime");
+            amrex::ParmParse("erf").remove("rad_cons_lat");
+            amrex::ParmParse("erf").remove("rad_cons_lon");
+            amrex::ParmParse("line_ratings").remove("solar_model");
+        }
+    } keys_guard;
+    const std::string chk = dir + "/chk";
+    if (amrex::ParallelDescriptor::IOProcessor()) { std::filesystem::create_directories(chk); }
+    amrex::ParallelDescriptor::Barrier();
     amrex::ParmParse("line_ratings").add("solar_model", std::string("clear_sky"));
     amrex::ParmParse().add("start_datetime", std::string("2026-06-21 00:00:00"));
     amrex::ParmParse("erf").add("rad_cons_lat", 40.0);
@@ -468,6 +481,20 @@ TEST(LineRatings, TheSunFollowsTheDate)
             EXPECT_NEAR(std::stod(log[i][12]), s[i-1].E_sun, 1e-6);
             EXPECT_NEAR(std::stod(log[i][4]), s[i-1].rating, 1e-6);
         }
+        // a restart with the same model and start is taken; one from another start of the run is refused
+        r.write_checkpoint(chk);
+        LineRatings same(0);
+        same.place(m.ba, &m.znd, m.geom);
+        EXPECT_EQ(erf_gtest::abort_message([&] { same.restore(chk, 21600.0); }), "");
+        amrex::ParmParse().remove("start_datetime");
+        amrex::ParmParse().add("start_datetime", std::string("2026-06-22 00:00:00"));
+        LineRatings moved(0);
+        moved.place(m.ba, &m.znd, m.geom);
+        // one rank: the refusal comes from the rank that reads the file, before it tells the others
+        if (amrex::ParallelDescriptor::NProcs() == 1) {
+            const std::string msg = erf_gtest::abort_message([&] { moved.restore(chk, 21600.0); });
+            EXPECT_NE(msg.find("start_datetime = \"2026-06-22 00:00:00\", but the checkpoint"), std::string::npos) << msg;
+        }
     }
     // the constant model: solar_flux on every span at every time, and the log as it was
     amrex::ParmParse("line_ratings").remove("solar_model");
@@ -486,10 +513,13 @@ TEST(LineRatings, TheSunFollowsTheDate)
         const auto log = rows(dir + "/out/line_rating.dat");
         ASSERT_EQ(log.size(), 4u);
         EXPECT_EQ(log[1].size(), 12u);
+        // the clear-sky checkpoint is refused by the constant model: its rows have another width
+        if (amrex::ParallelDescriptor::NProcs() == 1) {
+            const std::string msg = erf_gtest::abort_message([&] { r.restore(chk, 0.0); });
+            EXPECT_NE(msg.find("line_ratings.solar_model = constant, but the checkpoint '" + chk + "/line_ratings' was written with clear_sky"),
+                      std::string::npos) << msg;
+        }
     }
-    amrex::ParmParse().remove("start_datetime");
-    amrex::ParmParse("erf").remove("rad_cons_lat");
-    amrex::ParmParse("erf").remove("rad_cons_lon");
 }
 
 TEST(LineRatings, ASpanOnTheGroundOrOutOfTheDomainIsRefused)

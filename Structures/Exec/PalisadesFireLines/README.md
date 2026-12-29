@@ -193,6 +193,10 @@ results below were made with.
 
 ## Expected results
 
+The temperatures are from a run made before `conductors.thermal.surroundings_rate` existed, with the surroundings
+held at the first step's air temperature (`conductors.thermal.surroundings_rate = 0` gives that again). The case has
+not been rerun with the default of 5 K/h.
+
 From the run made with this deck (4 ranks, 2 h 29 min wall time). That run wrote the fire plotfiles every 30 s
 (`erf.fire.plot_per = 30`); the deck now writes them every 60 s to halve the output. The setting only sets the
 output cadence, so the numbers below do not depend on it. The deck also spells three inputs by their current names

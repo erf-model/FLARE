@@ -147,7 +147,8 @@ conductors.thermal.solar_model = constant  # constant or clear_sky. constant: so
                                                 #   is below the horizon; the sun follows the date and needs
                                                 #   start_datetime (UTC), erf.rad_cons_lat and erf.rad_cons_lon
                                                 #   (degrees, east positive), an elevation in [-500, 4000] m, with
-                                                #   x east and y north. Default: constant
+                                                #   x east and y north. A restart keeps the model and
+                                                #   start_datetime: with another the run stops. Default: constant
 #conductors.thermal.solar_atmosphere = clear # clear or industrial (IEEE Std 738-2012 Table 3); only with
                                                 #   solar_model = clear_sky. Default: clear
 conductors.thermal.surroundings_rate = 5.0 # Real in [0, 3600] (K/h). The fastest the surroundings the conductors
@@ -155,7 +156,10 @@ conductors.thermal.surroundings_rate = 5.0 # Real in [0, 3600] (K/h). The fastes
                                                 #   temperature at each node or member. They start at the first
                                                 #   step's air temperature; a fire's plume, which heats the air
                                                 #   much faster, hardly moves them. 0 keeps the first step's
-                                                #   temperature for the whole run. Default: 5
+                                                #   temperature for the whole run (FLARE's answers before the key
+                                                #   existed). A warning is printed when the first step's air
+                                                #   differs by more than 20 K between the nodes of all lines, or
+                                                #   between the heated members of all towers. Default: 5
 #conductors.thermal.reference_temperature = 15.0  # Real in [-50, 300] (C). The temperature at which the spans have
                                                 #   their input lengths. Default: none (each span's mean steady
                                                 #   temperature at the first step). The first step changes the

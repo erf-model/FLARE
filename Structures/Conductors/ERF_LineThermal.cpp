@@ -203,6 +203,10 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
     m_Es.assign(lines.size(), {});
     m_air.assign(lines.size(), {});
     m_span_T.assign(lines.size(), {});
+    if (fresh) {
+        const std::string note = first_step_air_note(T_air, m_names, "node");
+        if (!note.empty()) { Print() << "conductors: WARNING: " << note << "\n"; }
+    }
     // the sun at the end of the step, the time the log's rows carry
     const SunDirection sun = m_sun.follows_sun() ? m_sun.direction(time + dt) : SunDirection{};
     for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -270,6 +274,7 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
         for (unsigned node = line.span_first_node(line.num_spans()); node < nn; ++node) { m_T[i][node] = T_air[i][node]; }
     }
     m_started = true;
+    m_sampled = true;
     set_lengths(lines);
     if (fresh || write_row) {
         write_log(time + dt, lines, fresh && !m_restored);
@@ -331,7 +336,8 @@ SpanRating LineThermal::span_rating (std::size_t i, int k, bool with_fire, const
 {
     const LineThermalProps& p = m_p.at(i);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(p.max_operating_temperature_given, "LineThermal::span_rating: the line has no max_operating_temperature");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(i < m_air.size() && !m_air[i].empty(), "LineThermal::span_rating: before the first step");
+    // a restore() alone holds no air, wind or sun yet: a rating needs a step of this run
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_sampled && i < m_air.size() && !m_air[i].empty(), "LineThermal::span_rating: before the first step");
     const unsigned n0 = lines[i]->span_first_node(k), ns = lines[i]->span_num_nodes(k);
     SpanRating r{std::numeric_limits<double>::infinity(), n0};
     for (unsigned m = n0; m < n0 + ns; ++m) {
@@ -380,6 +386,8 @@ void LineThermal::write_checkpoint (const std::string& dir) const
             out << "\n";
         }
     }
+    // after the lines, where a reader that predates it stops: the solar setting a restart must keep
+    out << m_sun.restart_record() << "\n";
     out.close();   // a small file is still in the stream's buffer: a full disk shows only once it is written out
     if (!out) { Abort("cannot write the conductor checkpoint '" + dir + "/thermal'"); }
 }
@@ -387,6 +395,7 @@ void LineThermal::write_checkpoint (const std::string& dir) const
 void LineThermal::restore (const std::string& dir, std::vector<std::unique_ptr<ConductorLine>>& lines)
 {
     m_restored = true;
+    m_sampled = false;
     if (!erf_actuator::file_exists_everywhere(dir + "/thermal")) {
         Print() << "conductors: the checkpoint '" << dir << "' holds no conductor temperatures; they start at the restart, "
                 << "at their steady temperatures without the fire, and the spans' input lengths belong to "
@@ -438,6 +447,7 @@ void LineThermal::restore (const std::string& dir, std::vector<std::unique_ptr<C
         m_Es[i].assign(nn, 0.0);
         m_air[i].assign(nn, {{0.0, 0.0, 0.0}});
     }
+    m_sun.check_restart(in, "conductors.thermal.", dir + "/thermal");
     m_started = true;
     set_lengths(lines);
     if (!m_s.reference_temperature_given) {

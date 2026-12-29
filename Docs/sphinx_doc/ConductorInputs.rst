@@ -376,7 +376,9 @@ other types these must be set.
 |                                                           | **start_datetime** (UTC), **erf.rad_cons_lat** and       |                      |                          |
 |                                                           | **erf.rad_cons_lon** (degrees, east positive), an        |                      |                          |
 |                                                           | **elevation** in [-500, 4000] m, and takes x as east and |                      |                          |
-|                                                           | y as north. The logs then end with the column E_sun_W_m2 |                      |                          |
+|                                                           | y as north. The logs then end with the column            |                      |                          |
+|                                                           | E_sun_W_m2. A restart keeps the model and                |                      |                          |
+|                                                           | **start_datetime**: with another the run stops           |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.solar_atmosphere**                   | the air's clarity for the clear sky's flux, as IEEE Std  | clear or industrial  | clear                    |
 |                                                           | 738-2012 Table 3 names it; only with solar_model =       |                      |                          |
@@ -387,6 +389,10 @@ other types these must be set.
 |                                                           | temperature at each node or member (K/h). They start at  |                      |                          |
 |                                                           | the first step's air temperature. 0 keeps that           |                      |                          |
 |                                                           | temperature for the whole run                            |                      |                          |
+|                                                           | (FLARE's answers before the key existed). A warning is   |                      |                          |
+|                                                           | printed when the first step's air differs by more than   |                      |                          |
+|                                                           | 20 K between the nodes of all lines, or between the      |                      |                          |
+|                                                           | heated members of all towers (one starts in a plume)     |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.reference_temperature**              | the temperature at which the spans have their input      | Real in [-50, 300]   | none: each span's mean   |
 |                                                           | unstretched lengths (C), a stringing temperature say.    |                      | steady temperature at    |
@@ -706,7 +712,8 @@ structure model, so a run with ``conductors`` takes its ratings from that model
 | **line_ratings.solar_model**                              | constant or clear_sky, as                                | constant or          | constant                 |
 |                                                           | **conductors.thermal.solar_model**, with the elevation   | clear_sky            |                          |
 |                                                           | below in [-500, 4000] m; with clear_sky line_rating.dat  |                      |                          |
-|                                                           | ends with the column E_sun_W_m2                          |                      |                          |
+|                                                           | ends with the column E_sun_W_m2. A restart keeps the     |                      |                          |
+|                                                           | model and **start_datetime**: with another the run stops |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **line_ratings.solar_atmosphere**                         | clear or industrial, as                                  | clear or industrial  | clear                    |
 |                                                           | **conductors.thermal.solar_atmosphere**; only with       |                      |                          |

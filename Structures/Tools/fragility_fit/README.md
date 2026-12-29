@@ -64,8 +64,8 @@ A JSON object. Paths are relative to the plan file.
 | `intensity` | `max_speed` | `max_speed`, `peak_speed` or `stripe` | the wind a member contributes for a component: the largest averaged wind its point recorded, the wind at the component's peak demand, or the member's nominal stripe |
 | `by_direction` | `false` | `true` or `false` | one curve per nominal direction instead of one over all directions |
 | `capacity` | `{}` (nominal capacities) | `{kind: {"cov": [0.001, 1], "mean_factor": [0.1, 10]}}`; kinds `conductor`, `insulator`, `hardware`, `footing_uplift`, `footing_compression`, `member`; `mean_factor` is 1 when left out | the kind's capacity is lognormal with mean `mean_factor` x nominal and coefficient of variation `cov`; a member's outcome is then the probability that the capacity lies below its peak demand |
-| `groups` | `{}` | `{name: {"components": regular expression, "kinds": [..]}}`, at least one of the two; a name that is no component's and holds no comma; the group must match a component | a curve for the group: a member exceeds when any of the group's components does; the expression is searched in the name (`^L1` for names that start with L1), every member must hold every component of the group, and the curve is fitted against the nominal stripe whatever `intensity` is |
-| `types` | `{}` | `{name: {"components": regular expression, "kinds": [..]}}`, at least one of the two; a name that is no component's and no group's and holds no comma; the type must match a component, and components of one kind only; a component may be in one type only | a curve for the type: every component of the type, in every member, is one observation at its own wind (`intensity`), so the curve is the chance that one component of the type exceeds (see below) |
+| `groups` | `{}` | `{name: {"components": regular expression, "kinds": [..]}}`, at least one of the two; a name that is no component's, holds no comma or line break and has no space at either end; the group must match a component | a curve for the group: a member exceeds when any of the group's components does; the expression is searched in the name (`^L1` for names that start with L1; `S1` also finds S10 and S11, `S1$` does not), every member must hold every component of the group, and the curve is fitted against the nominal stripe whatever `intensity` is |
+| `types` | `{}` | `{name: {"components": regular expression, "kinds": [..]}}`, at least one of the two; a name that is no component's and no group's, holds no comma or line break and has no space at either end; the type must match a component, and components of one kind only; a component may be in one type only | a curve for the type: every component of the type, in every member, is one observation at its own wind (`intensity`), so the curve is the chance that one component of the type exceeds (see below) |
 | `resamples` | 1000 | integer in [0, 100000] | simulated sets for the spread of the estimates; 0 leaves the spread out; the spread is given only for curves whose outcomes are all 0 or 1 (no capacity distribution) |
 | `seed` | 1 | integer in [0, 2147483647] | makes the simulated sets repeatable; each curve has its own sequence from the seed and its name |
 | `confidence` | 0.9 | [0.5, 1) | probability of the central interval reported for theta and beta |
@@ -115,8 +115,9 @@ and on where the stripes lie ("When the components differ" in the theory page ha
 
 The spread (`resamples`) of a type's curve is not reliable. The components of one member see the
 same wind field, so a type's observations are not independent, while the spread simulates them
-as independent and is then too narrow: about right for one or two components per member, and 3
-to 4 times too narrow for 20 strongly dependent ones in a simulation (theory page, Limits).
+as independent and is then too narrow: about right for one component per member, up to 1.4
+times too narrow for two (the factor is sqrt(1 + (k - 1) r) for k components whose outcomes have
+correlation r), and 3 to 4 times too narrow for 20 strongly dependent ones in a simulation (theory page, Limits).
 Components that differ from one another act the other way. The tool prints a note for every type
 curve with more observations than members and a spread. A type takes its components from one
 demand table.
@@ -186,7 +187,9 @@ In `output_dir`:
   curve was fitted against), `members` (for a type, its observations), `exceedances`
   (the sum of the outcomes), `status`, `theta` (m/s), `beta`, the interval `theta_low`,
   `theta_high`, `beta_low`, `beta_high`, the standard deviations `theta_sd`, `beta_sd`,
-  `resamples_used`, `bracket_low`, `bracket_high`, `log_likelihood` and `resamples_separated`.
+  `resamples_used`, `bracket_low`, `bracket_high`, `log_likelihood`, `resamples_separated` and
+  `spread_note` (`dependent_observations` for a type whose observations outnumber its members: its
+  spread takes them as independent and is too narrow, see Types; empty otherwise).
 
 The spread comes from sets simulated from the fitted curve. A simulated set that separates has
 its likelihood's supremum at beta -> 0 with no single theta, so it counts as beta = 0 in

@@ -74,6 +74,22 @@ class Run(unittest.TestCase):
         self.write(WIRE, good.replace("2 L1 0 5", "2 L1 0"))
         self.stops("row 4 has 12 columns, not 13", flr.conductor_log, self.d, META)
 
+    def test_the_suns_column(self):
+        """A clear-sky run's log has one more column, the sun's flux at the hottest node."""
+        good = self.text(WIRE)
+        with_sun = "".join(l + f" {100 + k}\n" if l and not l.startswith("#") else l + "\n"
+                           for k, l in enumerate(good.splitlines()))
+        self.write(WIRE, with_sun)
+        ct = flr.conductor_log(self.d, META)
+        self.assertEqual((len(ct), ct["Tx"].max(), ct["Ex"].max()), (9, 4.0, 301.0))      # the other columns as before
+        self.assertEqual(len(set(ct["Es"].tolist())), 9)
+        self.assertTrue(100 <= ct["Es"].min() and ct["Es"].max() <= 100 + len(good.splitlines()))
+        self.assertNotIn("Es", flr.conductor_log.__globals__["CONDUCTOR_COLUMNS"])
+        self.write(WIRE, good)
+        self.assertNotIn("Es", flr.conductor_log(self.d, META).dtype.names)
+        self.write(WIRE, "".join(l + " 1 2\n" if l and not l.startswith("#") else l + "\n" for l in good.splitlines()))
+        self.stops("its rows have 15 columns, not 13 or, with the sun's flux, 14", flr.conductor_log, self.d, META)
+
     def test_one_row_tower_log(self):
         self.write(MEMBERS, "# head\n1 5 8\n")
         (t, T, _), = flr.tower_logs(self.d, META).values()
