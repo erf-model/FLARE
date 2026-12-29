@@ -16,6 +16,13 @@ function(erf_structures_unit_tests target)
   target_sources(${target} PRIVATE
     ${_erf_structures_tests_dir}/ERF_GTestLineRatings.cpp
   )
+  # Motivation: with solar_model = clear_sky the sun must stand where the sphere geometry and the calendar put it (east in
+  # the morning, south of the zenith at noon in the north, below the horizon at night), a conductor must receive the
+  # beam times the sine of its angle to the beam (IEEE Std 738's angle for a level conductor), and the keys the
+  # setting needs must be refused by name when missing (Structures/Common/ERF_SunOnConductor.H).
+  target_sources(${target} PRIVATE
+    ${_erf_structures_tests_dir}/ERF_GTestSunOnConductor.cpp
+  )
   if(NOT ERF_ENABLE_STRUCTURES)
     return()
   endif()

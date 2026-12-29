@@ -357,10 +357,30 @@ other types these must be set.
 |                                                           | its irradiance (m); only burning cells within it of the  | 0 needed when the    |                          |
 |                                                           | lines are gathered every step                            | run has a fire       |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.thermal.elevation**                          | the lines' elevation above sea level (m), for the air's  | Real in [-500, 9000] | 0                        |
-|                                                           | density                                                  |                      |                          |
+| **conductors.thermal.elevation**                          | the lines' elevation above sea level (m), for the air's  | Real in [-500,       | 0                        |
+|                                                           | density and, with solar_model = clear_sky, the sun's     | 9000]; in [-500,     |                          |
+|                                                           | flux                                                     | 4000] with           |                          |
+|                                                           |                                                          | solar_model =        |                          |
+|                                                           |                                                          | clear_sky            |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.thermal.solar_flux**                         | the sun's flux on the conductors, normal to them (W/m^2) | Real in [0, 1500]    | 0                        |
+| **conductors.thermal.solar_flux**                         | the sun's flux normal to the conductors, at every node   | Real in [0, 1500]    | 0                        |
+|                                                           | and time (W/m^2), with solar_model = constant. It cannot |                      |                          |
+|                                                           | be set with solar_model = clear_sky                      |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.thermal.solar_model**                        | constant: solar_flux as it is. clear_sky: at each node,  | constant or          | constant                 |
+|                                                           | IEEE Std 738-2012's flux for the sun's altitude, the     | clear_sky            |                          |
+|                                                           | atmosphere of solar_atmosphere and the lines'            |                      |                          |
+|                                                           | **elevation**, times the sine of the angle between the   |                      |                          |
+|                                                           | sun's beam and the conductor; 0 while the sun is below   |                      |                          |
+|                                                           | the horizon. The sun follows the date and time; it needs |                      |                          |
+|                                                           | **start_datetime** (UTC), **erf.rad_cons_lat** and       |                      |                          |
+|                                                           | **erf.rad_cons_lon** (degrees, east positive), an        |                      |                          |
+|                                                           | **elevation** in [-500, 4000] m, and takes x as east and |                      |                          |
+|                                                           | y as north. The logs then end with the column E_sun_W_m2 |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.thermal.solar_atmosphere**                   | the air's clarity for the clear sky's flux, as IEEE Std  | clear or industrial  | clear                    |
+|                                                           | 738-2012 Table 3 names it; only with solar_model =       |                      |                          |
+|                                                           | clear_sky                                                |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.surroundings_rate**                  | the fastest the surroundings the conductors and the      | Real in [0, 3600]    | 5                        |
 |                                                           | heated tower members radiate to follow the air           |                      |                          |
@@ -679,10 +699,24 @@ structure model, so a run with ``conductors`` takes its ratings from that model
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **line_ratings.diagnostics_dir**                          | directory of line_rating.dat and line_limit.dat          | String               | line_ratings             |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **line_ratings.solar_flux**                               | the sun's flux on the conductor (W/m^2), constant        | Real in [0, 1500]    | 0                        |
+| **line_ratings.solar_flux**                               | the sun's flux normal to the conductor (W/m^2), with     | Real in [0, 1500]    | 0                        |
+|                                                           | solar_model = constant. It cannot be set with            |                      |                          |
+|                                                           | solar_model = clear_sky                                  |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **line_ratings.elevation**                                | the lines' elevation above sea level (m), for the air's  | Real in [-500, 9000] | 0                        |
-|                                                           | density in the forced convection                         |                      |                          |
+| **line_ratings.solar_model**                              | constant or clear_sky, as                                | constant or          | constant                 |
+|                                                           | **conductors.thermal.solar_model**, with the elevation   | clear_sky            |                          |
+|                                                           | below in [-500, 4000] m; with clear_sky line_rating.dat  |                      |                          |
+|                                                           | ends with the column E_sun_W_m2                          |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.solar_atmosphere**                         | clear or industrial, as                                  | clear or industrial  | clear                    |
+|                                                           | **conductors.thermal.solar_atmosphere**; only with       |                      |                          |
+|                                                           | solar_model = clear_sky                                  |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.elevation**                                | the lines' elevation above sea level (m), for the air's  | Real in [-500,       | 0                        |
+|                                                           | density in the forced convection and, with solar_model = | 9000]; in [-500,     |                          |
+|                                                           | clear_sky, the sun's flux                                | 4000] with           |                          |
+|                                                           |                                                          | solar_model =        |                          |
+|                                                           |                                                          | clear_sky            |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **line_ratings.radiative_fraction**                       | the fraction of the fire's heat release that it radiates | Real in (0, 1]       | none: needed when the    |
 |                                                           |                                                          |                      | run has a fire           |

@@ -136,9 +136,20 @@ conductors.thermal.source_height = 1.0     # Real in [0, 1000] (m). Height above
                                                 #   that stand for the burning cells; about half the flame height.
                                                 #   Default: 0
 conductors.thermal.elevation = 0.0         # Real in [-500, 9000] (m). The lines' elevation above sea level, for
-                                                #   the air's density. Default: 0
-conductors.thermal.solar_flux = 0.0        # Real in [0, 1500] (W/m^2). The sun's flux on the conductors, normal to
-                                                #   them. Default: 0
+                                                #   the air's density and the clear sky's flux. Default: 0
+conductors.thermal.solar_flux = 0.0        # Real in [0, 1500] (W/m^2). The sun's flux normal to the conductors,
+                                                #   at every node and time, with solar_model = constant. It cannot
+                                                #   be set with solar_model = clear_sky. Default: 0
+conductors.thermal.solar_model = constant  # constant or clear_sky. constant: solar_flux. clear_sky: at each
+                                                #   node IEEE Std 738-2012's flux for the sun's altitude, the
+                                                #   atmosphere below and the elevation above, times the sine of the
+                                                #   angle between the sun's beam and the conductor, 0 while the sun
+                                                #   is below the horizon; the sun follows the date and needs
+                                                #   start_datetime (UTC), erf.rad_cons_lat and erf.rad_cons_lon
+                                                #   (degrees, east positive), an elevation in [-500, 4000] m, with
+                                                #   x east and y north. Default: constant
+#conductors.thermal.solar_atmosphere = clear # clear or industrial (IEEE Std 738-2012 Table 3); only with
+                                                #   solar_model = clear_sky. Default: clear
 conductors.thermal.surroundings_rate = 5.0 # Real in [0, 3600] (K/h). The fastest the surroundings the conductors
                                                 #   (and the heated tower members) radiate to follow the air
                                                 #   temperature at each node or member. They start at the first

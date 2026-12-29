@@ -1,0 +1,191 @@
+/**
+ * @file ERF_SunOnConductor.cpp
+ * @brief The sun's direction at a date and place, IEEE Std 738-2012's clear-sky flux, and the part that falls across a conductor
+ */
+#include "ERF_SunOnConductor.H"
+
+#include <AMReX.H>
+#include <AMReX_BLassert.H>
+#include <AMReX_Extension.H>
+#include <AMReX_GpuQualifiers.H>
+#include <AMReX_ParmParse.H>
+
+// after the AMReX headers: ERF_EpochTime.H uses their qualifiers without including them
+#include <ERF_EpochTime.H>
+#include <ERF_OrbCosZenith.H>
+
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+#include <sstream>
+
+namespace erf_conductors {
+
+namespace {
+
+constexpr double pi = 3.14159265358979323846;
+constexpr double deg = pi / 180.0;
+
+// "not given" for orbital_params(): it then takes the orbit of the year
+constexpr double orbit_of_the_year = -9999.0;
+
+} // namespace
+
+SunDirection sun_direction_at (double calday, double declination, double latitude_deg, double longitude_deg)
+{
+    const double lat = latitude_deg * deg, lon = longitude_deg * deg;
+    // the hour angle of orbital_cos_zenith_instant(): cos(H) = -cos(2 pi f + lon)
+    const double H = (calday - std::floor(calday)) * 2.0 * pi + lon - pi;
+    const double sd = std::sin(declination), cd = std::cos(declination);
+    const double sl = std::sin(lat), cl = std::cos(lat);
+    SunDirection s;
+    s.toward = {{-cd * std::sin(H), cl * sd - sl * cd * std::cos(H), sl * sd + cl * cd * std::cos(H)}};
+    return s;
+}
+
+SunDirection sun_direction (double epoch_time, double latitude_deg, double longitude_deg)
+{
+    // the calendar date (UTC), as ERF's radiation models form it
+    std::time_t stamp = static_cast<std::time_t>(std::floor(epoch_time));
+    std::tm date{};
+#if defined(_WIN32)
+    gmtime_s(&date, &stamp);
+#else
+    gmtime_r(&stamp, &date);
+#endif
+    int year = date.tm_year + 1900;
+    const int sec = date.tm_hour * 3600 + date.tm_min * 60 + date.tm_sec;
+    double calday = orbital_calday(year, date.tm_mon + 1, date.tm_mday, sec) + (epoch_time - std::floor(epoch_time)) / 86400.0;
+
+    double eccen = orbit_of_the_year, obliq = orbit_of_the_year, mvelp = orbit_of_the_year;
+    double obliqr = 0.0, lambm0 = 0.0, mvelpp = 0.0;
+    orbital_params(year, eccen, obliq, mvelp, obliqr, lambm0, mvelpp);
+    double declination = 0.0, distance_factor = 1.0;
+    orbital_decl(calday, eccen, mvelpp, lambm0, obliqr, declination, distance_factor);
+    return sun_direction_at(calday, declination, latitude_deg, longitude_deg);
+}
+
+double ieee738_solar_flux (double altitude_deg, SolarAtmosphere atmosphere)
+{
+    if (!(altitude_deg > 0.0)) { return 0.0; }
+    // IEEE Std 738-2012 Table 3, SI: A to G
+    static constexpr double clear[7] = {-42.2391, 63.8044, -1.9220, 3.46921e-2, -3.61118e-4, 1.94318e-6, -4.07608e-9};
+    static constexpr double industrial[7] = {53.1821, 14.2110, 6.6138e-1, -3.1658e-2, 5.4654e-4, -4.3446e-6, 1.3236e-8};
+    const double* c = (atmosphere == SolarAtmosphere::Clear) ? clear : industrial;
+    const double h = std::min(altitude_deg, 90.0);
+    double q = c[6];
+    for (int k = 5; k >= 0; --k) { q = q * h + c[k]; }                                                         // eq 18
+    return std::max(q, 0.0);
+}
+
+double ieee738_solar_elevation_factor (double elevation)
+{
+    return 1.0 + 1.148e-4 * elevation - 1.108e-8 * elevation * elevation;                                     // eq 20
+}
+
+double sun_across_axis (double beam_flux, const SunDirection& sun, const std::array<double,3>& axis)
+{
+    if (!(sun.cos_zenith() > 0.0)) { return 0.0; }
+    const double along = sun.toward[0] * axis[0] + sun.toward[1] * axis[1] + sun.toward[2] * axis[2];
+    return beam_flux * std::sqrt(std::max(0.0, 1.0 - along * along));
+}
+
+SolarSource::SolarSource (double start_epoch, double latitude_deg, double longitude_deg, SolarAtmosphere atmosphere,
+                          double elevation)
+    : m_model(SolarModel::ClearSky), m_start_epoch(start_epoch), m_lat(latitude_deg), m_lon(longitude_deg),
+      m_atmosphere(atmosphere), m_elevation_factor(ieee738_solar_elevation_factor(elevation))
+{}
+
+SolarSource SolarSource::read (const std::string& prefix, double elevation)
+{
+    std::string p = prefix;
+    if (!p.empty() && p.back() == '.') { p.pop_back(); }
+    amrex::ParmParse pp(p);
+    std::string model = "constant";
+    pp.query("solar_model", model);
+    model = amrex::toLower(model);
+    if (model != "constant" && model != "clear_sky") {
+        amrex::Abort(prefix + "solar_model must be constant or clear_sky, got '" + model + "'");
+    }
+    std::string air = "clear";
+    const bool air_given = pp.query("solar_atmosphere", air) != 0;
+    if (model == "constant") {
+        if (air_given) { amrex::Abort(prefix + "solar_atmosphere needs " + prefix + "solar_model = clear_sky"); }
+        return SolarSource();
+    }
+    air = amrex::toLower(air);
+    if (air != "clear" && air != "industrial") {
+        amrex::Abort(prefix + "solar_atmosphere must be clear or industrial, got '" + air + "'");
+    }
+    if (pp.contains("solar_flux")) {
+        amrex::Abort(prefix + "solar_flux cannot be set with " + prefix + "solar_model = clear_sky, which works the flux out "
+                     "from the sun's altitude; remove it, or use solar_model = constant");
+    }
+
+    const std::string why = " (needed by " + prefix + "solar_model = clear_sky)";
+    // eq 20 is fitted to 0 to 4000 m (Table H.5) and turns down above 5180 m
+    if (!(elevation >= -500.0 && elevation <= 4000.0)) {
+        amrex::Abort(prefix + "elevation must be in [-500, 4000] m with " + prefix + "solar_model = clear_sky, got "
+                     + std::to_string(elevation));
+    }
+    std::string start;
+    if (!amrex::ParmParse().query("start_datetime", start)) {
+        amrex::Abort("start_datetime must be given as \"YYYY-MM-DD HH:MM[:SS]\" in UTC" + why);
+    }
+    if (start.length() == 16) { start += ":00"; }
+    const std::time_t t0 = (start.length() == 19) ? getEpochTime(start, "%Y-%m-%d %H:%M:%S") : std::time_t(-1);
+    if (t0 == std::time_t(-1)) {
+        amrex::Abort("start_datetime = \"" + start + "\" is not of the form \"YYYY-MM-DD HH:MM[:SS]\"" + why);
+    }
+    amrex::ParmParse pe("erf");
+    // the orbit here is the calendar year's and the sun moves: ERF's overrides of either are not followed
+    for (const char* key : {"rad_orbital_year", "rad_orbital_eccentricity", "rad_orbital_obliquity", "rad_orbital_mvelp",
+                            "fixed_solar_zenith_angle"}) {
+        if (pe.contains(key)) {
+            amrex::Abort(std::string("erf.") + key + " is not followed by " + prefix + "solar_model = clear_sky, which places the "
+                         "sun by the calendar date; remove it, or use solar_model = constant");
+        }
+    }
+    double lat = 0.0, lon = 0.0;
+    if (!pe.query("rad_cons_lat", lat)) { amrex::Abort("erf.rad_cons_lat must be given: the lines' latitude in degrees" + why); }
+    if (!pe.query("rad_cons_lon", lon)) { amrex::Abort("erf.rad_cons_lon must be given: the lines' longitude in degrees, east positive" + why); }
+    if (!(std::isfinite(lat) && lat >= -90.0 && lat <= 90.0)) { amrex::Abort("erf.rad_cons_lat must be in [-90, 90] degrees" + why); }
+    if (!(std::isfinite(lon) && lon >= -180.0 && lon <= 180.0)) { amrex::Abort("erf.rad_cons_lon must be in [-180, 180] degrees" + why); }
+    return SolarSource(static_cast<double>(t0), lat, lon, (air == "clear") ? SolarAtmosphere::Clear : SolarAtmosphere::Industrial,
+                       elevation);
+}
+
+double SolarSource::beam (const SunDirection& sun) const
+{
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(follows_sun(), "SolarSource::beam: only with solar_model = clear_sky");
+    const double altitude = std::asin(std::max(-1.0, std::min(1.0, sun.cos_zenith()))) / deg;
+    return m_elevation_factor * ieee738_solar_flux(altitude, m_atmosphere);
+}
+
+SunDirection SolarSource::direction (double time) const
+{
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(follows_sun(), "SolarSource::direction: only with solar_model = clear_sky");
+    return sun_direction(m_start_epoch + time, m_lat, m_lon);
+}
+
+double SolarSource::on_conductor (double solar_flux, const SunDirection& sun, const std::array<double,3>& axis) const
+{
+    return follows_sun() ? sun_across_axis(beam(sun), sun, axis) : solar_flux;
+}
+
+double SolarSource::on_conductor (double solar_flux, double time, const std::array<double,3>& axis) const
+{
+    return follows_sun() ? on_conductor(solar_flux, direction(time), axis) : solar_flux;
+}
+
+std::string SolarSource::describe () const
+{
+    if (!follows_sun()) { return "the sun's flux is solar_flux at every node and time"; }
+    std::ostringstream os;
+    os << "the sun's flux is IEEE 738's for a " << ((m_atmosphere == SolarAtmosphere::Clear) ? "clear" : "industrial")
+       << " atmosphere, times " << m_elevation_factor << " for the elevation, by the date from " << getTimestamp(m_start_epoch, "%Y-%m-%d %H:%M:%S", false)
+       << " UTC at latitude " << m_lat << ", longitude " << m_lon << " deg (zero below the horizon, x east and y north)";
+    return os.str();
+}
+
+} // namespace erf_conductors

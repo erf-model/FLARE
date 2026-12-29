@@ -184,6 +184,8 @@ LineRatings::LineRatings (int max_level)
     if (!in_range(m_s.elevation, -500.0, 9000.0)) { Abort(prefix + "elevation must be in [-500, 9000] m above sea level"); }
     pp.query("solar_flux", m_s.solar_flux);
     if (!in_range(m_s.solar_flux, 0.0, 1500.0)) { Abort(prefix + "solar_flux must be in [0, 1500] W/m^2"); }
+    m_sun = erf_conductors::SolarSource::read(prefix, m_s.elevation);
+    if (m_sun.follows_sun()) { Print() << "line_ratings: " << m_sun.describe() << "\n"; }
 
     Vector<char> buffer;
     if (!erf_actuator::file_exists_everywhere(route)) { Abort(prefix + "route_file: cannot open '" + route + "'"); }
@@ -326,7 +328,8 @@ void LineRatings::place (const BoxArray& ba, const MultiFab* z_phys_nd, const Ge
 }
 
 std::vector<SpanResult> LineRatings::rate (int lev, const MultiFab& U, const MultiFab& V, const MultiFab& W, const MultiFab& cons,
-                                           const MultiFab* z_phys_nd, const Geometry& geom, const StructureFire* fire) const
+                                           const MultiFab* z_phys_nd, const Geometry& geom, const StructureFire* fire,
+                                           double time) const
 {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!m_pos.empty(), "LineRatings::rate: before place()");
     // the sampler reads the cells around each point, which must be on the level's grids now (they change in a regrid)
@@ -350,8 +353,9 @@ std::vector<SpanResult> LineRatings::rate (int lev, const MultiFab& U, const Mul
     const erf_conductors::FireOnLines on = erf_conductors::fire_on_lines(fire, m_pos, m_s, m_ground, U.boxArray(), z_phys_nd, geom, lev, prefix);
 
     // the ranks share the spans out; each span is worked out whole on one rank, so the results do not depend on their number
-    constexpr std::size_t nv = 8;
+    constexpr std::size_t nv = 9;
     std::vector<double> all(nv * m_spans.size(), 0.0);
+    const erf_conductors::SunDirection sun = m_sun.follows_sun() ? m_sun.direction(time) : erf_conductors::SunDirection{};
     const auto me = static_cast<std::size_t>(ParallelDescriptor::MyProc()), np = static_cast<std::size_t>(ParallelDescriptor::NProcs());
     for (std::size_t i = me; i < m_spans.size(); i += np) {
         const Span& s = m_spans[i];
@@ -371,8 +375,11 @@ std::vector<SpanResult> LineRatings::rate (int lev, const MultiFab& U, const Mul
             const double T = static_cast<double>(getTgivenRandRTh(rho[q], rth[q])) - 273.15;
             const double E = E_fire[m];
             // the surroundings are at the air's temperature now, as IEEE Std 738-2023 takes them
-            const double I = erf_conductors::steady_rating(p, m_s, p.max_operating_temperature, T, T, speed, phi, E);
-            const double I0 = (E > 0.0) ? erf_conductors::steady_rating(p, m_s, p.max_operating_temperature, T, T, speed, phi, 0.0) : I;
+            // the sun's flux normal to the conductor here: solar_flux, or the clear sky's part across the point's axis
+            const double Es = m_sun.on_conductor(m_s.solar_flux, sun, {{t[3*m], t[3*m+1], t[3*m+2]}});
+            const erf_conductors::ThermalSettings sn = erf_conductors::with_solar_flux(m_s, Es);
+            const double I = erf_conductors::steady_rating(p, sn, p.max_operating_temperature, T, T, speed, phi, E);
+            const double I0 = (E > 0.0) ? erf_conductors::steady_rating(p, sn, p.max_operating_temperature, T, T, speed, phi, 0.0) : I;
             const auto point = static_cast<double>(q - s.line_first);
             if (I < r.rating) {
                 r.rating = I;
@@ -381,17 +388,18 @@ std::vector<SpanResult> LineRatings::rate (int lev, const MultiFab& U, const Mul
                 r.wind = speed;
                 r.angle = phi * 180.0 / 3.14159265358979323846;
                 r.E_fire = E;
+                r.E_sun = Es;
             }
             if (I0 < r.rating_no_fire) { r.rating_no_fire = I0; r.point_no_fire = point; }
         }
-        const std::array<double,nv> v{{r.rating, r.point, r.T_air, r.wind, r.angle, r.E_fire, r.rating_no_fire, r.point_no_fire}};
+        const std::array<double,nv> v{{r.rating, r.point, r.T_air, r.wind, r.angle, r.E_fire, r.rating_no_fire, r.point_no_fire, r.E_sun}};
         std::copy(v.begin(), v.end(), all.begin() + static_cast<std::ptrdiff_t>(nv * i));
     }
     ParallelAllReduce::Sum(all.data(), static_cast<int>(all.size()), ParallelDescriptor::Communicator());
     std::vector<SpanResult> out(m_spans.size());
     for (std::size_t i = 0; i < out.size(); ++i) {
         const double* v = &all[nv * i];
-        out[i] = SpanResult{v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]};
+        out[i] = SpanResult{v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]};
     }
     return out;
 }
@@ -399,7 +407,7 @@ std::vector<SpanResult> LineRatings::rate (int lev, const MultiFab& U, const Mul
 void LineRatings::advance (int lev, double time, const MultiFab& U, const MultiFab& V, const MultiFab& W, const MultiFab& cons,
                            const MultiFab* z_phys_nd, const Geometry& geom, const StructureFire* fire)
 {
-    if (m_step % m_output_int == 0) { write(time, rate(lev, U, V, W, cons, z_phys_nd, geom, fire)); }
+    if (m_step % m_output_int == 0) { write(time, rate(lev, U, V, W, cons, z_phys_nd, geom, fire, time)); }
     ++m_step;
 }
 
@@ -412,7 +420,7 @@ void LineRatings::write (double time, const std::vector<SpanResult>& r)
     // the columns of the conductor model's conductor_rating.dat
     if (erf_actuator::open_log(out, rating_file(), truncate)) {
         out << "# time line span T_max_C rating_A node T_air_C wind_m_s wind_angle_deg E_fire_W_m2 "
-               "rating_no_fire_radiation_A node_no_fire_radiation\n";
+               "rating_no_fire_radiation_A node_no_fire_radiation" << (m_sun.follows_sun() ? " E_sun_W_m2\n" : "\n");
     }
     if (erf_actuator::open_log(lim, limit_file(), truncate)) {
         lim << "# time line rating_A span node x_m y_m z_m rating_no_fire_radiation_A span_no_fire_radiation\n";
@@ -425,7 +433,10 @@ void LineRatings::write (double time, const std::vector<SpanResult>& r)
         for (std::size_t i = first; i < first + n; ++i) {
             out << time << " " << name << " " << m_spans[i].k << " " << m_wires[m_spans[i].wire].thermal.max_operating_temperature << " "
                 << r[i].rating << " " << r[i].point << " " << r[i].T_air << " " << r[i].wind << " " << r[i].angle << " " << r[i].E_fire << " "
-                << r[i].rating_no_fire << " " << r[i].point_no_fire << "\n";
+                << r[i].rating_no_fire << " " << r[i].point_no_fire;
+            // with the sun following the date: its flux normal to the conductor at the point that sets the rating
+            if (m_sun.follows_sun()) { out << " " << r[i].E_sun; }
+            out << "\n";
         }
         const std::size_t a = limiting_span(r, first, n, true), b = limiting_span(r, first, n, false);
         const std::size_t q = m_spans[a].line_first + static_cast<std::size_t>(r[a].point);

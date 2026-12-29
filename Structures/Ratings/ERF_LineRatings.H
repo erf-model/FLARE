@@ -23,6 +23,7 @@
 #include "ERF_FireRadiation.H"
 #include "ERF_GroundSurface.H"
 #include "ERF_LineHeatBalance.H"
+#include "ERF_SunOnConductor.H"
 
 namespace erf_ratings {
 
@@ -76,6 +77,7 @@ struct SpanResult
     double E_fire{0.0};         //!< [W/m^2]
     double rating_no_fire{0.0}; //!< [A], without the fire's radiation (the air is still the fire's)
     double point_no_fire{0.0};
+    double E_sun{0.0};          //!< the sun's flux normal to the conductor at `point` [W/m^2]
 };
 
 /** The span whose rating is the lowest of its line's (the first on a tie): with the fire's radiation, or without. */
@@ -105,10 +107,13 @@ public:
                   const amrex::MultiFab& cons, const amrex::MultiFab* z_phys_nd, const amrex::Geometry& geom,
                   const StructureFire* fire);
 
-    /** Every span's rating in the state given, in the route's order, the same on every rank. Collective. */
+    /**
+     * Every span's rating in the state given, in the route's order, the same on every rank. Collective.
+     * `time` is the model time [s], which places the sun with line_ratings.solar_model = clear_sky.
+     */
     std::vector<SpanResult> rate (int lev, const amrex::MultiFab& U, const amrex::MultiFab& V, const amrex::MultiFab& W,
                                   const amrex::MultiFab& cons, const amrex::MultiFab* z_phys_nd, const amrex::Geometry& geom,
-                                  const StructureFire* fire) const;
+                                  const StructureFire* fire, double time) const;
 
     const std::vector<RouteLine>& lines () const { return m_lines; }
     /** 3 coordinates per point [m], line after line; two spans share the point of the support between them. */
@@ -135,6 +140,7 @@ private:
     std::vector<Span> m_spans;
     std::vector<amrex::Real> m_pos;
     erf_conductors::ThermalSettings m_s;
+    erf_conductors::SolarSource m_sun;   //!< line_ratings.solar_model: solar_flux as it is, or the clear sky's flux by the date
     erf_conductors::GroundSurface m_ground;
     std::string m_dir{"line_ratings"};
     bool m_fixed_height{false};       //!< span_shape = fixed_height

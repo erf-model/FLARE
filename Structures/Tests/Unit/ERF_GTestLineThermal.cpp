@@ -50,6 +50,12 @@
 //     lowest node's, with that node's number over the line; a fire moves it; the log's rows agree; after 6 h in air 30 K
 //     warmer the surroundings are the air's (independent rating for T_a 60, T_s 60).
 // OnlyTheLinesWithALimitAreRated: of two lines the one without a limit has no rows, the other its own limit's.
+// TheSunFollowsTheDateAtEveryNode: with the clear sky's SolarSource for 21 June 2026 at 40 N, an east-west and a north-south
+//     span in the morning sun: each node's flux is IEEE 738's for the sun's altitude (578 W/m^2 at 14.8 deg) times the sine
+//     of its angle to its axis at the end of the step (about sin 23.44 deg of it on the east-west span's level middle,
+//     nearly all of it on the north-south span), the
+//     temperatures and the ratings are those of the balance with that flux, and both logs carry it in a last column;
+//     at night the flux is 0 and the conductor is as without a sun; a restart continues to the bit.
 
 #include <cmath>
 #include <filesystem>
@@ -837,4 +843,111 @@ TEST(LineThermal, OnlyTheLinesWithALimitAreRated)
     ASSERT_TRUE(row >> t >> name >> span >> Tm >> I) << rows[1];
     EXPECT_EQ(name, "R2"); EXPECT_EQ(Tm, 75.0);
     EXPECT_NEAR(I, 1387.3109588402335, 1e-3);
+}
+
+TEST(LineThermal, TheSunFollowsTheDateAtEveryNode)
+{
+    ConductorInputs in;
+    in.air_density = 1.2;
+    in.diagnostics_dir = (scratch() / "sun").string();
+    std::filesystem::create_directories(in.diagnostics_dir);
+    // EW runs east-west and NS north-south; both sag, so their axes are level only at mid-span
+    std::vector<std::unique_ptr<ConductorLine>> lines;
+    std::vector<std::vector<amrex::Real>> wind;
+    std::vector<std::vector<double>> air;
+    for (const std::string name : {"EW", "NS"}) {
+        LineInputs s;
+        s.name = name;
+        s.end_a = {{100.0, 500.0, 30.0}};
+        s.end_b = (name == "EW") ? std::array<double,3>{{400.0, 500.0, 30.0}} : std::array<double,3>{{100.0, 800.0, 30.0}};
+        s.lengths = {301.5}; s.diameter = D; s.mass_per_length = 1.628; s.axial_stiffness = 3.0e7;
+        s.output_root = in.diagnostics_dir + "/" + name;
+        lines.push_back(std::make_unique<ConductorLine>(s, in, 9.81, in.diagnostics_dir + "/" + name + ".moordyn.txt"));
+        wind.emplace_back(3 * lines.back()->num_kinematics_points(), 0.0);
+        // 2 m/s across each span: from the south over EW, from the west over NS
+        for (std::size_t m = (name == "EW") ? 1 : 0; m < wind.back().size(); m += 3) { wind.back()[m] = 2.0; }
+        air.emplace_back(lines.back()->num_nodes(), 25.0);
+    }
+    LineThermalProps p = drake();
+    p.max_operating_temperature = 100.0;
+    p.max_operating_temperature_given = true;
+    // solar_flux is not used by the clear sky
+    ThermalSettings ts;
+    // 12:00 UTC on 21 June 2026 is 1782043200 s; the run starts 10 min before 06:00 UTC at 40 N on the Greenwich meridian
+    const double june_noon = 1782043200.0, dt = 600.0, start = june_noon - 21600.0 - dt;
+    const SolarSource source(start, 40.0, 0.0, SolarAtmosphere::Clear, 0.0);
+    LineThermal th(ts, {"EW", "NS"}, {p, p}, in.diagnostics_dir, source);
+    th.advance(0.0, dt, lines, wind, air, {}, 0.0, {{0.0, 0.0}}, true);
+
+    // the flux of every node from its own axis and the sun at the end of the step, 06:00 UTC
+    const SunDirection sun = sun_direction(june_noon - 21600.0, 40.0, 0.0);
+    const double solstice = 23.44 * pi / 180.0;
+    // IEEE Std 738-2012 eq 18 for a clear atmosphere at the sun's altitude of 14.8 degrees
+    const double beam = ieee738_solar_flux(std::asin(sun.cos_zenith()) * 180.0 / pi, SolarAtmosphere::Clear);
+    EXPECT_NEAR(beam, 578.0, 2.0);
+    for (std::size_t i = 0; i < 2; ++i) {
+        const unsigned ns = lines[i]->span_num_nodes(0);
+        const std::vector<amrex::Real> pos = lines[i]->node_positions();
+        const std::vector<double> x(pos.begin(), pos.begin() + 3 * static_cast<std::ptrdiff_t>(ns));
+        const std::vector<double> t = span_tangents(x);
+        for (unsigned m = 0; m < ns; ++m) {
+            const double Es = sun_across_axis(beam, sun, {{t[3*m], t[3*m+1], t[3*m+2]}});
+            ASSERT_DOUBLE_EQ(th.node_solar_flux(i, m), Es) << "line " << i << ", node " << m;
+            // a fresh start: the steady temperature in that sun, then a step from it
+            const ThermalSettings sn = with_solar_flux(ts, Es);
+            const double T0 = steady_temperature(p, sn, 25.0, 2.0, 0.5 * pi, 0.0);
+            ASSERT_NEAR(th.temperature(i, m), implicit_step(p, sn, T0, dt, 25.0, 25.0, 2.0, 0.5 * pi, 0.0), 1e-9);
+        }
+        // the level middle of each span: sin(23.44 deg) of the beam east-west, sqrt(1 - (cos 40 sin 23.44)^2) north-south
+        const double mid = th.node_solar_flux(i, ns / 2);
+        if (i == 0) { EXPECT_NEAR(mid, beam * std::sin(solstice), 1.5); }
+        else { EXPECT_NEAR(mid, beam * std::sqrt(1.0 - std::pow(std::cos(40.0 * pi / 180.0) * std::sin(solstice), 2)), 1.5); }
+        // the rating is the balance's with the flux of the node that sets it
+        const SpanRating r = th.span_rating(i, 0, true, lines);
+        EXPECT_NEAR(r.current, steady_rating(p, with_solar_flux(ts, th.node_solar_flux(i, r.node)), 100.0, 25.0, 25.0, 2.0, 0.5 * pi, 0.0), 1e-9);
+    }
+    const unsigned half = lines[0]->span_num_nodes(0) / 2;
+    EXPECT_GT(th.node_solar_flux(1, half), 2.0 * th.node_solar_flux(0, half)) << "the morning sun shines along the east-west span";
+    EXPECT_LT(th.span_rating(1, 0, true, lines).current, th.span_rating(0, 0, true, lines).current - 3.0);
+
+    // both logs end with the sun's flux
+    for (const std::string& file : {th.log_file(), th.rating_log_file()}) {
+        std::ifstream log(file);
+        std::vector<std::vector<std::string>> rows;
+        for (std::string l; std::getline(log, l);) {
+            std::istringstream is(l);
+            rows.emplace_back();
+            for (std::string c; is >> c;) { rows.back().push_back(c); }
+        }
+        ASSERT_EQ(rows.size(), 3u) << file;
+        EXPECT_EQ(rows[0].back(), "E_sun_W_m2") << file;
+        ASSERT_EQ(rows[1].size() + 1, rows[0].size()) << file << ": a # and a name per column";
+        // column 5 is the node the row is for: the hottest, or the one that sets the rating
+        for (std::size_t i = 0; i < 2; ++i) {
+            const auto node = static_cast<unsigned>(std::stoul(rows[i+1][5]));
+            EXPECT_NEAR(std::stod(rows[i+1].back()), th.node_solar_flux(i, node), 1e-6) << file << ", line " << i;
+        }
+    }
+
+    // a restart continues to the bit
+    const std::string chk = in.diagnostics_dir + "/chk";
+    std::filesystem::create_directories(chk);
+    th.write_checkpoint(chk);
+    LineThermal back(ts, {"EW", "NS"}, {p, p}, in.diagnostics_dir, source);
+    back.restore(chk, lines);
+    th.advance(dt, dt, lines, wind, air, {}, 0.0, {{0.0, 0.0}}, false);
+    back.advance(dt, dt, lines, wind, air, {}, 0.0, {{0.0, 0.0}}, false);
+    for (unsigned m = 0; m < lines[0]->span_num_nodes(0); ++m) {
+        ASSERT_EQ(back.temperature(0, m), th.temperature(0, m));
+        ASSERT_EQ(back.node_solar_flux(0, m), th.node_solar_flux(0, m));
+    }
+    EXPECT_EQ(back.span_rating(1, 0, true, lines).current, th.span_rating(1, 0, true, lines).current);
+
+    // 18 h on it is midnight: no sun, and after a day-long step the conductor is as without one
+    th.advance(64800.0 - 86400.0, 86400.0, lines, wind, air, {}, 0.0, {{0.0, 0.0}}, false);
+    const unsigned mid = lines[0]->span_num_nodes(0) / 2;
+    EXPECT_EQ(th.node_solar_flux(0, mid), 0.0);
+    EXPECT_EQ(th.node_solar_flux(1, mid), 0.0);
+    EXPECT_NEAR(th.temperature(0, mid), steady_temperature(p, ThermalSettings{}, 25.0, 2.0, 0.5 * pi, 0.0), 0.1);
+    EXPECT_NEAR(th.span_rating(0, 0, true, lines).current, steady_rating(p, ThermalSettings{}, 100.0, 25.0, 25.0, 2.0, 0.5 * pi, 0.0), 1e-9);
 }

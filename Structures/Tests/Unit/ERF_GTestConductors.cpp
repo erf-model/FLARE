@@ -4609,15 +4609,17 @@ TEST(Conductors, TheThermalModelsStartAndRestartAreReported)
     EXPECT_NE(out.find(drop), std::string::npos) << out;
     EXPECT_NEAR(after(out, "span 1 of line Tth by "), 0.038, 0.038 * digits) << out;
     pp.remove("thermal_model");
+    pt.add("solar_model", std::string("constant"));
     ::testing::internal::CaptureStdout();
     auto b = Conductors::create(0);
     b->set_ground(nullptr, m.geom, chk);
     out = ::testing::internal::GetCapturedStdout();
+    pt.remove("solar_model");
     EXPECT_TRUE(b->restored());
     EXPECT_FALSE(std::filesystem::exists(dir + "/conductor_temperature.dat")) << "the earlier run's rows are not this run's";
     const std::string unused = "WARNING not used without conductors.thermal_model = ieee738: ";
     EXPECT_NE(out.find(unused + "conductors.Tth.absorptivity, emissivity, heat_capacity, thermal_expansion\n"), std::string::npos) << out;
-    EXPECT_NE(out.find(unused + "conductors.thermal.surroundings_rate, reference_temperature\n"), std::string::npos) << out;
+    EXPECT_NE(out.find(unused + "conductors.thermal.solar_model, surroundings_rate, reference_temperature\n"), std::string::npos) << out;
 #ifdef ERF_GTEST_HAS_FULL_DISK
     const std::string chk_full = dir + "/chk_full";
     std::filesystem::create_directories(chk_full);

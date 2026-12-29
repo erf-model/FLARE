@@ -3602,7 +3602,8 @@ temperature for the whole run.
      - eq 33
    * - :math:`q_s`
      - :math:`\alpha D E_s`, with :math:`E_s` the sun's flux normal to the conductor
-     - eq 23, with :math:`E_s` given
+       (`The sun by date`_)
+     - eq 23; :math:`E_s` given, or IEEE Std 738-2012 eqs 16 to 20 with eq :eq:`lt-sun`
    * - :math:`q_c`
      - the larger in magnitude of forced convection,
        :math:`K_\phi\,\max[(1.01 + 1.35 Re^{0.52}),\ 0.754 Re^{0.6}]\, k_f (T - T_a)`,
@@ -3631,6 +3632,163 @@ catalog's value at 200 °C.
 IEEE 738 states the convection correlations for a conductor hotter than the
 air. When the air is hotter, as inside a plume, the same correlations are used
 with the sign of :math:`T - T_a`, so heat flows into the conductor.
+
+The sun by date
+~~~~~~~~~~~~~~~
+
+With ``conductors.thermal.solar_model = constant`` (the default) :math:`E_s` is
+the input ``solar_flux`` at every node and time. With
+``solar_model = clear_sky`` it is IEEE Std 738-2012's solar heating
+(sections 4.4.5 and 4.5.4 to 4.5.7) at each node: the flux of a clear sky's sun
+on a surface that faces it, times the part of the beam that falls across the
+node's axis,
+
+.. math::
+   :label: lt-sun
+
+   E_{s,n} = \begin{cases} K_e \, Q_s(H_c) \sqrt{1 - (\hat{\mathbf s} \cdot \hat{\mathbf t}_n)^2} , & \hat s_z > 0 \\ 0 , & \hat s_z \le 0 \end{cases}
+
+where :math:`\hat{\mathbf t}_n` is the unit vector along the conductor at node
+:math:`n` (its sag included) and :math:`\hat{\mathbf s}` the unit vector toward
+the sun, both with :math:`x` east, :math:`y` north and :math:`z` up, and
+:math:`H_c = \arcsin \hat s_z` is the sun's altitude. The square root is the sine
+of the angle between the beam and the conductor. For a level conductor it is
+the standard's :math:`\sin\theta` with
+:math:`\theta = \arccos[\cos H_c \cos(Z_c - Z_l)]` (its eq 9), :math:`Z_c` the
+sun's azimuth and :math:`Z_l` the line's.
+
+**The flux.** :math:`Q_s` is the standard's eq 18, the heat flux a surface at
+sea level receives, as a polynomial in the sun's altitude in degrees,
+
+.. math::
+   :label: lt-sun-flux
+
+   Q_s(H_c) = \max\left( \sum_{k=0}^{6} a_k H_c^k ,\; 0 \right) , \qquad K_e = 1 + 1.148 \times 10^{-4} H_e - 1.108 \times 10^{-8} H_e^2 ,
+
+with the coefficients :math:`a_k` of its Table 3 for a clear or an industrial
+atmosphere (``solar_atmosphere``), and :math:`K_e` its eq 20 for the lines'
+elevation :math:`H_e` in m (``elevation``): 1.10 at 1000 m, 1.19 at 2000 m and
+1.28 at 4000 m. The standard tabulates :math:`Q_s` from 5° to 90° and
+:math:`K_e` from sea level to 4000 m; the run stops for an elevation outside
+[-500, 4000] m. Below 5° both polynomials are used outside the standard's
+table. The clear atmosphere's is negative below 0.7°, where the flux is set to
+0. The industrial atmosphere's is 53 W/m\ :sup:`2` at the horizon, so its flux
+steps from 0 to that value at sunrise and back at sunset.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 12 12 12 12 12 12
+
+   * - Sun's altitude
+     - 5°
+     - 15°
+     - 30°
+     - 45°
+     - 60°
+     - 90°
+   * - Clear, W/m\ :sup:`2`
+     - 233
+     - 583
+     - 831
+     - 942
+     - 1001
+     - 1038
+   * - Industrial, W/m\ :sup:`2`
+     - 137
+     - 333
+     - 567
+     - 696
+     - 771
+     - 849
+
+**The sun's direction.**
+
+.. math::
+   :label: lt-sun-direction
+
+   \hat{\mathbf s} = \left( -\cos\delta \sin H ,\;\; \cos\varphi \sin\delta - \sin\varphi \cos\delta \cos H ,\;\;
+   \sin\varphi \sin\delta + \cos\varphi \cos\delta \cos H \right) , \qquad H = 2\pi f + \lambda - \pi ,
+
+with :math:`\varphi` the latitude (``erf.rad_cons_lat``), :math:`\lambda` the
+longitude, east positive (``erf.rad_cons_lon``), :math:`\delta` the sun's
+declination, :math:`f` the fraction of the UTC day and :math:`H` the hour
+angle, 0 when the sun crosses the meridian and positive after it. The third
+component is the standard's eq 16a, and the first two give its azimuth (eq 17)
+without the table of quadrants. The date and time are ``start_datetime`` (UTC)
+plus the model time. The declination comes from the orbital routines of ERF's
+radiation models (``ERF_OrbCosZenith.H``) in place of the standard's eq 16b;
+the sun then stands where ERF's radiation has it. The two declinations are
+within 0.1° of each other in June, within 0.5° from January to April, and
+1.3° apart in the middle of October, where the clear atmosphere's flux on a
+surface that faces a sun 15° up differs by up to about 30 W/m\ :sup:`2`. The conductor model places the sun at the end of each step, the time its
+log rows carry.
+
+For a level conductor at 40° N on 21 June in a clear atmosphere at sea level:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 20 20 20 20
+
+   * - Mean solar time
+     - Sun's altitude
+     - :math:`Q_s`, W/m\ :sup:`2`
+     - East-west line, W/m\ :sup:`2`
+     - North-south line, W/m\ :sup:`2`
+   * - 06:00
+     - 14.8°
+     - 578
+     - 230
+     - 550
+   * - 08:00
+     - 37.4°
+     - 895
+     - 543
+     - 895
+   * - 10:00
+     - 59.8°
+     - 1001
+     - 889
+     - 979
+   * - 12:00
+     - 73.4°
+     - 1026
+     - 1026
+     - 983
+
+The standard's sample calculation (its 4.6.1: 11:00 on 10 June at 30° N, an
+east-west line at sea level, the Drake conductor with absorptivity 0.8) is
+reproduced to the rounding of its printed steps. The standard prints an
+altitude of 74.8°, an azimuth of 114°, 1027 W/m\ :sup:`2`, :math:`\theta` =
+76.1° and 22.44 W/m; the code gives 74.9°, 114.1°, 1027 W/m\ :sup:`2`, 76.2°
+and 22.46 W/m for 10 June 2026.
+
+What this setting leaves out:
+
+* The sky is clear. Clouds, and the light the ground reflects, are not
+  modelled, and the flux is 0 as soon as the sun is below the horizon. Eq 18 is
+  the standard's total flux; the model treats all of it as coming from the sun's
+  direction, as the standard does.
+* One latitude, longitude and elevation serve the whole domain, :math:`x` is
+  east and :math:`y` north (no map rotation), and the horizon is flat: terrain
+  does not shade a line.
+* The time is mean solar time, as in ERF's radiation models: there is no
+  equation of time, so the sun crosses the meridian up to 16 min from the true
+  time. Near sunrise and sunset that matters more than the declination: at
+  40° N, 16 min move a sun 15° up by 3°, and the clear atmosphere's flux by 60
+  to 85 W/m\ :sup:`2`. The standard counts its hour angle from the local sun's
+  noon.
+* The orbit is that of the calendar year. A run that sets
+  ``erf.rad_orbital_year``, ``erf.rad_orbital_eccentricity``,
+  ``erf.rad_orbital_obliquity``, ``erf.rad_orbital_mvelp`` or
+  ``erf.fixed_solar_zenith_angle`` stops, because the conductors' sun would
+  differ from ERF's.
+* ``start_datetime`` must be in the inputs, also when ERF takes the date from
+  a ``wrfinput`` or ``metgrid`` file (ERF then asks that the two agree). The
+  key also turns on ERF's own use of the date.
+* ``solar_model`` and ``start_datetime`` must stay the same across a restart:
+  neither is in the checkpoint, and the logs' columns follow the model.
+* ``solar_flux`` is not used, and the run stops when it is set.
+* The heated tower members have no solar term with either setting.
 
 Radiation from the fire
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -3821,7 +3979,9 @@ Outputs and restart
 ``max_operating_temperature``, has one row per span and output step: the time,
 the line and span, :math:`T_{\max}`, the rating, the node that sets it, that
 node's air temperature, wind speed, wind angle and fire irradiance, the rating
-without the fire's radiation and the node that sets that one. Rows follow
+without the fire's radiation and the node that sets that one. With
+``solar_model = clear_sky`` a last column, ``E_sun_W_m2``, holds the sun's flux normal
+to the conductor at the node that sets the rating. Rows follow
 ``conductors.diagnostics_int``. Nodes are numbered from 0 over all the line's nodes. The ratings have no state, so the checkpoint
 does not hold them; a restarted run continues the file, or removes it when it
 rates no line.
@@ -3832,7 +3992,9 @@ node's temperature and index, that node's air temperature, wind speed, wind
 angle and fire irradiance, the largest irradiance on the span, the thermal
 strain :math:`\alpha_T(\bar T_k - T_{k,\mathrm{ref}})` and the reference
 temperature; the spans, and the hottest node over all the line's nodes, are
-numbered from 0 (the run's messages count spans from 1).
+numbered from 0 (the run's messages count spans from 1). With
+``solar_model = clear_sky`` a last column, ``E_sun_W_m2``, holds the sun's flux normal
+to the conductor at the hottest node.
 Rows follow ``conductors.diagnostics_int``. The checkpoint holds every node's
 temperature and surroundings temperature and each span's mean, reference
 temperature and reference length (``<chk>/conductors/thermal``). A restart
@@ -3914,6 +4076,44 @@ Verification of the thermal model
      - Steady temperatures with 1000 A, with the sun and with a fire, and
        backward-Euler steps, to :math:`10^{-9}` K; without heat sources the
        steady temperature is the air's.
+   * - ``SunOnConductor.TheSunIsWhereTheSphereGeometryPutsIt``, ``TheCalendarGivesTheSeasons``
+     - Eq. :eq:`lt-sun-direction` against closed forms (overhead at an equinox
+       noon on the equator, due east six hours earlier, 16.56° south of the zenith
+       at 40° N at the June solstice); from a UTC time the sun is overhead at noon
+       at 23.44° N on 21 June 2026 and at 23.44° S on 21 December 2026, within 0.1°.
+   * - ``SunOnConductor.TheDeclinationIsNearTheStandards``
+     - The declination of ERF's orbit against the standard's eq 16b on every day
+       of 2026: within 0.1° in June, 1.26° apart in the middle of October.
+   * - ``SunOnConductor.TheBeamAcrossTheAxisIsItsSine``
+     - Eq. :eq:`lt-sun` against IEEE Std 738's angle for a level conductor at
+       48 altitudes and azimuths, for a conductor along the beam (0), across it
+       (all), inclined, and for a sun on or below the horizon (0).
+   * - ``SunOnConductor.TheClearSkyFluxIsIEEE738s``, ``TheStandardsSampleCalculationIsReproduced``
+     - Eq. :eq:`lt-sun-flux` against the standard's Table H.4 at its 14 altitudes
+       for both atmospheres (within 3 and 6 W/m\ :sup:`2`, the fit's own distance
+       from the table) and Table H.5; its sample calculation from the date:
+       74.8°, 114°, 1027 W/m\ :sup:`2`, 76.1° and 22.44 W/m.
+   * - ``SunOnConductor.TheSolarInputsAreReadAndChecked``
+     - ``solar_model = clear_sky`` without ``start_datetime``, ``erf.rad_cons_lat`` or
+       ``erf.rad_cons_lon``, with one out of range, with ``solar_flux`` set or an
+       elevation outside [-500, 4000] m, stops the run by the key's name.
+   * - ``LineThermal.TheSunFollowsTheDateAtEveryNode`` (stub)
+     - An east-west and a north-south span at 06:00 mean solar time: every node's
+       flux is eq :eq:`lt-sun` with its own axis at the end of the step
+       (:math:`\sin 23.44°` of the 578 W/m\ :sup:`2` at the east-west span's level middle), the
+       temperatures and ratings are the balance's with it, both logs end with it,
+       a restart continues to the bit, and at night the flux is 0.
+   * - ``Conductors_ClearSky``, ``Conductors_ClearSkyAtNight`` (CTests)
+     - An east-west span at the mean solar noon of 21 June at 40° N and 1500 m,
+       read from a deck: the last column of both logs lies between the standard's
+       flux for that sun and elevation (1177 W/m\ :sup:`2`), worked out in the
+       check script, and its part on an axis that slopes by 11°; at night it is 0.
+   * - ``LineRatings_ClearSky``, ``LineRatings_ClearSkyIndustrial``, ``LineRatings_ClearSkyAtNight`` (CTests)
+     - The route of ``LineRatings_Route`` with the clear sky by date: the logged
+       flux of every span against a sun position worked out in the check script
+       from the standard's eqs 16a and 16b, and its eqs 18 and 20, written out
+       there, and every rating with it; at night every
+       flux is 0.
    * - ``LineThermal.APointSourceUnderALongConductorGivesTheLineIntegral``
      - Over a straight conductor at height :math:`H` above one source,
        :math:`\int E\, dx = \chi_r Q/(4\pi) \cdot 2a/(H\sqrt{a^2 + H^2})`
@@ -4010,7 +4210,12 @@ References
   Relationship of Bare Overhead Conductors*, IEEE Std 738-2023 (revision of
   IEEE Std 738-2012). IEEE, New York. ISBN 978-1-5044-9820-3.
   doi:10.1109/IEEESTD.2023.10382442. The equation
-  numbers above are this edition's.
+  numbers above are this edition's, except in `The sun by date`_.
+* IEEE (2013). *IEEE Standard for Calculating the Current-Temperature
+  Relationship of Bare Overhead Conductors*, IEEE Std 738-2012 (revision of
+  IEEE Std 738-2006). IEEE, New York. The sun's altitude and azimuth, the
+  clear-sky heat flux and its elevation factor (4.5.4 to 4.5.7, Tables 3 and
+  4, H.4 and H.5) and the sample calculation of 4.6.1 are this edition's.
 * Prysmian. *TransPowr* Bare Overhead Conductor catalogs (US): ACSR, AAC, AAAC and
   ACSS. https://na.prysmian.com.
 * U.S. Department of Agriculture, Rural Utilities Service (2015). *Design Manual for
@@ -4558,6 +4763,10 @@ Limitations
 * On a map projection (map factors not 1) the wind and the air are sampled where the
   span lies on the mesh, and lengths are the mesh's: :math:`L` is off by the map
   factor, and the sag by its square. A factor of 1.03 changes a 6 m sag by 0.4 m.
-* The sun is one constant flux, with no time of day, clouds or line direction.
+* The sun is one constant flux by default. With
+  ``line_ratings.solar_model = clear_sky`` it is IEEE Std 738-2012's clear-sky
+  flux by the date and each point's direction (`The sun by date`_), placed at
+  the row's time, and ``line_rating.dat`` ends with the column ``E_sun_W_m2``;
+  there are no clouds.
 * Embedded boundaries (``erf.terrain_type = EB``) and moving terrain are refused.
 * Nothing shades the conductor from the fire, and each span is one conductor, not a bundle.

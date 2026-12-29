@@ -33,6 +33,7 @@
 
 #include "ERF_FireRadiation.H"
 #include "ERF_LineHeatBalance.H"
+#include "ERF_SunOnConductor.H"
 
 #include <AMReX_REAL.H>
 
@@ -72,7 +73,8 @@ public:
                  const std::string& diagnostics_dir);
     /** For tests: the settings and data given directly, checked as the constructor checks them. */
     LineThermal (const ThermalSettings& s, const std::vector<std::string>& line_names,
-                 const std::vector<LineThermalProps>& props, const std::string& diagnostics_dir);
+                 const std::vector<LineThermalProps>& props, const std::string& diagnostics_dir,
+                 const SolarSource& sun = SolarSource());
 
     /** The first problem with the settings or a line's data (the key and its range), or an empty string. */
     static std::string check (const ThermalSettings& s, const std::string& line, const LineThermalProps& p);
@@ -85,7 +87,8 @@ public:
      * its mean temperature (the lines step after this). On the first call of a fresh start each node starts
      * at its steady temperature without the fire, its surroundings take the air temperature it has then (on later
      * calls they follow the air by at most surroundings_rate), and the spans' reference temperatures
-     * (reference_temperature, or their mean steady temperature) and lengths are taken then. The fire's irradiance at each node comes from `sources` (fire_irradiance, with this
+     * (reference_temperature, or their mean steady temperature) and lengths are taken then. With
+     * conductors.thermal.solar_model = clear_sky the sun's flux at each node is that of time + dt (SolarSource). The fire's irradiance at each node comes from `sources` (fire_irradiance, with this
      * class's radiative fraction and cutoff); the air and the wind are held over the step.
      *
      * @param[in,out] lines  the lines (their node positions are read, their spans' lengths set)
@@ -112,6 +115,8 @@ public:
     double span_reference_temperature (std::size_t i, int k) const { return m_Tref[i][static_cast<std::size_t>(k)]; }
     /** Span k's reference unstretched length [m] (at span_reference_temperature). */
     double span_reference_length (std::size_t i, int k) const { return m_Lref[i][static_cast<std::size_t>(k)]; }
+    /** The sun's flux normal to the conductor [W/m^2] at node m of line i in the last step (solar_flux with the constant model). */
+    double node_solar_flux (std::size_t i, unsigned m) const { return m_Es[i][m]; }
     /** The fire's irradiance [W/m^2] at node m of line i in the last step. */
     double node_irradiance (std::size_t i, unsigned m) const { return m_E[i][m]; }
     /**
@@ -151,6 +156,7 @@ private:
     void write_rating_log (double time, const std::vector<std::unique_ptr<ConductorLine>>& lines, bool first) const;
 
     ThermalSettings m_s;
+    SolarSource m_sun;   //!< conductors.thermal.solar_model: solar_flux as it is, or the clear sky's flux by the date
     std::vector<std::string> m_names;
     std::vector<LineThermalProps> m_p;
     std::string m_dir;
@@ -159,6 +165,7 @@ private:
     std::vector<std::vector<double>> m_T;     //!< per line, per node [C]
     std::vector<std::vector<double>> m_Ts;    //!< per line, per node: the surroundings' temperature [C]
     std::vector<std::vector<double>> m_E;     //!< per line, per node: the fire's irradiance in the last step [W/m^2]
+    std::vector<std::vector<double>> m_Es;    //!< per line, per node: the sun's flux normal to the conductor in the last step [W/m^2]
     std::vector<std::vector<std::array<double,3>>> m_air; //!< per line, per node: the air temperature [C], wind speed [m/s] and angle [rad] of the last step
     std::vector<std::vector<double>> m_span_T; //!< per line, per span: the mean temperature now [C]
     std::vector<std::vector<double>> m_Tref;  //!< per line, per span [C]
