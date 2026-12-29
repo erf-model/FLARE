@@ -22,6 +22,7 @@
  */
 
 #include <array>
+#include <iosfwd>
 #include <string>
 
 namespace erf_conductors {
@@ -131,6 +132,23 @@ public:
 
     /** One line for the start-up print. */
     std::string describe () const;
+
+    /**
+     * The line a checkpoint keeps of this setting: "solar constant", or "solar clear_sky <epoch of time 0>".
+     * A restart must find the same model and the same start of the run (check_restart()).
+     */
+    std::string restart_record () const;
+
+    /**
+     * Compare the next record of a checkpoint with this setting and abort, naming <prefix>solar_model or
+     * start_datetime, when it differs: a changed model changes the width of the logs' rows, and a changed
+     * start moves the sun. A stream with no record (a checkpoint written before the record existed) passes.
+     *
+     * @param[in] in      the checkpoint, placed after everything read before the record
+     * @param[in] prefix  the model's prefix, as "conductors.thermal."
+     * @param[in] file    the checkpoint file's name, for the message
+     */
+    void check_restart (std::istream& in, const std::string& prefix, const std::string& file) const;
 
 private:
     SolarModel m_model{SolarModel::Constant};

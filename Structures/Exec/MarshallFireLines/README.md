@@ -200,6 +200,8 @@ holds its distance at no less than the radius of a circle of the cell's area, 23
 the wire a quarter of its radiated heat release per unit area, whatever the true distance. The other spans see at most 17 kW/m² and
 stay below 23 C. Read the 48.6 C as the size of the effect of fire under the wire, not as a prediction for that span.
 
+The temperatures are from a run made before `conductors.thermal.surroundings_rate` existed, with the surroundings held at the first step's air temperature (`conductors.thermal.surroundings_rate = 0` gives that again). The case has not been rerun with the default of 5 K/h.
+
 Why the head falls short. The run is not tuned to close the gap; the likely reasons are:
 
 - **The HRRR wind is a 3 km mean.** The fire burned in a downslope windstorm, and the strongest winds stayed

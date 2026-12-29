@@ -20,6 +20,10 @@
 //     the Drake conductor with absorptivity 0.8, from the date through SolarSource.
 // TheConstantModelReturnsTheFluxItIsGiven: and the clear sky gives the standard's flux for the sun's altitude times the
 //     sine to the axis, times the elevation factor, with the atmosphere it is given, and 0 at night.
+// ARestartKeepsTheModelAndTheStart: restart_record() and check_restart(): the record of the same setting passes, as
+//     does a checkpoint with no record (written before it existed); another model is refused by <prefix>solar_model,
+//     another start by start_datetime with both dates, and a damaged record as malformed; a time that is not finite
+//     is refused by sun_direction().
 // TheSolarInputsAreReadAndChecked: solar_model = clear_sky needs start_datetime, erf.rad_cons_lat and
 //     erf.rad_cons_lon, in range, an elevation in [-500, 4000] m, and refuses solar_flux, erf.rad_orbital_* and
 //     erf.fixed_solar_zenith_angle; solar_atmosphere needs clear_sky; each missing or bad value
@@ -28,6 +32,8 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <sstream>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -261,6 +267,35 @@ TEST(SunOnConductor, TheConstantModelReturnsTheFluxItIsGiven)
     EXPECT_LT(grey.on_conductor(0.0, 21600.0, {{1.0, 0.0, 0.0}}), 0.85 * noon);
 }
 
+TEST(SunOnConductor, ARestartKeepsTheModelAndTheStart)
+{
+    const SolarSource constant;
+    const SolarSource june(june_noon, 40.0, 0.0, SolarAtmosphere::Clear, 0.0), later(june_noon + 3600.0, 40.0, 0.0, SolarAtmosphere::Clear, 0.0);
+    EXPECT_EQ(constant.restart_record(), "solar constant");
+    EXPECT_EQ(june.restart_record(), "solar clear_sky 1782043200");
+    auto check = [] (const SolarSource& s, const std::string& record) {
+        return erf_gtest::abort_message([&] { std::istringstream in(record); s.check_restart(in, "sun_test.", "chk/thermal"); });
+    };
+    EXPECT_EQ(check(constant, constant.restart_record()), "");
+    EXPECT_EQ(check(june, june.restart_record() + "\n"), "");
+    // a checkpoint written before the record existed
+    EXPECT_EQ(check(constant, ""), "");
+    EXPECT_EQ(check(june, " \n"), "");
+    std::string msg = check(constant, june.restart_record());
+    EXPECT_NE(msg.find("sun_test.solar_model = constant, but the checkpoint 'chk/thermal' was written with clear_sky"), std::string::npos) << msg;
+    msg = check(june, constant.restart_record());
+    EXPECT_NE(msg.find("sun_test.solar_model = clear_sky, but the checkpoint 'chk/thermal' was written with constant"), std::string::npos) << msg;
+    msg = check(later, june.restart_record());
+    EXPECT_NE(msg.find("start_datetime = \"2026-06-21 13:00:00\", but the checkpoint 'chk/thermal' was written with \"2026-06-21 12:00:00\""),
+              std::string::npos) << msg;
+    for (const char* bad : {"sun clear_sky 1", "solar clouds", "solar clear_sky", "solar clear_sky noon"}) {
+        EXPECT_NE(check(june, bad).find("malformed checkpoint 'chk/thermal': its solar record"), std::string::npos) << bad;
+    }
+    EXPECT_NE(erf_gtest::abort_message([] { sun_direction(std::numeric_limits<double>::quiet_NaN(), 40.0, 0.0); })
+              .find("the time is not finite"), std::string::npos);
+    EXPECT_NE(erf_gtest::abort_message([] { sun_direction(1.0e300, 40.0, 0.0); }).find("beyond 1e15 s"), std::string::npos);
+}
+
 TEST(SunOnConductor, TheSolarInputsAreReadAndChecked)
 {
     clear_inputs();
@@ -290,6 +325,10 @@ TEST(SunOnConductor, TheSolarInputsAreReadAndChecked)
     amrex::ParmParse pg;
     pg.add("start_datetime", std::string("21 June 2026"));
     EXPECT_NE(message().find("start_datetime = \"21 June 2026\" is not of the form"), std::string::npos) << message();
+    pg.remove("start_datetime");
+    // a day the month does not have is refused, not moved on to 3 March
+    pg.add("start_datetime", std::string("2026-02-31 06:00"));
+    EXPECT_NE(message().find("start_datetime = \"2026-02-31 06:00:00\" is not a date of the calendar"), std::string::npos) << message();
     pg.remove("start_datetime");
     pg.add("start_datetime", std::string("2026-06-21 06:00"));
     EXPECT_NE(message().find("erf.rad_cons_lat must be given"), std::string::npos) << message();

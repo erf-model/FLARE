@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <sstream>
 
 using namespace amrex;
 
@@ -155,6 +157,28 @@ double implicit_step (const LineThermalProps& p, const ThermalSettings& s, doubl
     return solve_temperature([&] (double T) { return p.heat_capacity * (T - T_old) - dt * heat_gain(p, s, T, T_a, T_s, V, phi, E_fire); },
                              T_old, "conductors.thermal_model" + (where.empty() ? std::string() : " (" + where + ")") +
                              ": a temperature step");
+}
+
+std::string first_step_air_note (const std::vector<std::vector<double>>& T_air, const std::vector<std::string>& names,
+                                 const std::string& what)
+{
+    double lo = std::numeric_limits<double>::infinity(), hi = -std::numeric_limits<double>::infinity();
+    std::size_t g_hi = 0, n_hi = 0;
+    for (std::size_t g = 0; g < T_air.size(); ++g) {
+        for (std::size_t n = 0; n < T_air[g].size(); ++n) {
+            if (!std::isfinite(T_air[g][n])) { continue; }            // refused by the caller, with its own message
+            lo = std::min(lo, T_air[g][n]);
+            if (T_air[g][n] > hi) { hi = T_air[g][n]; g_hi = g; n_hi = n; }
+        }
+    }
+    if (!(hi - lo > first_step_air_spread)) { return std::string(); }
+    std::ostringstream os;
+    os << "the first step's air is " << hi << " C at " << what << " " << n_hi << " of " << (g_hi < names.size() ? names[g_hi] : std::string("?"))
+       << " and " << lo << " C at the coldest " << what << ": the surroundings start at each " << what << "'s own air temperature, so a "
+       << what << " that starts in a fire's plume keeps radiating to it, and its surroundings return to the ambient air only at "
+       << "conductors.thermal.surroundings_rate (not at all with 0); begin the run, or the restart that starts the temperatures, "
+       << "before the fire reaches the lines";
+    return os.str();
 }
 
 double follow_ambient (double T_s, double T_a, double rate, double dt)

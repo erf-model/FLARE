@@ -46,7 +46,9 @@ STATUS_TABLE = "members_status.csv"     # the ensemble driver's, beside its dama
 POINTS = "fragility_points.csv"
 CURVE_COLUMNS = ("curve", "kind", "direction", "intensity", "members", "exceedances", "status", "theta", "beta",
                  "theta_low", "theta_high", "beta_low", "beta_high", "theta_sd", "beta_sd", "resamples_used",
-                 "bracket_low", "bracket_high", "log_likelihood", "resamples_separated")
+                 "bracket_low", "bracket_high", "log_likelihood", "resamples_separated", "spread_note")
+# spread_note of a type whose observations outnumber its members: its spread takes them as independent
+DEPENDENT = "dependent_observations"
 POINT_COLUMNS = ("curve", "direction", "stripe", "members", "mean_intensity", "exceedances", "fraction", "fitted")
 # the damage states of a line network, each read from the member's damage summary
 # (damage_table_all.csv of the ensemble driver); a member is in the highest state it reaches
@@ -393,7 +395,7 @@ class Plan:
         if not isinstance(chosen, dict):
             stop("%s must be an object {name: {\"components\": regex, \"kinds\": [..]}}" % key)
         for name, g in chosen.items():
-            if not name.strip() or "," in name:
+            if not name.strip() or name != name.strip() or "," in name or "\n" in name:
                 stop("%s: '%s' is not a usable %s name" % (key, name, what))
             if not isinstance(g, dict) or sorted(k for k in g if k not in ("components", "kinds")) or not g:
                 stop("%s: %s needs \"components\" (a regular expression), \"kinds\" (a list) or both" % (key, name))
@@ -794,17 +796,19 @@ def run(plan, log=print):
                          % (name, d, len(skipped), "observation(s)" if kind == "type" else "member(s)",
                             plan.intensity, ", ".join(skipped[:5]), ", ..." if len(skipped) > 5 else ""))
         if not obs:
-            curve_rows.append([name, kind, d, used, "0", "0", "no_intensity"] + [""] * 13)
+            curve_rows.append([name, kind, d, used, "0", "0", "no_intensity"] + [""] * 14)
             continue
         data = [(x, y) for _, _, x, y in obs]
         f = fit(data)
         spread = {}
+        spread_note = ""
         if f["status"] == "fitted" and plan.resamples:
             if all(y in (0.0, 1.0) for _, y in data):
                 spread = reestimate(data, f["theta"], f["beta"], plan.resamples, plan.confidence,
                                     random.Random(curve_seed(plan.seed, name, kind, d)))
                 runs = len(set(m for m, _, _, _ in obs))
                 if kind == "type" and runs < len(obs):
+                    spread_note = DEPENDENT
                     notes.append("NOTE %s (direction %s): its %d observations come from %d member(s); the "
                                  "components of one member share its wind field, and the spread takes every "
                                  "observation as independent, so the intervals are not reliable and are usually "
@@ -824,7 +828,7 @@ def run(plan, log=print):
                            fmt(spread.get("theta_sd")), fmt(spread.get("beta_sd")),
                            "" if not spread else str(spread["resamples_used"]),
                            fmt(f["bracket_low"]), fmt(f["bracket_high"]), fmt(f["log_likelihood"]),
-                           "" if not spread else str(spread["resamples_separated"])])
+                           "" if not spread else str(spread["resamples_separated"]), spread_note])
         if kind == "damage_state" and f["status"] == "fitted":
             xs = [x for _, _, x, _ in obs]
             fitted_states.setdefault(d, []).append((name, f["theta"], f["beta"], min(xs), max(xs)))

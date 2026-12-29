@@ -454,7 +454,7 @@ void LineRatings::write_checkpoint (const std::string& chkfile) const
 {
     if (!ParallelDescriptor::IOProcessor()) { return; }
     std::ofstream out(chkfile + "/line_ratings", std::ios::trunc);
-    out << "step = " << m_step << "\n";
+    out << "step = " << m_step << "\n" << m_sun.restart_record() << "\n";
     out.close();
     if (!out) { Abort("cannot write the checkpoint file '" + chkfile + "/line_ratings'"); }
 }
@@ -469,6 +469,7 @@ void LineRatings::restore (const std::string& chkfile, double time)
             std::ifstream in(f);
             std::string key, eq;
             if (!(in >> key >> eq >> step) || key != "step" || eq != "=" || step < 0) { Abort("cannot read the checkpoint file '" + f + "'"); }
+            m_sun.check_restart(in, prefix, f);
         } else {
             Print() << "line_ratings: '" << chkfile << "' was written without the ratings; they start here\n";
         }

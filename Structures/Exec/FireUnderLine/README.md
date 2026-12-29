@@ -105,7 +105,7 @@ minutes.
 
 ## Expected results
 
-Built against MoorDyn-C 2.7.1, 4 ranks (`compare_runs.py on off`, rounded):
+Built against MoorDyn-C 2.7.1, 4 ranks (`compare_runs.py on off`, rounded). The temperatures are from a run made before `conductors.thermal.surroundings_rate` existed, with the surroundings held at the first step's air temperature (`conductors.thermal.surroundings_rate = 0` gives that again). The case has not been rerun with the default of 5 K/h.
 
 | quantity | feedback on | feedback off |
 |---|---|---|

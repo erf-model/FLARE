@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import fragility_fit
 
 CONDUCTOR_COLUMNS = ["t", "line", "span", "Tm", "Tx", "node", "Ta", "w", "wd", "E", "Ex", "strain", "Tr"]
+SUN_COLUMN = "Es"         # the sun's flux at the hottest node: a last column, only with conductors.thermal.solar_model = clear_sky
 OUTPUT = ("fire_stats.csv", "plt_fire_*", "conductors")        # what a run writes that these tools read
 
 
@@ -79,13 +80,18 @@ def ignitions(run):
 
 def conductor_log(run, meta):
     """conductor_temperature.dat as a structured array. Its spans must be the ones of lines_meta.json. The last time is
-    left out when the log ends before its last span."""
+    left out when the log ends before its last span. A run with conductors.thermal.solar_model = clear_sky writes one
+    more column, the sun's flux, which is read as "Es"."""
     fn = os.path.join(run, "conductors", "conductor_temperature.dat")
-    r = rows(fn, len(CONDUCTOR_COLUMNS))
+    r = rows(fn)                    # every row as wide as the first
+    columns = CONDUCTOR_COLUMNS + [SUN_COLUMN] if len(r[0]) == len(CONDUCTOR_COLUMNS) + 1 else CONDUCTOR_COLUMNS
+    if len(r[0]) != len(columns):
+        raise RunError(f"{fn}: its rows have {len(r[0])} columns, not {len(CONDUCTOR_COLUMNS)} or, with the sun's flux, "
+                       f"{len(CONDUCTOR_COLUMNS) + 1}")
     name = f"U{max(len(w[1]) for w in r)}"
-    out = np.zeros(len(r), dtype=[(c, name if c == "line" else int if c == "span" else float) for c in CONDUCTOR_COLUMNS])
+    out = np.zeros(len(r), dtype=[(c, name if c == "line" else int if c == "span" else float) for c in columns])
     out["line"] = [w[1] for w in r]
-    for k, c in enumerate(CONDUCTOR_COLUMNS):
+    for k, c in enumerate(columns):
         if c != "line":
             out[c] = numbers(fn, [w[k] for w in r])
     want = {(m["name"], k) for m in meta for k in range(len(m["pts"]) - 1)}

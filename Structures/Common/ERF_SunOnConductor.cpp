@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <istream>
 #include <sstream>
 
 namespace erf_conductors {
@@ -46,13 +47,17 @@ SunDirection sun_direction_at (double calday, double declination, double latitud
 SunDirection sun_direction (double epoch_time, double latitude_deg, double longitude_deg)
 {
     // the calendar date (UTC), as ERF's radiation models form it
+    // beyond +-1e15 s no calendar holds the date, and the cast to time_t below would not be defined
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(epoch_time) && std::abs(epoch_time) <= 1.0e15,
+                                     "sun_direction: the time is not finite, or beyond 1e15 s from 1970");
     std::time_t stamp = static_cast<std::time_t>(std::floor(epoch_time));
     std::tm date{};
 #if defined(_WIN32)
-    gmtime_s(&date, &stamp);
+    const bool known = gmtime_s(&date, &stamp) == 0;
 #else
-    gmtime_r(&stamp, &date);
+    const bool known = gmtime_r(&stamp, &date) != nullptr;
 #endif
+    if (!known) { amrex::Abort("sun_direction: the time " + std::to_string(epoch_time) + " s after 1970 has no calendar date"); }
     int year = date.tm_year + 1900;
     const int sec = date.tm_hour * 3600 + date.tm_min * 60 + date.tm_sec;
     double calday = orbital_calday(year, date.tm_mon + 1, date.tm_mday, sec) + (epoch_time - std::floor(epoch_time)) / 86400.0;
@@ -137,6 +142,10 @@ SolarSource SolarSource::read (const std::string& prefix, double elevation)
     if (t0 == std::time_t(-1)) {
         amrex::Abort("start_datetime = \"" + start + "\" is not of the form \"YYYY-MM-DD HH:MM[:SS]\"" + why);
     }
+    // the parser takes any day up to 31 and the calendar then moves it on (31 February to 3 March)
+    if (getTimestamp(static_cast<double>(t0), "%Y-%m-%d %H:%M:%S", false) != start) {
+        amrex::Abort("start_datetime = \"" + start + "\" is not a date of the calendar" + why);
+    }
     amrex::ParmParse pe("erf");
     // the orbit here is the calendar year's and the sun moves: ERF's overrides of either are not followed
     for (const char* key : {"rad_orbital_year", "rad_orbital_eccentricity", "rad_orbital_obliquity", "rad_orbital_mvelp",
@@ -176,6 +185,36 @@ double SolarSource::on_conductor (double solar_flux, const SunDirection& sun, co
 double SolarSource::on_conductor (double solar_flux, double time, const std::array<double,3>& axis) const
 {
     return follows_sun() ? on_conductor(solar_flux, direction(time), axis) : solar_flux;
+}
+
+std::string SolarSource::restart_record () const
+{
+    if (!follows_sun()) { return "solar constant"; }
+    std::ostringstream os;
+    os << "solar clear_sky " << std::llround(m_start_epoch);
+    return os.str();
+}
+
+void SolarSource::check_restart (std::istream& in, const std::string& prefix, const std::string& file) const
+{
+    std::string tag, model;
+    if (!(in >> tag)) { return; }                                  // written before the record existed
+    if (tag != "solar" || !(in >> model) || (model != "constant" && model != "clear_sky")) {
+        amrex::Abort("malformed checkpoint '" + file + "': its solar record");
+    }
+    const std::string mine = follows_sun() ? "clear_sky" : "constant";
+    if (model != mine) {
+        amrex::Abort(prefix + "solar_model = " + mine + ", but the checkpoint '" + file + "' was written with " + model +
+                     ": a restart keeps the solar model (its logs' rows have another width); give the value of the run being restarted");
+    }
+    if (!follows_sun()) { return; }
+    long long epoch = 0;
+    if (!(in >> epoch)) { amrex::Abort("malformed checkpoint '" + file + "': its solar record"); }
+    if (epoch != std::llround(m_start_epoch)) {
+        amrex::Abort("start_datetime = \"" + getTimestamp(m_start_epoch, "%Y-%m-%d %H:%M:%S", false) + "\", but the checkpoint '" + file +
+                     "' was written with \"" + getTimestamp(static_cast<double>(epoch), "%Y-%m-%d %H:%M:%S", false) + "\": a restart keeps "
+                     "the start of the run, which places the sun for " + prefix + "solar_model = clear_sky");
+    }
 }
 
 std::string SolarSource::describe () const

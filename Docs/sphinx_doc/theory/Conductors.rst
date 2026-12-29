@@ -2367,7 +2367,9 @@ probability at that mean wind.
   dependent components per member, whose 90 % interval held the true median
   in about one data set in three. Components that differ from one another
   act the other way: in the example above the reported spread was about 1.6
-  times too large. The tool estimates neither effect and prints a note.
+  times too large. The tool estimates neither effect. It prints a note, and
+  the row of such a type in ``fragility_curves.csv`` carries
+  ``dependent_observations`` in its ``spread_note`` column.
 * More components per member add less information than their number when
   their outcomes are dependent. In the same simulation the median stayed
   within 0.2 m/s of the truth from 12 members on, while the dispersion was
@@ -2421,7 +2423,8 @@ m/s, :math:`\beta = \ln 1.5 / (2 \times 0.6745)`), requires a second type to
 give its own curve and a group of the same spans to give another answer,
 compares a type whose spans recorded different winds with a grid search of
 Eq. :eq:`frag-type`, fits one table against each of the three winds, and
-refuses a component in two types, a type of two kinds and a type named as a
+refuses a component in two types, a type of two kinds and a type name with a
+space at either end. ``FragilityFit_DamageStates`` refuses a type named as a
 listed damage state. The tool's README
 records the fit of one ensemble that was run.
 
@@ -3581,14 +3584,35 @@ is ``conductors.thermal.surroundings_rate`` (5 K/h by default). The limit
 separates the two kinds of change by their speed. A day whose temperature
 follows a sine with a range :math:`\Delta T_d` changes by at most
 :math:`\pi\, \Delta T_d / 24` per hour: 2.6 K/h for a range of 20 K, and
-5 K/h for 38 K. The surroundings follow such a day. A plume raises the
+5 K/h for 38 K. The surroundings follow a day that is such a sine without
+lag. A day that changes faster at some hour leaves them behind for a while:
+a sine with a range of 40 K by at most 0.4 K, one of 45 K by 2.5 K and one of
+60 K by 12.6 K (the rule stepped through four days at 10 s). A plume raises the
 air by hundreds of kelvin within minutes, and the surroundings then move by
 :math:`r` times the plume's stay, 2.5 K for half an hour. Turbulence also
 changes the air at a node faster than :math:`r` for seconds at a time; the
 surroundings then follow its slower changes. When the air is
 within :math:`r\,\Delta t` of the surroundings, :math:`T_{s,n} = T_{a,n}`
 exactly. With :math:`r = 0` the surroundings keep the first step's air
-temperature for the whole run.
+temperature for the whole run, which is what FLARE did before the input
+existed; ``surroundings_rate = 0`` gives those answers again.
+
+The surroundings start at each node's own air temperature, whatever it is. A
+node that is inside a fire's plume at the first step, or at a restart from a
+checkpoint without the temperatures, starts with the plume as its
+surroundings and leaves it only at :math:`r`: from 500 °C at 5 K/h they are
+still at 470 °C after 6 h and reach air at 25 °C after 95 h. Until then the
+conductor gains heat by radiation where it should lose it, and its rating is
+too low: for the Drake conductor with a limit of 100 °C the rating is zero
+while the surroundings are above 155 to 223 °C (emissivity 0.8 to 0.5, calm to
+0.61 m/s across), the first 55 to 69 h. The model has
+no measure of the ambient air other than the air at its own nodes. When the
+hottest first-step air is more than 20 K above the coldest, over all nodes of
+all lines, the run prints a warning that names the hottest node and both
+temperatures; the heated tower members do the same over their members. Start
+such a run before the fire reaches the lines. Without a fire the air differs
+by 20 K only between lines more than about 2 km apart in height (3 km at
+6.5 K/km), and the warning can then be ignored.
 
 .. list-table::
    :header-rows: 1
@@ -3774,9 +3798,9 @@ What this setting leaves out:
 * The time is mean solar time, as in ERF's radiation models: there is no
   equation of time, so the sun crosses the meridian up to 16 min from the true
   time. Near sunrise and sunset that matters more than the declination: at
-  40° N, 16 min move a sun 15° up by 3°, and the clear atmosphere's flux by 60
-  to 85 W/m\ :sup:`2`. The standard counts its hour angle from the local sun's
-  noon.
+  40° N, 16 min move a sun 15° up by 2° to 3°, and the clear atmosphere's flux
+  by 45 to 85 W/m\ :sup:`2`, least near the winter solstice. The standard
+  counts its hour angle from the local sun's noon.
 * The orbit is that of the calendar year. A run that sets
   ``erf.rad_orbital_year``, ``erf.rad_orbital_eccentricity``,
   ``erf.rad_orbital_obliquity``, ``erf.rad_orbital_mvelp`` or
@@ -3785,8 +3809,11 @@ What this setting leaves out:
 * ``start_datetime`` must be in the inputs, also when ERF takes the date from
   a ``wrfinput`` or ``metgrid`` file (ERF then asks that the two agree). The
   key also turns on ERF's own use of the date.
-* ``solar_model`` and ``start_datetime`` must stay the same across a restart:
-  neither is in the checkpoint, and the logs' columns follow the model.
+* ``solar_model`` and ``start_datetime`` stay the same across a restart. The
+  checkpoint holds the model and the start of the run, and a restart with
+  another model (the logs' rows would change width) or another start (the sun
+  would move) stops and names the key. A checkpoint written before the record
+  existed is not checked.
 * ``solar_flux`` is not used, and the run stops when it is set.
 * The heated tower members have no solar term with either setting.
 

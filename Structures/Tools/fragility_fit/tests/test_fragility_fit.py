@@ -821,18 +821,25 @@ class Types(Case):
         self.assertEqual(code, 0)
         self.assertIn("NOTE drake (direction all): its 8 observations come from 4 member(s)", out)
         self.assertNotEqual(rows["drake", "all"]["theta_sd"], "")
+        # the file says it too: a reader of fragility_curves.csv alone does not see the note
+        self.assertEqual(rows["drake", "all"]["spread_note"], "dependent_observations")
+        self.assertEqual(rows["L1_S1", "all"]["spread_note"], "")
         # a type of one component has one observation per member: nothing to name
         outcomes = {"A": (0, 1, 0, 1), "B": (0, 0, 1, 1)}
         winds = {"A": (18, 22, 28, 32), "B": (19, 23, 29, 33)}
         code, out, _, rows = self.typed(type_table(outcomes, winds), resamples=40, types={"a_only": {"components": "^A$"}})
         self.assertEqual((code, rows["a_only", "all"]["status"]), (0, "fitted"))
         self.assertNotIn("observations come from", out)
+        self.assertEqual(rows["a_only", "all"]["spread_note"], "")
 
     def test_refused(self):
         for expect, keys in (
                 ("types must be an object", {"types": ["drake"]}),
                 ("types: 'a,b' is not a usable type name", {"types": {"a,b": {"components": "^L1"}}}),
                 ("types: '  ' is not a usable type name", {"types": {"  ": {"components": "^L1"}}}),
+                ("types: 'drake ' is not a usable type name", {"types": {"drake ": {"components": "^L1"}}}),
+                ("types: 'dra\nke' is not a usable type name", {"types": {"dra\nke": {"components": "^L1"}}}),
+                ("groups: ' west' is not a usable group name", {"groups": {" west": {"components": "^L1"}}}),
                 ("types: drake needs \"components\"", {"types": {"drake": {}}}),
                 ("types: drake needs \"components\"", {"types": {"drake": {"component": "^L1"}}}),
                 ("types: drake.components must be a regular expression, got \"(\"", {"types": {"drake": {"components": "("}}}),
