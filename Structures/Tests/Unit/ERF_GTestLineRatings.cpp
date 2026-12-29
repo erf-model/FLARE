@@ -11,6 +11,10 @@
 // AFireLowersTheRatingAndTheOtherColumnKeepsIt: against the point-source sum written out here; a fire without
 //     radiative_fraction or cutoff_radius is refused, naming line_ratings' key.
 // TheOutputIntervalCarriesOverARestart: output_int = 2 from a checkpoint at an odd step, on the logs of a longer run.
+// TheSunFollowsTheDate: line_ratings.solar_model = clear_sky on 21 June 2026 at 40 N: at 06:00 UTC the east-west spans
+//     receive about sin(23.44 deg) of IEEE 738's 578 W/m^2 for a sun 14.8 deg up, each rating is the balance's with the flux logged for its point, and
+//     line_rating.dat carries that flux in a last column; at midnight the flux is 0 and the ratings are those without a
+//     sun; the constant model keeps solar_flux and the log's twelve columns.
 // ASpanOnTheGroundOrOutOfTheDomainIsRefused.
 // EveryInputIsChecked: a missing key and a value out of range, each by its name.
 // TheTieGoesToTheFirstSpan.
@@ -306,7 +310,7 @@ TEST(LineRatings, EachSpanTakesItsWorstPointsRating)
     Mesh m;
     LineRatings r(0);
     r.place(m.ba, &m.znd, m.geom);
-    const std::vector<SpanResult> s = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr);
+    const std::vector<SpanResult> s = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr, 0.0);
     ASSERT_EQ(s.size(), 3u);
     const double T = air_temperature();
     // the wind blows across the route and is weakest where a span begins
@@ -354,8 +358,8 @@ TEST(LineRatings, AFireLowersTheRatingAndTheOtherColumnKeepsIt)
     const StructureFire fire{fg, 0, 0.0, &q, nullptr, [] () { return Real(-1.0); }};
     LineRatings r(0);
     r.place(m.ba, &m.znd, m.geom);
-    const auto off = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr);
-    const auto on = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, &fire);
+    const auto off = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr, 0.0);
+    const auto on = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, &fire, 0.0);
     // the source stands 2 m above the slope at (410, 510); the line's support at x = 400 is point 6, the first of span 1
     const std::vector<Real>& p = r.points();
     const std::array<double,3> ray{{static_cast<double>(p[18]) - 410.0, 0.0, static_cast<double>(p[20]) - (slope * 410.0 + 2.0)}};
@@ -376,7 +380,7 @@ TEST(LineRatings, AFireLowersTheRatingAndTheOtherColumnKeepsIt)
         inputs("fire_" + key, route, fire_keys, key);
         LineRatings n(0);
         n.place(m.ba, &m.znd, m.geom);
-        const std::string msg = erf_gtest::abort_message([&] { n.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, &fire); });
+        const std::string msg = erf_gtest::abort_message([&] { n.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, &fire, 0.0); });
         EXPECT_NE(msg.find("line_ratings." + key + " is needed"), std::string::npos) << msg;
     }
 }
@@ -418,6 +422,74 @@ TEST(LineRatings, TheOutputIntervalCarriesOverARestart)
     d.restore(dir, 3.5);
     steps(d, 7, 8);
     EXPECT_EQ(rows(dir + "/out/line_rating.dat").back()[0], "3.5");
+}
+
+TEST(LineRatings, TheSunFollowsTheDate)
+{
+    const Keys more{{"point_spacing", {50.0}}, {"drake.horizontal_tension", {3.0e5}}};
+    const std::string dir = inputs("sun", route, more);
+    amrex::ParmParse("line_ratings").add("solar_model", std::string("clear_sky"));
+    amrex::ParmParse().add("start_datetime", std::string("2026-06-21 00:00:00"));
+    amrex::ParmParse("erf").add("rad_cons_lat", 40.0);
+    amrex::ParmParse("erf").add("rad_cons_lon", 0.0);
+    Mesh m;
+    const double T = air_temperature();
+    const std::vector<double> T_max{100.0, 75.0, 100.0};
+    {
+        LineRatings r(0);
+        r.place(m.ba, &m.znd, m.geom);
+        // 6 h after the start: the sun is in the east, 14.8 degrees up; the spans run east-west
+        const std::vector<SpanResult> s = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr, 21600.0);
+        ASSERT_EQ(s.size(), 3u);
+        for (std::size_t i = 0; i < 3; ++i) {
+            // a level east-west conductor receives sin(23.44 deg) = 0.398 of the 578 W/m^2, 230 W/m^2; the spans' slope
+            // moves it a little
+            EXPECT_GT(s[i].E_sun, 190.0) << "span " << i;
+            EXPECT_LT(s[i].E_sun, 272.0) << "span " << i;
+            erf_conductors::ThermalSettings sn;
+            sn.solar_flux = s[i].E_sun;
+            EXPECT_NEAR(s[i].rating, erf_conductors::steady_rating(drake(), sn, T_max[i], T, T, s[i].wind, half_pi, 0.0), 100.0 * tol);
+            expect_same_on_ranks(s[i].rating);
+            expect_same_on_ranks(s[i].E_sun);
+        }
+        // midnight
+        const std::vector<SpanResult> night = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr, 0.0);
+        for (std::size_t i = 0; i < 3; ++i) {
+            EXPECT_EQ(night[i].E_sun, 0.0);
+            EXPECT_NEAR(night[i].rating, erf_conductors::steady_rating(drake(), {}, T_max[i], T, T, night[i].wind, half_pi, 0.0), 100.0 * tol);
+            EXPECT_GT(night[i].rating, s[i].rating + 1.0) << "span " << i;
+        }
+        r.advance(0, 21600.0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr);
+        const auto log = rows(dir + "/out/line_rating.dat");
+        ASSERT_EQ(log.size(), 4u);
+        EXPECT_EQ(log[0].back(), "E_sun_W_m2");
+        for (std::size_t i = 1; i < 4; ++i) {
+            ASSERT_EQ(log[i].size(), 13u);
+            EXPECT_NEAR(std::stod(log[i][12]), s[i-1].E_sun, 1e-6);
+            EXPECT_NEAR(std::stod(log[i][4]), s[i-1].rating, 1e-6);
+        }
+    }
+    // the constant model: solar_flux on every span at every time, and the log as it was
+    amrex::ParmParse("line_ratings").remove("solar_model");
+    amrex::ParmParse("line_ratings").add("solar_flux", 1000.0);
+    {
+        LineRatings r(0);
+        r.place(m.ba, &m.znd, m.geom);
+        const std::vector<SpanResult> s = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr, 0.0);
+        erf_conductors::ThermalSettings sn;
+        sn.solar_flux = 1000.0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            EXPECT_EQ(s[i].E_sun, 1000.0);
+            EXPECT_NEAR(s[i].rating, erf_conductors::steady_rating(drake(), sn, T_max[i], T, T, s[i].wind, half_pi, 0.0), 100.0 * tol);
+        }
+        r.advance(0, 0.0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr);
+        const auto log = rows(dir + "/out/line_rating.dat");
+        ASSERT_EQ(log.size(), 4u);
+        EXPECT_EQ(log[1].size(), 12u);
+    }
+    amrex::ParmParse().remove("start_datetime");
+    amrex::ParmParse("erf").remove("rad_cons_lat");
+    amrex::ParmParse("erf").remove("rad_cons_lon");
 }
 
 TEST(LineRatings, ASpanOnTheGroundOrOutOfTheDomainIsRefused)

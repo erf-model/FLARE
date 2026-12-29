@@ -90,8 +90,9 @@ std::string LineThermal::check (const ThermalSettings& s, const std::string& lin
 }
 
 LineThermal::LineThermal (const ThermalSettings& s, const std::vector<std::string>& line_names,
-                          const std::vector<LineThermalProps>& props, const std::string& diagnostics_dir)
-    : m_s(s), m_names(line_names), m_p(props), m_dir(diagnostics_dir)
+                          const std::vector<LineThermalProps>& props, const std::string& diagnostics_dir,
+                          const SolarSource& sun)
+    : m_s(s), m_sun(sun), m_names(line_names), m_p(props), m_dir(diagnostics_dir)
 {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_names.size() == m_p.size(), "LineThermal: one set of thermal data per line");
     for (const auto& n : m_names) {
@@ -161,7 +162,8 @@ std::vector<LineThermalProps> read_props (const std::vector<std::string>& names,
 
 LineThermal::LineThermal (const std::vector<std::string>& line_names, const std::vector<double>& diameters,
                           const std::string& diagnostics_dir)
-    : LineThermal(read_settings(), line_names, read_props(line_names, diameters), diagnostics_dir)
+    : LineThermal(read_settings(), line_names, read_props(line_names, diameters), diagnostics_dir,
+                  SolarSource::read("conductors.thermal.", read_settings().elevation))
 {
     Print() << "conductors: thermal model IEEE 738 on " << m_names.size() << " line(s)"
             << (m_s.radiative_fraction_given ? ", fire radiation fraction " + std::to_string(m_s.radiative_fraction) : std::string())
@@ -170,7 +172,8 @@ LineThermal::LineThermal (const std::vector<std::string>& line_names, const std:
             << (m_s.surroundings_rate > 0.0 ? ", surroundings follow the air by at most " + std::to_string(m_s.surroundings_rate) + " K/h"
                                             : std::string(", surroundings at the first step's air temperature"))
             << (m_s.reference_temperature_given ? ", input lengths at " + std::to_string(m_s.reference_temperature) + " C"
-                                                : std::string(", input lengths at the first step's steady temperature")) << "\n";
+                                                : std::string(", input lengths at the first step's steady temperature"))
+            << (m_sun.follows_sun() ? "; " + m_sun.describe() : std::string()) << "\n";
 }
 
 double LineThermal::span_temperature (std::size_t i, int k) const
@@ -197,8 +200,11 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
         m_Lref.assign(lines.size(), {});
     }
     m_E.assign(lines.size(), {});
+    m_Es.assign(lines.size(), {});
     m_air.assign(lines.size(), {});
     m_span_T.assign(lines.size(), {});
+    // the sun at the end of the step, the time the log's rows carry
+    const SunDirection sun = m_sun.follows_sun() ? m_sun.direction(time + dt) : SunDirection{};
     for (std::size_t i = 0; i < lines.size(); ++i) {
         ConductorLine& line = *lines[i];
         const unsigned nn = line.num_nodes();
@@ -212,6 +218,7 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
         }
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_T[i].size() == nn && m_Ts[i].size() == nn, "LineThermal::advance: the line's nodes changed");
         m_E[i].assign(nn, 0.0);
+        m_Es[i].assign(nn, 0.0);
         m_air[i].assign(nn, {{0.0, 0.0, 0.0}});
         m_span_T[i].assign(static_cast<std::size_t>(line.num_spans()), 0.0);
         const LineThermalProps& p = m_p[i];
@@ -236,15 +243,19 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
                     Abort("conductors." + m_names[i] + ": the air temperature or the wind is not finite at node " + std::to_string(node));
                 }
                 const std::string where = "line " + m_names[i] + ", node " + std::to_string(node);
+                // the sun's flux normal to the conductor here: solar_flux, or the clear sky's part across the node's axis
+                const double Es = m_sun.on_conductor(m_s.solar_flux, sun, {{t[3*m], t[3*m+1], t[3*m+2]}});
+                const ThermalSettings sn = with_solar_flux(m_s, Es);
                 if (fresh) {
-                    m_T[i][node] = steady_temperature(p, m_s, Ta, V, phi, 0.0, where);
+                    m_T[i][node] = steady_temperature(p, sn, Ta, V, phi, 0.0, where);
                     T0[m] = m_T[i][node];
                 } else {
                     // the surroundings follow the ambient air, not a plume: at most surroundings_rate
                     m_Ts[i][node] = follow_ambient(m_Ts[i][node], Ta, m_s.surroundings_rate, dt);
                 }
-                m_T[i][node] = implicit_step(p, m_s, m_T[i][node], dt, Ta, m_Ts[i][node], V, phi, E[m], where);
+                m_T[i][node] = implicit_step(p, sn, m_T[i][node], dt, Ta, m_Ts[i][node], V, phi, E[m], where);
                 m_E[i][node] = E[m];
+                m_Es[i][node] = Es;
                 m_air[i][node] = {{Ta, V, phi}};
                 Ts[m] = m_T[i][node];
             }
@@ -286,7 +297,8 @@ void LineThermal::write_log (double t, const std::vector<std::unique_ptr<Conduct
     std::ofstream out;
     // the header after truncating, or when a restart appends to a missing or empty file
     if (erf_actuator::open_log(out, log_file(), truncate)) {
-        out << "# time line span T_mean_C T_max_C node_of_max T_air_C wind_m_s wind_angle_deg E_fire_W_m2 E_fire_max_W_m2 strain T_ref_C\n";
+        out << "# time line span T_mean_C T_max_C node_of_max T_air_C wind_m_s wind_angle_deg E_fire_W_m2 E_fire_max_W_m2 strain T_ref_C"
+            << (m_sun.follows_sun() ? " E_sun_W_m2\n" : "\n");
     }
     out << std::setprecision(10);
     for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -302,7 +314,10 @@ void LineThermal::write_log (double t, const std::vector<std::unique_ptr<Conduct
             const double strain = m_p[i].thermal_expansion * (Tbar - m_Tref[i][static_cast<std::size_t>(k)]);
             const auto& air = m_air[i][at];
             out << t << " " << m_names[i] << " " << k << " " << Tbar << " " << Tmax << " " << at << " " << air[0] << " " << air[1]
-                << " " << air[2] * 180.0 / pi << " " << m_E[i][at] << " " << Emax << " " << strain << " " << m_Tref[i][static_cast<std::size_t>(k)] << "\n";
+                << " " << air[2] * 180.0 / pi << " " << m_E[i][at] << " " << Emax << " " << strain << " " << m_Tref[i][static_cast<std::size_t>(k)];
+            // with the sun following the date: its flux normal to the conductor at the hottest node
+            if (m_sun.follows_sun()) { out << " " << m_Es[i][at]; }
+            out << "\n";
         }
     }
 }
@@ -321,8 +336,8 @@ SpanRating LineThermal::span_rating (std::size_t i, int k, bool with_fire, const
     SpanRating r{std::numeric_limits<double>::infinity(), n0};
     for (unsigned m = n0; m < n0 + ns; ++m) {
         const auto& air = m_air[i][m];
-        const double I = steady_rating(p, m_s, p.max_operating_temperature, air[0], m_Ts[i][m], air[1], air[2],
-                                       with_fire ? m_E[i][m] : 0.0);
+        const double I = steady_rating(p, with_solar_flux(m_s, m_Es[i][m]), p.max_operating_temperature, air[0], m_Ts[i][m],
+                                       air[1], air[2], with_fire ? m_E[i][m] : 0.0);
         if (I < r.current) { r.current = I; r.node = m; }
     }
     return r;
@@ -334,7 +349,7 @@ void LineThermal::write_rating_log (double t, const std::vector<std::unique_ptr<
     std::ofstream out;
     if (erf_actuator::open_log(out, rating_log_file(), truncate)) {
         out << "# time line span T_max_C rating_A node T_air_C wind_m_s wind_angle_deg E_fire_W_m2 "
-               "rating_no_fire_radiation_A node_no_fire_radiation\n";
+               "rating_no_fire_radiation_A node_no_fire_radiation" << (m_sun.follows_sun() ? " E_sun_W_m2\n" : "\n");
     }
     out << std::setprecision(10);
     for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -344,7 +359,10 @@ void LineThermal::write_rating_log (double t, const std::vector<std::unique_ptr<
             const auto& air = m_air[i][r.node];
             out << t << " " << m_names[i] << " " << k << " " << m_p[i].max_operating_temperature << " " << r.current << " " << r.node
                 << " " << air[0] << " " << air[1] << " " << air[2] * 180.0 / pi << " " << m_E[i][r.node] << " " << r0.current << " "
-                << r0.node << "\n";
+                << r0.node;
+            // with the sun following the date: its flux normal to the conductor at the node that sets the rating
+            if (m_sun.follows_sun()) { out << " " << m_Es[i][r.node]; }
+            out << "\n";
         }
     }
 }
@@ -387,7 +405,7 @@ void LineThermal::restore (const std::string& dir, std::vector<std::unique_ptr<C
               std::to_string(lines.size()) + "; conductors.lines must match the run being restarted");
     }
     m_T.assign(nl, {}); m_Ts.assign(nl, {}); m_span_T.assign(nl, {}); m_Tref.assign(nl, {}); m_Lref.assign(nl, {});
-    m_E.assign(nl, {}); m_air.assign(nl, {});
+    m_E.assign(nl, {}); m_Es.assign(nl, {}); m_air.assign(nl, {});
     for (std::size_t i = 0; i < nl; ++i) {
         std::string name;
         std::size_t nn = 0, nk = 0;
@@ -417,6 +435,7 @@ void LineThermal::restore (const std::string& dir, std::vector<std::unique_ptr<C
             }
         }
         m_E[i].assign(nn, 0.0);
+        m_Es[i].assign(nn, 0.0);
         m_air[i].assign(nn, {{0.0, 0.0, 0.0}});
     }
     m_started = true;

@@ -78,11 +78,21 @@ struct ThermalSettings
     double source_height{0.0};       //!< height of the point sources above the ground [m]
     double cutoff_radius{0.0};       //!< sources farther than this from a node are left out [m]; 0: none
     double elevation{0.0};           //!< the lines' elevation above sea level [m], for the air's density
-    double solar_flux{0.0};          //!< the sun's flux on the conductor, normal to it [W/m^2]
+    double solar_flux{0.0};          //!< the sun's flux on the conductor, normal to it [W/m^2] (solar_model = constant; see with_solar_flux())
     double surroundings_rate{5.0};   //!< the fastest the surroundings' temperature follows the air's [K/h]; 0: it keeps the first step's
     double reference_temperature{0.0}; //!< the temperature at which the spans have their input lengths [C]
     bool   reference_temperature_given{false}; //!< not given: the spans' mean steady temperature at the first step
 };
+
+/**
+ * The settings with another solar flux: the balance below reads s.solar_flux as the flux normal to the
+ * conductor, so a caller whose sun differs from node to node (ERF_SunOnConductor.H) passes each node's here.
+ */
+inline ThermalSettings with_solar_flux (ThermalSettings s, double flux_normal_to_conductor)
+{
+    s.solar_flux = flux_normal_to_conductor;
+    return s;
+}
 
 /**
  * The net heat a conductor gains per unit length [W/m]: q_J + q_s + q_f - q_c - q_r.

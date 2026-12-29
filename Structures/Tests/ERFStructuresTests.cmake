@@ -358,6 +358,33 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                            PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_fu_dir}/off/run.log;${_fu_dir}/on/run.log")
     endif()
   endif()
+  # The clear sky's sun by the date on a moving span (conductors.thermal.solar_model = clear_sky), read from a deck:
+  # an east-west span at the mean solar noon of 21 June at 40 N and 1500 m. check_clear_sky.py (README.md in the
+  # case folder) works out IEEE Std 738-2012's flux for that sun and elevation and bounds the last column of both
+  # logs by it; at 75 E it is night and every flux is 0.
+  if(ERF_MOORDYN_USE_STUB)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+      set(_cs_src ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_ClearSky)
+      set(_cs_mpi "${ERF_SH_MPI_LAUNCHER}${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}")
+      resolve_test_exe("" "${ERF_TEST_EXE}" _cs_exe)
+      set(_cs_check "\"${Python3_EXECUTABLE}\" -I ${_cs_src}/check_clear_sky.py --deck Conductors_ClearSky.i")
+      foreach(_cs_case "Conductors_ClearSky||--sun-is up" "Conductors_ClearSkyAtNight|erf.rad_cons_lon=75|--lon 75 --sun-is down")
+        string(REPLACE "|" ";" _cs_parts "${_cs_case}")
+        list(GET _cs_parts 0 _cs_name)
+        list(GET _cs_parts 1 _cs_opts)
+        list(GET _cs_parts 2 _cs_args)
+        set(_cs_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/${_cs_name})
+        file(MAKE_DIRECTORY ${_cs_dir})
+        file(COPY ${_cs_src}/Conductors_ClearSky.i DESTINATION ${_cs_dir})
+        add_test(NAME ${_cs_name}
+                 COMMAND sh -c "rm -rf conductors S1* && ${_cs_mpi} ${_cs_exe} Conductors_ClearSky.i amrex.call_addr2line=0 ${_cs_opts} > run.log 2>&1 && ${_cs_check} ${_cs_args}"
+                 WORKING_DIRECTORY ${_cs_dir})
+        set_tests_properties(${_cs_name} PROPERTIES LABELS "regression;conductors" TIMEOUT 600 PROCESSORS 2
+                             ATTACHED_FILES_ON_FAIL "${_cs_dir}/run.log")
+      endforeach()
+    endif()
+  endif()
   # The thermal model's start-up checks: an unknown model, a missing conductor property, a value out of range,
   # and a fire without the radiative fraction
   add_test_abort(Conductors_Thermal_UnknownModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
@@ -371,6 +398,17 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   add_test_abort(Conductors_Thermal_SurroundingsRateAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
       Conductors_PrescribedWind.i "conductors.thermal.surroundings_rate must be in .0, 3600. K/h"
       "conductors.thermal_model=ieee738 conductors.thermal.surroundings_rate=-1 conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
+  # The sun's flux: an unknown solar_model, and the clear sky by date without a start date
+  add_test_abort(Conductors_Thermal_SolarModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
+      Conductors_PrescribedWind.i "conductors.thermal.solar_model must be constant or clear_sky, got 'clouds'"
+      "conductors.thermal_model=ieee738 conductors.thermal.solar_model=clouds conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
+  add_test_abort(Conductors_Thermal_ClearSkyNeedsDateAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
+      Conductors_PrescribedWind.i "start_datetime must be given as .* .needed by conductors.thermal.solar_model = clear_sky."
+      "conductors.thermal_model=ieee738 conductors.thermal.solar_model=clear_sky conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
+  # the lines' elevation reaches the clear sky's flux, whose elevation factor is fitted up to 4000 m
+  add_test_abort(Conductors_Thermal_ClearSkyElevationAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
+      Conductors_PrescribedWind.i "conductors.thermal.elevation must be in .-500, 4000. m with conductors.thermal.solar_model = clear_sky"
+      "conductors.thermal_model=ieee738 conductors.thermal.solar_model=clear_sky conductors.thermal.elevation=5000 conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
   # The span ratings: without the thermal model, and a limit out of range
   add_test_abort(Conductors_Rating_NeedsModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
       Conductors_PrescribedWind.i "conductors.S1.max_operating_temperature needs conductors.thermal_model = ieee738"
@@ -875,6 +913,8 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                        Conductors_AnchorLevelMissingAbort Conductors_LineWidthNeedsDragAbort Conductors_TowerWidthAbort
                        Conductors_Thermal_UnknownModelAbort Conductors_Thermal_MissingPropertyAbort
                        Conductors_Thermal_RangeAbort Conductors_Thermal_SurroundingsRateAbort
+                       Conductors_Thermal_SolarModelAbort Conductors_Thermal_ClearSkyNeedsDateAbort
+                       Conductors_Thermal_ClearSkyElevationAbort
                        Conductors_Thermal_TowersNeedModelAbort
                        Conductors_Rating_NeedsModelAbort Conductors_Rating_RangeAbort
                        PROPERTIES LABELS "regression;conductors")

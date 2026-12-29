@@ -42,6 +42,17 @@ if(ERF_ENABLE_MPI AND NOT WIN32 AND ERF_PRECISION STREQUAL "DOUBLE")
         "${_lr_run} erf.terrain_type=StaticFittedMesh ${_lr_ridge} > run.log 2>&1 && ${_lr_check} ${_lr_args} --ridge 40 --logged-wind" "")
     add_test_line_ratings(LineRatings_ImmersedTerrain ${_lr_src}
         "${_lr_run} erf.terrain_type=ImmersedForcing ${_lr_ridge} > run.log 2>&1 && ${_lr_check} ${_lr_args} --ridge 40 --logged-wind" "")
+    # the clear sky's sun by the date (line_ratings.solar_model = clear_sky): 06:00 mean solar time on 21 June at 40 N,
+    # with the route's spans in four directions; an industrial atmosphere; and the same hour at 150 E, where it is night
+    set(_lr_sun ${CMAKE_CURRENT_SOURCE_DIR}/test_files/LineRatings_ClearSky)
+    set(_lr_srun "${_lr_mpi} ${_lr_exe} LineRatings_ClearSky.i amrex.call_addr2line=0")
+    set(_lr_sargs "--deck LineRatings_ClearSky.i --dt 0.5 --rows 4 --every 3 --sun-tol 1 ${_lr_wind}")
+    add_test_line_ratings(LineRatings_ClearSky ${_lr_sun}
+        "${_lr_srun} > run.log 2>&1 && ${_lr_check} ${_lr_sargs} --sun-is up" "")
+    add_test_line_ratings(LineRatings_ClearSkyIndustrial ${_lr_sun}
+        "${_lr_srun} line_ratings.solar_atmosphere=industrial > run.log 2>&1 && ${_lr_check} ${_lr_sargs} --atmosphere industrial --sun-is up" "")
+    add_test_line_ratings(LineRatings_ClearSkyAtNight ${_lr_sun}
+        "${_lr_srun} erf.rad_cons_lon=150 > run.log 2>&1 && ${_lr_check} ${_lr_sargs} --lon 150 --sun-is down" "")
   endif()
 
   # start-up checks
@@ -55,6 +66,18 @@ if(ERF_ENABLE_MPI AND NOT WIN32 AND ERF_PRECISION STREQUAL "DOUBLE")
       "line_ratings.route_file=ridge.txt")
   add_test_line_ratings_abort(LineRatings_SlackSpanAbort "line_ratings.route_file: line A, span 0 touches the ground"
       "line_ratings.drake.horizontal_tension=3000")
+  add_test_line_ratings_abort(LineRatings_SolarModelAbort "line_ratings.solar_model must be constant or clear_sky, got 'clouds'"
+      "line_ratings.solar_model=clouds")
+  # the deck sets solar_flux, which the clear sky works out itself
+  add_test_line_ratings_abort(LineRatings_ClearSkyWithFluxAbort "line_ratings.solar_flux cannot be set with line_ratings.solar_model = clear_sky"
+      "line_ratings.solar_model=clear_sky")
+  add_test_line_ratings_abort(LineRatings_AtmosphereNeedsClearSkyAbort "line_ratings.solar_atmosphere needs line_ratings.solar_model = clear_sky"
+      "line_ratings.solar_atmosphere=industrial")
+  add_test_abort(LineRatings_ClearSkyLatitudeAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/LineRatings_ClearSky LineRatings_ClearSky.i
+      "erf.rad_cons_lat must be in .-90, 90. degrees .needed by line_ratings.solar_model = clear_sky." "erf.rad_cons_lat=95")
+  add_test_abort(LineRatings_ClearSkyAtmosphereAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/LineRatings_ClearSky LineRatings_ClearSky.i
+      "line_ratings.solar_atmosphere must be clear or industrial, got 'hazy'" "line_ratings.solar_atmosphere=hazy")
+  set_tests_properties(LineRatings_ClearSkyLatitudeAbort LineRatings_ClearSkyAtmosphereAbort PROPERTIES LABELS "regression;line_ratings;abort")
   add_test_line_ratings_abort(LineRatings_EBAbort "line_ratings does not support erf.terrain_type = EB" "erf.terrain_type=EB")
 
   if(ERF_ENABLE_FIRE)

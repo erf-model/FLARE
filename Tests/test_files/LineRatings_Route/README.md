@@ -18,7 +18,8 @@ be recomputed. The case is a test of the code, not a rating study.
 - `check_line_ratings.py`: the check. Pure Python, and no code shared with FLARE. It recomputes the spans' points, the
   weather there, the ratings with IEEE Std 738-2023's terms written out in the script, the point that sets each, and
   the lowest span of each line, for every row of `line_rating.dat` and `line_limit.dat`. For `../LineRatings_Fire` it also
-  sums the fire's radiation over the fire cells of the deck's heat disc.
+  sums the fire's radiation over the fire cells of the deck's heat disc. For `../LineRatings_ClearSky` it works out the sun's
+  position from IEEE Std 738-2012's eqs 16a and 16b and the clear sky's flux from its eqs 18 and 20 (options `--solar-model`, `--atmosphere`, `--start`, `--lat`, `--lon`, `--sun-tol`, `--sun-is`).
 - `compare_conductor_model.py`: runs beside `../Conductors_FireHeating` and compares the conductor model's ratings
   with those of `line_ratings` on the same span.
 

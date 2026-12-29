@@ -1,0 +1,9 @@
+# line  wire      x     y     height above the ground (m)
+# A turns twice, and its last span hangs a wire with a lower temperature limit.
+A   drake      120   180   32.0
+A   drake      420   210   38.0
+A   cardinal   640   470   32.0
+A   -          980   700   34.0
+# B, with commas, crosses the domain's periodic seam at x = 1500 m.
+B,drake,1330,850,30.0
+B,drake,1640,850,30.0
