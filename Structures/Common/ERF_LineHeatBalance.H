@@ -147,15 +147,18 @@ constexpr double first_step_air_spread = 20.0;
  * own air temperature, so a node that starts inside a fire's plume radiates to that plume and then leaves
  * it only at surroundings_rate (never with a rate of 0). Returns the empty string when the hottest air is within
  * first_step_air_spread of the coldest; otherwise a sentence that names the hottest entry (group `names[g]`,
- * 0-based index within the group) and both temperatures. The coldest air stands for the ambient: the model
+ * its id from `ids` or, without one, its 0-based index within the group) and both temperatures. The coldest air stands for the ambient: the model
  * has no other measure of it.
  *
  * @param[in] T_air  the air temperature of every node or member [C], one vector per line or tower
  * @param[in] names  the lines' or towers' names
  * @param[in] what   "node" or "member", for the sentence
+ * @param[in] ids    the entries' ids as the logs print them, shaped as T_air; empty (or short) uses the index
+ * @param[in] where  what the fire reaches, for the sentence's advice: "lines" or "towers"
  */
 std::string first_step_air_note (const std::vector<std::vector<double>>& T_air, const std::vector<std::string>& names,
-                                 const std::string& what);
+                                 const std::string& what, const std::vector<std::vector<int>>& ids = {},
+                                 const std::string& where = "lines");
 
 /**
  * The surroundings' temperature [C] after a step: T_s moved toward the air's temperature T_a by at most

@@ -361,7 +361,8 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   # The clear sky's sun by the date on a moving span (conductors.thermal.solar_model = clear_sky), read from a deck:
   # an east-west span at the mean solar noon of 21 June at 40 N and 1500 m. check_clear_sky.py (README.md in the
   # case folder) works out IEEE Std 738-2012's flux for that sun and elevation and bounds the last column of both
-  # logs by it; at 75 E it is night and every flux is 0.
+  # logs by it, and compares the rating and the first temperature with the standard's balance; at 75 E it is night
+  # and every flux is 0.
   if(ERF_MOORDYN_USE_STUB)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
@@ -369,7 +370,12 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
       set(_cs_mpi "${ERF_SH_MPI_LAUNCHER}${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}")
       resolve_test_exe("" "${ERF_TEST_EXE}" _cs_exe)
       set(_cs_check "\"${Python3_EXECUTABLE}\" -I ${_cs_src}/check_clear_sky.py --deck Conductors_ClearSky.i")
-      foreach(_cs_case "Conductors_ClearSky||--sun-is up" "Conductors_ClearSkyAtNight|erf.rad_cons_lon=75|--lon 75 --sun-is down")
+      # Two more winds put the balance on its other branches: 0.40 m/s at 60 degrees to the span (the low-Reynolds
+      # forced convection of eq 9 and every term of the wind-angle factor), and still air (natural convection, eq 7). --branch
+      # asks that the named loss is the largest in every rating row
+      foreach(_cs_case "Conductors_ClearSky||--sun-is up" "Conductors_ClearSkyAtNight|erf.rad_cons_lon=75|--lon 75 --sun-is down"
+                       "Conductors_ClearSkyLightWind|'conductors.prescribed_velocity=0.2 0.35 0.'|--sun-is up --branch low_reynolds"
+                       "Conductors_ClearSkyStillAir|'conductors.prescribed_velocity=0. 0. 0.'|--sun-is up --branch natural")
         string(REPLACE "|" ";" _cs_parts "${_cs_case}")
         list(GET _cs_parts 0 _cs_name)
         list(GET _cs_parts 1 _cs_opts)

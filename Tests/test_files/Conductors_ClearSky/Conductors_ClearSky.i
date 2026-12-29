@@ -5,7 +5,7 @@
 # receives nearly all of IEEE Std 738-2012's flux for that altitude at the lines' elevation of 1500 m.
 # check_clear_sky.py recomputes that flux and bounds the logged one (README.md).
 #
-# The command line moves the longitude to put the run in the night (CTest variant).
+# The command line moves the longitude to put the run in the night, or sets a light or no wind (CTest variants).
 
 max_step = 10
 start_datetime = "2026-06-21 19:00:00"   # UTC

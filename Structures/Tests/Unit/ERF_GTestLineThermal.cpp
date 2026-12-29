@@ -59,7 +59,7 @@
 //     constant model or with another start of the run is refused by conductors.thermal.solar_model or start_datetime,
 //     a checkpoint from before the solar record is taken, and a restored model gives no rating before it has stepped.
 // AFirstStepInPlumeAirIsNamed: first_step_air_note() is empty for air within 20 K and names the hottest node and both
-//     temperatures beyond it; the conductor model prints it as a warning on such a first step, and not on a uniform one.
+//     temperatures beyond it, by its id where ids are given; the conductor model prints it as a warning on such a first step, and not on a uniform one.
 
 #include <cmath>
 #include <filesystem>
@@ -689,6 +689,13 @@ TEST(LineThermal, AFirstStepInPlumeAirIsNamed)
     EXPECT_NE(note.find("the first step's air is 500 C at member 1 of B and 29 C at the coldest member"), std::string::npos) << note;
     EXPECT_NE(note.find("conductors.thermal.surroundings_rate"), std::string::npos) << note;
     EXPECT_NE(first_step_air_note({{30.0, 50.5}}, {"A"}, "node").find("50.5 C at node 1 of A"), std::string::npos);
+    EXPECT_NE(note.find("before the fire reaches the lines"), std::string::npos) << note;
+    // with the entries' ids the sentence names the id, as the logs do, and the towers' advice names the towers
+    const std::string by_id = first_step_air_note({{30.0, 31.0}, {29.0, 500.0, 60.0}}, names, "member", {{7, 8}, {11, 12, 13}}, "towers");
+    EXPECT_NE(by_id.find("500 C at member 12 of B and"), std::string::npos) << by_id;
+    EXPECT_NE(by_id.find("before the fire reaches the towers"), std::string::npos) << by_id;
+    // ids that do not cover the entry leave its index
+    EXPECT_NE(first_step_air_note({{30.0, 31.0}, {29.0, 500.0}}, names, "member", {{7, 8}}).find("member 1 of B"), std::string::npos);
 
     // the conductor model prints it on a first step with a node in a plume, and not otherwise
     ConductorInputs in;

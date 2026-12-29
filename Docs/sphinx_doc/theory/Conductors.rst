@@ -3612,7 +3612,11 @@ all lines, the run prints a warning that names the hottest node and both
 temperatures; the heated tower members do the same over their members. Start
 such a run before the fire reaches the lines. Without a fire the air differs
 by 20 K only between lines more than about 2 km apart in height (3 km at
-6.5 K/km), and the warning can then be ignored.
+6.5 K/km), and the warning can then be ignored. The warning compares nodes
+with each other, so it says nothing when every node starts in heated air. A
+run whose nodes all start at 100 °C, with ambient air at 25 °C, rates the
+Drake conductor 12 % to 17 % low at the start and 6 % to 8 % low after
+6 h (emissivity 0.5 to 0.8, a limit of 100 °C, 0.61 m/s across, no sun).
 
 .. list-table::
    :header-rows: 1
@@ -3813,7 +3817,10 @@ What this setting leaves out:
   checkpoint holds the model and the start of the run, and a restart with
   another model (the logs' rows would change width) or another start (the sun
   would move) stops and names the key. A checkpoint written before the record
-  existed is not checked.
+  existed is not checked. ``erf.rad_cons_lat``, ``erf.rad_cons_lon``,
+  ``solar_atmosphere`` and the elevation are not in the checkpoint: a restart
+  that changes one of them runs on with the new value (the elevation also
+  sets the air density of the convection).
 * ``solar_flux`` is not used, and the run stops when it is set.
 * The heated tower members have no solar term with either setting.
 
@@ -4135,6 +4142,13 @@ Verification of the thermal model
        read from a deck: the last column of both logs lies between the standard's
        flux for that sun and elevation (1177 W/m\ :sup:`2`), worked out in the
        check script, and its part on an axis that slopes by 11°; at night it is 0.
+       The rating of every row and the first row's temperature are the
+       standard's balance with the row's air, wind and flux.
+   * - ``Conductors_ClearSkyLightWind``, ``Conductors_ClearSkyStillAir`` (CTests)
+     - The same deck with 0.40 m/s at 60° to the span, and with still air: the
+       same checks where the low-Reynolds forced loss with the wind-angle
+       factor, and the natural loss, are the largest (by 5 % at least, which
+       the check asks for).
    * - ``LineRatings_ClearSky``, ``LineRatings_ClearSkyIndustrial``, ``LineRatings_ClearSkyAtNight`` (CTests)
      - The route of ``LineRatings_Route`` with the clear sky by date: the logged
        flux of every span against a sun position worked out in the check script
