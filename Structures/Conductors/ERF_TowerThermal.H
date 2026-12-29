@@ -16,8 +16,9 @@
  * the JRC report's Fig. 2.4.7),
  * rho_a = 7850 kg/m^3, A the member's area, P_x the perimeter that exchanges heat with the air (the box
  * perimeter of EN 1993-1-2, k_sh times the section's perimeter), alpha_c the convection coefficient, eps
- * the steel's emissivity, T_a ERF's air temperature along the member, T_s the air temperature the member
- * had at the first step (its surroundings, as for the conductors), W the width that intercepts the fire's
+ * the steel's emissivity, T_a ERF's air temperature along the member, T_s the temperature of its surroundings
+ * (the member's air temperature at the first step, which then follows that air by at most
+ * conductors.thermal.surroundings_rate, as for the conductors), W the width that intercepts the fire's
  * radiation (the mean projected width of the section's convex hull, its perimeter over pi) and E the
  * fire's irradiance of ERF_LineThermal.H (point sources at each burning fire cell, projected on the
  * member's axis). The balance is stepped implicitly in the enthalpy (backward Euler), so the spike of c_a
@@ -76,6 +77,7 @@ struct TowerThermalSettings
     double emissivity{0.7};            //!< eps_m of the steel [-] (JRC EUR 26698 EN, 2.5.2.2); also its absorptivity
     double convection{25.0};           //!< alpha_c [W/(m^2 K)] (the standard fire's; JRC EUR 26698 EN, 2.5.2.2)
     double reduction_tolerance{0.01};  //!< rebuild a frame when a member's k_y or k_E moves by more than this fraction [-]
+    double surroundings_rate{5.0};     //!< conductors.thermal.surroundings_rate, the conductors' key [K/h] (follow_ambient())
 };
 
 /** The first problem with the settings (the key and its range), or an empty string. */
@@ -144,7 +146,8 @@ public:
     /**
      * Step every member's temperature over [time, time + dt] and rebuild a tower's frame when its members' reduction
      * factors have moved more than the tolerance. On the first call of a fresh start each member starts at its air
-     * temperature then (the steady state without the fire), which also becomes its surroundings' temperature.
+     * temperature then (the steady state without the fire), which also becomes its surroundings' temperature; on
+     * later calls the surroundings follow the air by at most surroundings_rate.
      * Aborts, naming the tower and member, when a member reaches 1200 C (EN 1993-1-2's steel keeps no strength).
      *
      * @param[in,out] frames  per tower, its frame model (set_temperature() is called on it)
@@ -158,7 +161,7 @@ public:
     /** Member m's temperature of tower t [C]. */
     double temperature (std::size_t t, std::size_t m) const { return m_T[t][m]; }
     const std::vector<double>& temperatures (std::size_t t) const { return m_T[t]; }
-    /** The temperature of the surroundings member m of tower t radiates to [C]: its air temperature at the first step. */
+    /** The temperature of the surroundings member m of tower t radiates to [C] in the last step (follow_ambient()). */
     double surroundings_temperature (std::size_t t, std::size_t m) const { return m_Ts[t][m]; }
     /** How many times tower t's frame has been rebuilt at its members' temperatures. */
     long rebuilds (std::size_t t) const { return m_rebuilds[t]; }

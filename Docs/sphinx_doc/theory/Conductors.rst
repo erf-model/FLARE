@@ -3563,11 +3563,32 @@ convective loss and :math:`q_r` the radiative loss, all in W/m. :math:`T_{a,n}`
 is the air temperature at the node, :math:`V_n` the wind speed there,
 :math:`\phi_n` the angle between the wind and the conductor's axis, and
 :math:`T_{s,n}` the temperature of the surroundings the conductor radiates to.
-IEEE 738 takes :math:`T_s = T_a`, the ambient air. Here :math:`T_{s,n}` is
-the node's air temperature at the first step and stays fixed: inside a hot
-plume the air is a poor emitter, and radiating to it as to a black enclosure
-would overstate the heating (by 873 W/m for a conductor at 100 °C in air at
-500 °C, more than the fire's own radiation in the test case below).
+IEEE 738 takes :math:`T_s = T_a`, the ambient air. Under a fire the air at the
+node can be a hot plume. The plume is a poor emitter, and radiating to it as to
+a black enclosure would overstate the heating (by 873 W/m for a conductor at
+100 °C in air at 500 °C, more than the fire's own radiation in the test case
+below). So :math:`T_{s,n}` starts at the node's air temperature of the first
+step and then moves toward the node's air temperature by at most
+:math:`r\,\Delta t` per step,
+
+.. math::
+   :label: lt-surroundings
+
+   T_{s,n}^{k+1} = T_{s,n}^{k} + \max\left[ -r\,\Delta t,\ \min\left( T_{a,n}^{k+1} - T_{s,n}^{k},\ r\,\Delta t \right) \right] ,
+
+where :math:`k` counts the steps, :math:`\Delta t` is the step and :math:`r`
+is ``conductors.thermal.surroundings_rate`` (5 K/h by default). The limit
+separates the two kinds of change by their speed. A day whose temperature
+follows a sine with a range :math:`\Delta T_d` changes by at most
+:math:`\pi\, \Delta T_d / 24` per hour: 2.6 K/h for a range of 20 K, and
+5 K/h for 38 K. The surroundings follow such a day. A plume raises the
+air by hundreds of kelvin within minutes, and the surroundings then move by
+:math:`r` times the plume's stay, 2.5 K for half an hour. Turbulence also
+changes the air at a node faster than :math:`r` for seconds at a time; the
+surroundings then follow its slower changes. When the air is
+within :math:`r\,\Delta t` of the surroundings, :math:`T_{s,n} = T_{a,n}`
+exactly. With :math:`r = 0` the surroundings keep the first step's air
+temperature for the whole run.
 
 .. list-table::
    :header-rows: 1
@@ -3759,11 +3780,20 @@ Five points on how to read it:
   turbulent wind the instantaneous rating varies faster than the conductor's
   temperature can follow. The lowest of many nodes in a gusty wind also lies below
   the rating in the mean wind. Average before comparing with an operator's rating.
-* The surroundings temperature :math:`T_{s,n}` stays at the first step's air
-  temperature. If the ambient air has warmed since then, the rating is too high:
-  after 30 K of warming (10 to 40 °C, no sun) by 2 to 6 % at 100 °C with
-  emissivity 0.5, and by 4 to 14 % at 75 °C with emissivity 0.8, most in calm
-  air. Sun raises the error further. If the air has cooled, the rating is too low.
+* The surroundings temperature :math:`T_{s,n}` follows the air by at most
+  ``surroundings_rate``, Eq. :eq:`lt-surroundings`. Air that changes faster,
+  a front or a downslope wind say, leaves the surroundings behind until they
+  catch up, and the rating is too high while the air is the warmer of the two.
+  After 2 h of warming at 10 K/h with the default 5 K/h the surroundings are
+  10 K behind, and the rating is too high by 0.7 to 2.2 % at 100 °C with
+  emissivity 0.5 and by 1.7 to 5.4 % at 75 °C with emissivity 0.8 (wind of
+  3 m/s across to calm, no sun). A run with such warming can raise the rate. A
+  plume that stays moves the surroundings by the rate times its stay, and they
+  take as long to return. With ``surroundings_rate = 0`` the surroundings keep
+  the first step's air temperature. After 30 K of warming (10 to 40 °C, no sun)
+  the rating is then too high by up to 6 % at 100 °C with emissivity 0.5, and by
+  up to 14 % at 75 °C with emissivity 0.8, both in calm air (2 % and 5 % in a
+  wind of 3 m/s across); sun raises the difference further.
 * :math:`T_{\max}` is the utility's operating limit, which is set by clearance
   and long-term loss of strength. Sag follows the span's mean temperature, so for
   clearance the lowest node's rating is on the safe side. :math:`T_{\max}` is not
@@ -3809,7 +3839,11 @@ temperature and reference length (``<chk>/conductors/thermal``). A restart
 restores them and sets the spans' lengths again, since MoorDyn-C's saved state
 holds the segment lengths but not the unstretched length. A checkpoint without
 them starts the temperatures afresh at the restart, and the spans' input lengths
-belong to those temperatures, or to ``reference_temperature`` when given. A run
+belong to those temperatures, or to ``reference_temperature`` when given. The
+surroundings then start at the air temperature of the restart; where a plume
+is over the line at that time they start too warm and return to the ambient
+air at ``surroundings_rate``. A restart may change ``surroundings_rate``: the
+surroundings continue from the checkpoint's temperatures at the new rate. A run
 without the thermal model that restarts from a
 checkpoint with them says so, its spans return to their input lengths, and
 ``conductor_temperature.dat`` of the earlier run is removed.
@@ -3916,6 +3950,19 @@ Verification of the thermal model
    * - ``LineThermal.TheConductorRadiatesToItsSurroundingsNotToThePlume``
      - Plume air at 500 °C with surroundings at 26.7 °C: the heat gain and a
        step against the independent calculation.
+   * - ``LineThermal.TheSurroundingsFollowTheAirByAtMostTheRate``
+     - Eq. :eq:`lt-surroundings` for air above, below and within reach of the
+       surroundings, and for a rate of 0.
+   * - ``LineThermal.TheSurroundingsFollowADayThatWarms``
+     - Air that warms from 10 to 40 °C at 4 K/h: the surroundings equal the air
+       at every step, and the span's rating at the end equals that of a run
+       started at 40 °C (1064.60 A against 1103.71 A with a rate of 0). Air
+       20 K colder within one step brings the surroundings down by 5 K/h ×
+       15 min. Restarts half way and after that step continue to the bit.
+   * - ``LineThermal.AStepInPlumeAirLeavesTheSurroundingsNearTheAmbientAir``
+     - After a first step in 30 °C air, 10 min of plume air at 500 °C move the
+       surroundings by 5 K/h × 10 min, and the step convects with the plume and
+       radiates to the surroundings; with a rate of 0 they stay at 30 °C.
    * - ``LineThermal.TheRatingMatchesTheIndependentCalculation``
      - :eq:`lt-rating` against the independent terms (:math:`10^{-8}` A): IEEE Std
        738-2023's 1025 A sample rating (4.6.1), wind across, along and at 30°,
@@ -4015,8 +4062,10 @@ absorptivity; the JRC report, section 2.5.2.2), :math:`\sigma` the Stefan-Boltzm
 the width that intercepts the fire's radiation and :math:`E_m` (W/m\ :sup:`2`)
 the fire's irradiance. The fourth powers are of absolute temperatures.
 :math:`T_{a,m}` is ERF's air temperature along the member and
-:math:`T_{s,m}` the temperature of the surroundings it radiates to: its air
-temperature at the first step, held fixed, as for the conductors.
+:math:`T_{s,m}` the temperature of the surroundings it radiates to. It starts
+at the member's air temperature of the first step and follows that air by at
+most ``conductors.thermal.surroundings_rate``, Eq. :eq:`lt-surroundings`, as for
+the conductors.
 
 The enthalpy is the integral of the specific heat of carbon steel of
 EN 1993-1-2 (its section 3.4.1.2, which the JRC report plots in Fig. 2.4.7),
@@ -4178,7 +4227,8 @@ continues with a warning: the members stay at their type's
 removed. A restart with the heating from a checkpoint without it (written
 before the heating was turned on) starts the member temperatures at the
 restart, at the air temperature then, which also becomes their surroundings'
-temperature, and writes a row at its first step. The ``tower_*`` settings
+temperature (it follows the air from there, and a restart may change
+``surroundings_rate``), and writes a row at its first step. The ``tower_*`` settings
 without ``conductors.thermal.towers`` are not read, and the run says so.
 
 Limitations
@@ -4250,7 +4300,9 @@ Verification of the towers' heating
        brings every member to its steady temperature and rebuilds the frame at
        them, which lowers its frequency; a warming below the tolerance leaves
        the frame but moves the members' checks to the new temperatures; the
-       checkpoint restores the temperatures to the bit.
+       checkpoint restores the temperatures to the bit. An hour in air 13.15 K
+       warmer moves the surroundings by 5 K (Eq. :eq:`lt-surroundings`), a
+       checkpoint then restores them, and a rate of 0 keeps them.
    * - ``Conductors_TowerFireHeating`` and its two-level variants (CTests, stub)
      - A 2e5 W/m\ :sup:`2` disc of 20 m radius under a generated 310-member
        tower for 300 s, passive coupling. An independent calculation
@@ -4468,8 +4520,9 @@ span's.
 What differs from the conductor model's ratings:
 
 * The surroundings are at the air's temperature at that time and point,
-  :math:`T_{s,n} = T_{a,n}`, as IEEE Std 738-2023 has it. The conductor model keeps
-  the first step's. The rating thus follows a day that warms, and nothing has to
+  :math:`T_{s,n} = T_{a,n}`, as IEEE Std 738-2023 has it. The conductor model
+  lets its surroundings follow the air at a limited rate, Eq.
+  :eq:`lt-surroundings`, which keeps a plume out of them. Here nothing has to
   be kept from step to step. In a fire's hot plume the conductor is taken to
   radiate to the plume, which it does not, so the rating there is too low
   (on the safe side).

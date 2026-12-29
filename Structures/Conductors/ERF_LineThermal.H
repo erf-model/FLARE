@@ -14,8 +14,10 @@
  * conductor absorbs from the fire, and the convective and radiative losses q_c and q_r to the air
  * around the node. T_a is ERF's air temperature at the node and V its wind there, so a plume that the
  * fire heats (erf.fire.coupling_type lagged or synchronous) heats the conductor by convection as well.
- * The conductor radiates to surroundings at the air temperature its node had at the first step, not to
- * the plume (hot air is a poor emitter: treating it as a black enclosure would overstate the heating).
+ * The conductor radiates to surroundings that start at the air temperature its node has at the first step and
+ * follow that air by at most conductors.thermal.surroundings_rate (follow_ambient()): the ambient air's changes
+ * over a day are followed, a plume's are not (hot air is a poor emitter: treating it as a black enclosure would
+ * overstate the heating).
  * The fire radiates from every burning fire cell as a point source of chi_r q'' dA at
  * conductors.thermal.source_height above the ground, radiating equally in every direction. The
  * balance is stepped implicitly (backward Euler) with the anchor level's step.
@@ -81,9 +83,9 @@ public:
     /**
      * Step every span node's temperature over [time, time + dt] and set each span's unstretched length to
      * its mean temperature (the lines step after this). On the first call of a fresh start each node starts
-     * at its steady temperature without the fire, its surroundings take the air temperature it has then, and
-     * the spans' reference temperatures (reference_temperature, or their mean steady temperature) and lengths
-     * are taken then. The fire's irradiance at each node comes from `sources` (fire_irradiance, with this
+     * at its steady temperature without the fire, its surroundings take the air temperature it has then (on later
+     * calls they follow the air by at most surroundings_rate), and the spans' reference temperatures
+     * (reference_temperature, or their mean steady temperature) and lengths are taken then. The fire's irradiance at each node comes from `sources` (fire_irradiance, with this
      * class's radiative fraction and cutoff); the air and the wind are held over the step.
      *
      * @param[in,out] lines  the lines (their node positions are read, their spans' lengths set)
@@ -112,7 +114,10 @@ public:
     double span_reference_length (std::size_t i, int k) const { return m_Lref[i][static_cast<std::size_t>(k)]; }
     /** The fire's irradiance [W/m^2] at node m of line i in the last step. */
     double node_irradiance (std::size_t i, unsigned m) const { return m_E[i][m]; }
-    /** The temperature of the surroundings node m of line i radiates to [C]: its air temperature at the first step. */
+    /**
+     * The temperature of the surroundings node m of line i radiates to [C] in the last step (follow_ambient());
+     * the strings' nodes keep the first step's.
+     */
     double surroundings_temperature (std::size_t i, unsigned m) const { return m_Ts[i][m]; }
     bool started () const { return m_started; }
 

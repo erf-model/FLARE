@@ -79,6 +79,7 @@ struct ThermalSettings
     double cutoff_radius{0.0};       //!< sources farther than this from a node are left out [m]; 0: none
     double elevation{0.0};           //!< the lines' elevation above sea level [m], for the air's density
     double solar_flux{0.0};          //!< the sun's flux on the conductor, normal to it [W/m^2]
+    double surroundings_rate{5.0};   //!< the fastest the surroundings' temperature follows the air's [K/h]; 0: it keeps the first step's
     double reference_temperature{0.0}; //!< the temperature at which the spans have their input lengths [C]
     bool   reference_temperature_given{false}; //!< not given: the spans' mean steady temperature at the first step
 };
@@ -127,6 +128,17 @@ struct SpanRating { double current{0.0}; unsigned node{0}; };
  */
 double implicit_step (const LineThermalProps& p, const ThermalSettings& s, double T_old, double dt,
                       double T_a, double T_s, double V, double phi, double E_fire, const std::string& where = std::string());
+
+/**
+ * The surroundings' temperature [C] after a step: T_s moved toward the air's temperature T_a by at most
+ * rate dt, and T_a itself once it is within that reach. The ambient air changes by a few K per hour and is
+ * followed; a fire's plume heats the air by hundreds of K within minutes and is not. A rate of 0 returns T_s.
+ *
+ * @param[in] T_s, T_a  the surroundings' temperature before the step and the air's temperature now [C]
+ * @param[in] rate      the fastest change [K/h] (conductors.thermal.surroundings_rate), >= 0
+ * @param[in] dt        the step [s]
+ */
+double follow_ambient (double T_s, double T_a, double rate, double dt);
 
 /** The angle [rad] between the wind and the conductor's axis (a unit vector), in [0, pi/2]; pi/2 in a calm. */
 double wind_angle (const std::array<double,3>& wind, const std::array<double,3>& axis);

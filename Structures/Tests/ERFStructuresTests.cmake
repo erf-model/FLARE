@@ -368,6 +368,9 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   add_test_abort(Conductors_Thermal_RangeAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
       Conductors_PrescribedWind.i "conductors.S1.absorptivity must be in .0, 1."
       "conductors.thermal_model=ieee738 conductors.S1.absorptivity=1.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
+  add_test_abort(Conductors_Thermal_SurroundingsRateAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
+      Conductors_PrescribedWind.i "conductors.thermal.surroundings_rate must be in .0, 3600. K/h"
+      "conductors.thermal_model=ieee738 conductors.thermal.surroundings_rate=-1 conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
   # The span ratings: without the thermal model, and a limit out of range
   add_test_abort(Conductors_Rating_NeedsModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
       Conductors_PrescribedWind.i "conductors.S1.max_operating_temperature needs conductors.thermal_model = ieee738"
@@ -871,7 +874,8 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                        Conductors_GustPrescribedWindAbort Conductors_GustDragOnFlowAbort Conductors_GustEventTimeAbort
                        Conductors_AnchorLevelMissingAbort Conductors_LineWidthNeedsDragAbort Conductors_TowerWidthAbort
                        Conductors_Thermal_UnknownModelAbort Conductors_Thermal_MissingPropertyAbort
-                       Conductors_Thermal_RangeAbort Conductors_Thermal_TowersNeedModelAbort
+                       Conductors_Thermal_RangeAbort Conductors_Thermal_SurroundingsRateAbort
+                       Conductors_Thermal_TowersNeedModelAbort
                        Conductors_Rating_NeedsModelAbort Conductors_Rating_RangeAbort
                        PROPERTIES LABELS "regression;conductors")
 endif()

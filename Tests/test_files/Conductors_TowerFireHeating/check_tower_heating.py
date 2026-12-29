@@ -10,8 +10,9 @@ SubDyn file, and frame_<tower>_members.dat, the members' angles), with no code s
    and the fire's irradiance there from the fire cells inside the prescribed heat disc (point sources of
    chi_r q'' dA at the source height within the cutoff, projected on the member's axis), both as Gauss means;
 3. each member's temperature from the air temperature at the first step, stepped with backward Euler in the
-   steel's enthalpy (EN 1993-1-2 section 3.4.1.2, integrated here numerically) against convection, radiation to the
-   first step's air and the absorbed fire radiation, for an equal-leg angle b x t: area t (2b - t), exchange
+   steel's enthalpy (EN 1993-1-2 section 3.4.1.2, integrated here numerically) against convection, radiation to
+   surroundings at the air's temperature (the still air keeps the first step's, so conductors.thermal.surroundings_rate
+   changes nothing here) and the absorbed fire radiation, for an equal-leg angle b x t: area t (2b - t), exchange
    perimeter 4b, intercepted width ((2 + sqrt 2) b + (2 - sqrt 2) t) / pi (the hull of the outline);
 4. when the frame is rebuilt: whenever a member's EN 1993-1-2 k_y or k_E (Table 3.1) has moved by more than the
    tolerance, relative to the larger of the two, from the frame's, which then takes the members' temperatures.

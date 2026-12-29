@@ -4603,6 +4603,7 @@ TEST(Conductors, TheThermalModelsStartAndRestartAreReported)
     // 20 K warmer than the reference: 0.038 % longer
     pt.remove("reference_temperature");
     pt.add("reference_temperature", 6.85);
+    pt.add("surroundings_rate", 5.0);
     out = start().second;
     EXPECT_EQ(out.find(change), std::string::npos) << out;
     EXPECT_NE(out.find(drop), std::string::npos) << out;
@@ -4616,7 +4617,7 @@ TEST(Conductors, TheThermalModelsStartAndRestartAreReported)
     EXPECT_FALSE(std::filesystem::exists(dir + "/conductor_temperature.dat")) << "the earlier run's rows are not this run's";
     const std::string unused = "WARNING not used without conductors.thermal_model = ieee738: ";
     EXPECT_NE(out.find(unused + "conductors.Tth.absorptivity, emissivity, heat_capacity, thermal_expansion\n"), std::string::npos) << out;
-    EXPECT_NE(out.find(unused + "conductors.thermal.reference_temperature\n"), std::string::npos) << out;
+    EXPECT_NE(out.find(unused + "conductors.thermal.surroundings_rate, reference_temperature\n"), std::string::npos) << out;
 #ifdef ERF_GTEST_HAS_FULL_DISK
     const std::string chk_full = dir + "/chk_full";
     std::filesystem::create_directories(chk_full);

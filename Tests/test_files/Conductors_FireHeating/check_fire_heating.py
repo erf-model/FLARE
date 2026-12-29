@@ -10,7 +10,8 @@ The script recomputes, from the deck's numbers alone (no code shared with ERF), 
    step's start (S1_nodes.dat);
 3. the node's temperature, from its steady temperature without the fire, stepped with backward Euler and
    the IEEE 738-2023 terms written out here (Joule heating with a linear resistance, forced and natural
-   convection, radiation to surroundings at the node's first air temperature), in still air;
+   convection, radiation to surroundings that start at the node's first air temperature and follow its air
+   by at most --surroundings-rate), in still air;
 4. from these, the hottest node's temperature, the span's mean (trapezoid) and reference temperatures, the
    thermal strain, and the sag at the end from the bundled MoorDyn stub's elastic parabola;
 5. the span's rating at --t-max in every row of conductor_rating.dat, with the fire's radiation and without it: the
@@ -93,6 +94,12 @@ def rating(a, Tmax, Ta, V, phi, E, Ts):
     return math.sqrt(q / R) if q > 0.0 else 0.0
 
 
+def follow(Ts, Ta, rate, dt):
+    """The surroundings' temperature after a step of dt [s]: toward the air's by at most rate [K/h] x dt."""
+    reach = rate * dt / 3600.0
+    return Ts + max(-reach, min(Ta - Ts, reach))
+
+
 def air_temperature(z):
     """The still, isentropic sounding (theta 300 K, 1000 hPa at z = 0) at height z [C]: T = theta - g z / c_p."""
     return 300.0 - 9.81 * z / 1004.5 - 273.15
@@ -167,6 +174,7 @@ def main():
     p.add_argument("--RT", type=float, nargs=2, default=[25.0, 75.0])
     p.add_argument("--solar", type=float, default=0.0)
     p.add_argument("--elev", type=float, default=0.0)
+    p.add_argument("--surroundings-rate", type=float, default=5.0, help="conductors.thermal.surroundings_rate [K/h]")
     p.add_argument("--expansion", type=float, default=1.93e-5)
     p.add_argument("--length", type=float, default=301.5)
     p.add_argument("--chord", type=float, default=300.0)
@@ -205,6 +213,9 @@ def main():
             Ts = list(Ta)
             Tref = (0.5 * (T[0] + T[-1]) + sum(T[1:-1])) / (nn - 1)
             T0 = list(T)
+        else:
+            # later steps: the surroundings follow the node's air (it changes as the span sags)
+            Ts = [follow(Ts[m], Ta[m], a.surroundings_rate, a.dt) for m in range(nn)]
         fire_on = not (n == 0 and a.fire_lags)
         E = [irradiance(a, cells, start[m], start[max(m - 1, 0)], start[min(m + 1, nn - 1)]) if fire_on else 0.0
              for m in range(nn)]

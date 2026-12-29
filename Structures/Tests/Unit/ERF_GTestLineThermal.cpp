@@ -32,15 +32,23 @@
 // TheWindsAngleToTheSpanAndTheReferenceTemperatureAreUsed: a wind along and across the span gives the steady
 //     temperatures of phi = 0 and 90 degrees; with reference_temperature the span starts at L (1 + alpha_T (Tbar - T_ref));
 //     a line named thermal is refused.
-// AStepInPlumeAirRadiatesToTheFirstStepsAir: after a first step in 30 C air, a step in 500 C air convects with 500 C and
-//     radiates to 30 C.
+// TheSurroundingsFollowTheAirByAtMostTheRate: follow_ambient moves T_s toward the air by rate dt, takes the air's value
+//     to the bit once within reach, and keeps T_s with a rate of 0.
+// TheSurroundingsFollowADayThatWarms: air that warms from 10 to 40 C at 4 K/h: the surroundings are the air's at every
+//     step and the rating at the end is that of a run started at 40 C (independent: 1064.60 A; 1103.71 A with a rate of
+//     0, which keeps 10 C); a restart half way continues to the bit; air 20 K colder within one step brings the
+//     surroundings down by 5 K/h x 15 min (independent rating for T_a 20, T_s 38.75); a restart then keeps them
+//     18.75 K above the air and continues to the bit.
+// AStepInPlumeAirLeavesTheSurroundingsNearTheAmbientAir: after a first step in 30 C air, 10 min in 500 C air convect with
+//     500 C and radiate to 30 + 5/6 C; the surroundings are back at 30 C 10 min after the plume; with a rate of 0 a
+//     step in 500 C air radiates to 30 C.
 // TheRatingMatchesTheIndependentCalculation: steady_rating against check_fire_heating.py's terms (IEEE 738-2023 4.6.1's 1025 A,
 //     wind across, along and at 30 degrees, sun and elevation, a fire, plume air with cooler surroundings), 0 where the
 //     weather alone heats the conductor past the limit, and no use of the line's own current.
 // TheRatingAsTheLinesCurrentGivesTheLimitBack: steady_temperature with the rating as the current returns T_max.
 // ASpanTakesItsWorstNodesRatingAndTheLogHoldsIt: a two-span line in a wind that differs by node: each span's rating is its
-//     lowest node's, with that node's number over the line; a fire moves it; the log's rows agree; warmer air still radiates to
-//     the first step's surroundings.
+//     lowest node's, with that node's number over the line; a fire moves it; the log's rows agree; after 6 h in air 30 K
+//     warmer the surroundings are the air's (independent rating for T_a 60, T_s 60).
 // OnlyTheLinesWithALimitAreRated: of two lines the one without a limit has no rows, the other its own limit's.
 
 #include <cmath>
@@ -323,6 +331,12 @@ TEST(LineThermal, EveryKeyIsRangeChecked)
     EXPECT_NE(with([] (ThermalSettings& s) { s.cutoff_radius = -1.0; }).find("cutoff_radius"), std::string::npos);
     EXPECT_NE(with([] (ThermalSettings& s) { s.elevation = 1.0e4; }).find("elevation"), std::string::npos);
     EXPECT_NE(with([] (ThermalSettings& s) { s.solar_flux = -1.0; }).find("solar_flux"), std::string::npos);
+    for (const double bad : {-0.1, 3600.5, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        EXPECT_NE(with([bad] (ThermalSettings& s) { s.surroundings_rate = bad; }).find("conductors.thermal.surroundings_rate"), std::string::npos) << bad;
+    }
+    EXPECT_EQ(with([] (ThermalSettings& s) { s.surroundings_rate = 0.0; }), "");
+    EXPECT_EQ(with([] (ThermalSettings& s) { s.surroundings_rate = 3600.0; }), "");
+    EXPECT_EQ(ThermalSettings{}.surroundings_rate, 5.0);
     EXPECT_NE(prop([] (LineThermalProps& p) { p.absorptivity = 1.1; }).find("conductors.S1.absorptivity"), std::string::npos);
     EXPECT_NE(prop([] (LineThermalProps& p) { p.emissivity = -0.1; }).find("conductors.S1.emissivity"), std::string::npos);
     EXPECT_NE(prop([] (LineThermalProps& p) { p.heat_capacity = 0.0; }).find("conductors.S1.heat_capacity"), std::string::npos);
@@ -505,7 +519,113 @@ TEST(LineThermal, TheWindsAngleToTheSpanAndTheReferenceTemperatureAreUsed)
               std::string::npos);
 }
 
-TEST(LineThermal, AStepInPlumeAirRadiatesToTheFirstStepsAir)
+TEST(LineThermal, TheSurroundingsFollowTheAirByAtMostTheRate)
+{
+    // T_s, T_a, rate [K/h], dt [s]: 5 K/h over an hour reaches 5 K, over 12 min 1 K
+    EXPECT_DOUBLE_EQ(follow_ambient(10.0, 40.0, 5.0, 3600.0), 15.0);
+    EXPECT_DOUBLE_EQ(follow_ambient(40.0, 10.0, 5.0, 3600.0), 35.0);
+    EXPECT_DOUBLE_EQ(follow_ambient(10.0, 40.0, 5.0, 720.0), 11.0);
+    EXPECT_DOUBLE_EQ(follow_ambient(10.0, 500.0, 3600.0, 1.0), 11.0);
+    // air within reach is taken as it is, to the bit
+    EXPECT_EQ(follow_ambient(10.0, 12.3, 5.0, 3600.0), 12.3);
+    EXPECT_EQ(follow_ambient(10.0, 15.0, 5.0, 3600.0), 15.0);
+    EXPECT_EQ(follow_ambient(10.0, 7.7, 5.0, 3600.0), 7.7);
+    EXPECT_EQ(follow_ambient(10.0, 10.0, 5.0, 3600.0), 10.0);
+    // a rate of 0 keeps the surroundings
+    EXPECT_EQ(follow_ambient(10.0, 40.0, 0.0, 3600.0), 10.0);
+    EXPECT_EQ(follow_ambient(10.0, -40.0, 0.0, 1.0e9), 10.0);
+}
+
+TEST(LineThermal, TheSurroundingsFollowADayThatWarms)
+{
+    ConductorInputs in;
+    in.air_density = 1.2;
+    in.diagnostics_dir = (scratch() / "day").string();
+    std::filesystem::create_directories(in.diagnostics_dir);
+    LineInputs s;
+    s.name = "D1";
+    s.end_a = {{100.0, 500.0, 30.0}};
+    s.end_b = {{400.0, 500.0, 30.0}};
+    s.lengths = {301.5}; s.diameter = D; s.mass_per_length = 1.628; s.axial_stiffness = 3.0e7;
+    s.output_root = in.diagnostics_dir + "/D1";
+    std::vector<std::unique_ptr<ConductorLine>> lines;
+    lines.push_back(std::make_unique<ConductorLine>(s, in, 9.81, in.diagnostics_dir + "/D1.moordyn.txt"));
+    const unsigned nn = lines[0]->num_nodes(), nk = lines[0]->num_kinematics_points();
+    // 0.61 m/s across the span (V: the value the model sees, which a single-precision Real rounds)
+    std::vector<std::vector<amrex::Real>> wind{std::vector<amrex::Real>(3 * nk, 0.0)};
+    for (unsigned m = 0; m < nk; ++m) { wind[0][3*m+1] = amrex::Real(0.61); }
+    const double V = static_cast<double>(amrex::Real(0.61));
+    const double tol = (sizeof(amrex::Real) == 8) ? 1e-6 : 1e-3;
+    LineThermalProps p = drake();
+    p.max_operating_temperature = 100.0;
+    p.max_operating_temperature_given = true;
+    const ThermalSettings follow;                    // 5 K/h
+    ThermalSettings keep;
+    keep.surroundings_rate = 0.0;
+    LineThermal th(follow, {"D1"}, {p}, in.diagnostics_dir), th0(keep, {"D1"}, {p}, in.diagnostics_dir);
+    auto air = [nn] (double T) { return std::vector<std::vector<double>>{std::vector<double>(nn, T)}; };
+    // the air warms from 10 to 40 C by 1 K every 15 min (4 K/h): the surroundings are the air's at every step
+    const double dt = 900.0;
+    const std::string chk = (scratch() / "day_chk").string();
+    std::filesystem::create_directories(chk);
+    std::unique_ptr<LineThermal> back;
+    for (int n = 0; n <= 30; ++n) {
+        const double Ta = 10.0 + n;
+        th.advance(n * dt, dt, lines, wind, air(Ta), {}, 0.0, {{0.0, 0.0}}, false);
+        th0.advance(n * dt, dt, lines, wind, air(Ta), {}, 0.0, {{0.0, 0.0}}, false);
+        if (back) { back->advance(n * dt, dt, lines, wind, air(Ta), {}, 0.0, {{0.0, 0.0}}, false); }
+        for (unsigned m = 0; m < nn; ++m) {
+            ASSERT_EQ(th.surroundings_temperature(0, m), Ta) << "step " << n << ", node " << m;
+            ASSERT_EQ(th0.surroundings_temperature(0, m), 10.0) << "step " << n << ", node " << m;
+        }
+        // a restart half way carries the surroundings on
+        if (n == 12) {
+            th.write_checkpoint(chk);
+            back = std::make_unique<LineThermal>(follow, std::vector<std::string>{"D1"}, std::vector<LineThermalProps>{p}, in.diagnostics_dir);
+            back->restore(chk, lines);
+            ASSERT_TRUE(back->started());
+        }
+    }
+    // the rating at 40 C is that of a run started at 40 C (independent: T_max 100, T_a 40, T_s 40, 0.61 m/s across);
+    // with the first step's surroundings (T_s 10) it is 39 A higher
+    EXPECT_NEAR(th.span_rating(0, 0, false, lines).current, 1064.6024174553754, tol);
+    EXPECT_NEAR(th0.span_rating(0, 0, false, lines).current, 1103.7059125541296, tol);
+    LineThermal at40(follow, {"D1"}, {p}, in.diagnostics_dir);
+    at40.advance(0.0, dt, lines, wind, air(40.0), {}, 0.0, {{0.0, 0.0}}, false);
+    EXPECT_EQ(th.span_rating(0, 0, false, lines).current, at40.span_rating(0, 0, false, lines).current);
+    for (unsigned m = 0; m < nn; ++m) {
+        EXPECT_EQ(back->surroundings_temperature(0, m), th.surroundings_temperature(0, m)) << m;
+        EXPECT_EQ(back->temperature(0, m), th.temperature(0, m)) << m;
+    }
+    // a front: 20 K colder within one step. The surroundings come down by 5 K/h x 15 min and the rating is that of
+    // T_a 20, T_s 38.75
+    const double T_before = th.temperature(0, nn / 2);
+    th.advance(31 * dt, dt, lines, wind, air(20.0), {}, 0.0, {{0.0, 0.0}}, false);
+    back->advance(31 * dt, dt, lines, wind, air(20.0), {}, 0.0, {{0.0, 0.0}}, false);
+    for (unsigned m = 0; m < nn; ++m) {
+        EXPECT_DOUBLE_EQ(th.surroundings_temperature(0, m), 38.75) << m;
+        EXPECT_EQ(back->surroundings_temperature(0, m), th.surroundings_temperature(0, m)) << m;
+        EXPECT_EQ(back->temperature(0, m), th.temperature(0, m)) << m;
+    }
+    EXPECT_NEAR(th.span_rating(0, 0, false, lines).current, 1195.6277743705239, tol);
+    EXPECT_NEAR(th.temperature(0, nn / 2), implicit_step(p, follow, T_before, dt, 20.0, 38.75, V, 0.5 * pi, 0.0), 1e-9);
+    // a restart now, with the surroundings 18.75 K above the air: they are restored, not taken from the air again
+    const std::string chk2 = (scratch() / "day_chk2").string();
+    std::filesystem::create_directories(chk2);
+    th.write_checkpoint(chk2);
+    LineThermal late(follow, {"D1"}, {p}, in.diagnostics_dir);
+    late.restore(chk2, lines);
+    EXPECT_EQ(late.surroundings_temperature(0, nn / 2), 38.75);
+    th.advance(32 * dt, dt, lines, wind, air(20.0), {}, 0.0, {{0.0, 0.0}}, false);
+    late.advance(32 * dt, dt, lines, wind, air(20.0), {}, 0.0, {{0.0, 0.0}}, false);
+    for (unsigned m = 0; m < nn; ++m) {
+        EXPECT_DOUBLE_EQ(th.surroundings_temperature(0, m), 37.5) << m;
+        EXPECT_EQ(late.surroundings_temperature(0, m), th.surroundings_temperature(0, m)) << m;
+        EXPECT_EQ(late.temperature(0, m), th.temperature(0, m)) << m;
+    }
+}
+
+TEST(LineThermal, AStepInPlumeAirLeavesTheSurroundingsNearTheAmbientAir)
 {
     ConductorInputs in;
     in.air_density = 1.2;
@@ -521,15 +641,29 @@ TEST(LineThermal, AStepInPlumeAirRadiatesToTheFirstStepsAir)
     lines.push_back(std::make_unique<ConductorLine>(s, in, 9.81, in.diagnostics_dir + "/P1.moordyn.txt"));
     const unsigned nn = lines[0]->num_nodes(), nk = lines[0]->num_kinematics_points();
     const std::vector<std::vector<amrex::Real>> calm{std::vector<amrex::Real>(3 * nk, 0.0)};
-    ThermalSettings ts;
-    LineThermal th(ts, {"P1"}, {drake()}, in.diagnostics_dir);
+    const ThermalSettings ts;                        // 5 K/h
+    ThermalSettings keep;
+    keep.surroundings_rate = 0.0;
+    LineThermal th(ts, {"P1"}, {drake()}, in.diagnostics_dir), th0(keep, {"P1"}, {drake()}, in.diagnostics_dir);
     th.advance(0.0, 1.0, lines, calm, {std::vector<double>(nn, 30.0)}, {}, 0.0, {{0.0, 0.0}}, false);
+    th0.advance(0.0, 1.0, lines, calm, {std::vector<double>(nn, 30.0)}, {}, 0.0, {{0.0, 0.0}}, false);
     const double T1 = th.temperature(0, nn / 2);
-    // the plume arrives: the air at the node is 500 C, the surroundings stay at the first step's 30 C
-    th.advance(1.0, 1.0, lines, calm, {std::vector<double>(nn, 500.0)}, {}, 0.0, {{0.0, 0.0}}, false);
+    EXPECT_EQ(th0.temperature(0, nn / 2), T1);
+    // the plume arrives and stays 10 min: the air at the node is 500 C, the surroundings move by 5 K/h x 10 min
+    th.advance(1.0, 600.0, lines, calm, {std::vector<double>(nn, 500.0)}, {}, 0.0, {{0.0, 0.0}}, false);
+    const double Ts = 30.0 + 5.0 / 6.0;
+    EXPECT_DOUBLE_EQ(th.surroundings_temperature(0, nn / 2), Ts);
+    EXPECT_NEAR(th.temperature(0, nn / 2), implicit_step(drake(), ts, T1, 600.0, 500.0, Ts, 0.0, 0.5 * pi, 0.0), 1e-9);
+    EXPECT_GT(std::abs(th.temperature(0, nn / 2) - implicit_step(drake(), ts, T1, 600.0, 500.0, 500.0, 0.0, 0.5 * pi, 0.0)), 0.1)
+        << "radiating to the plume air would differ";
+    // the plume leaves: the surroundings return to the air's 30 C within the next 10 min
+    th.advance(601.0, 600.0, lines, calm, {std::vector<double>(nn, 30.0)}, {}, 0.0, {{0.0, 0.0}}, false);
     EXPECT_EQ(th.surroundings_temperature(0, nn / 2), 30.0);
-    EXPECT_NEAR(th.temperature(0, nn / 2), implicit_step(drake(), ts, T1, 1.0, 500.0, 30.0, 0.0, 0.5 * pi, 0.0), 1e-12);
-    EXPECT_GT(std::abs(th.temperature(0, nn / 2) - implicit_step(drake(), ts, T1, 1.0, 500.0, 500.0, 0.0, 0.5 * pi, 0.0)), 0.1)
+    // surroundings_rate = 0: the surroundings stay at the first step's 30 C
+    th0.advance(1.0, 1.0, lines, calm, {std::vector<double>(nn, 500.0)}, {}, 0.0, {{0.0, 0.0}}, false);
+    EXPECT_EQ(th0.surroundings_temperature(0, nn / 2), 30.0);
+    EXPECT_NEAR(th0.temperature(0, nn / 2), implicit_step(drake(), keep, T1, 1.0, 500.0, 30.0, 0.0, 0.5 * pi, 0.0), 1e-12);
+    EXPECT_GT(std::abs(th0.temperature(0, nn / 2) - implicit_step(drake(), keep, T1, 1.0, 500.0, 500.0, 0.0, 0.5 * pi, 0.0)), 0.1)
         << "radiating to the plume air would differ";
 }
 
@@ -656,11 +790,12 @@ TEST(LineThermal, ASpanTakesItsWorstNodesRatingAndTheLogHoldsIt)
     EXPECT_EQ(name, "R1"); EXPECT_EQ(span, 1); EXPECT_EQ(Tm, 100.0); EXPECT_EQ(at, f1.node); EXPECT_EQ(at0, n1.node);
     EXPECT_NEAR(I, f1.current, 1e-5); EXPECT_NEAR(I0, n1.current, 1e-5);
     EXPECT_NEAR(Ta, 30.0, 1e-8); EXPECT_NEAR(V, 6.0, 1e-8); EXPECT_NEAR(ang, 90.0, 1e-3); EXPECT_GT(E, 1.0e3);
-    // warmer air at 60 C, the surroundings still at the first step's 30 C (pin: T_a 60, T_s 30, 3 m/s across)
-    th.advance(2.0, 1.0, lines, wind, {std::vector<double>(nn, 60.0)}, {}, 0.0, {{0.0, 0.0}}, false);
+    // warmer air at 60 C for 6 h: the surroundings have followed it at 5 K/h (pin: T_a 60, T_s 60, 3 m/s across)
+    th.advance(2.0, 21600.0, lines, wind, {std::vector<double>(nn, 60.0)}, {}, 0.0, {{0.0, 0.0}}, false);
+    EXPECT_EQ(th.surroundings_temperature(0, worst0), 60.0);
     const SpanRating w0 = th.span_rating(0, 0, true, lines);
     EXPECT_EQ(w0.node, worst0);
-    EXPECT_NEAR(w0.current, 1305.6492209485032, 1e-3);
+    EXPECT_NEAR(w0.current, 1265.5908938559314, 1e-3);
 }
 
 TEST(LineThermal, OnlyTheLinesWithALimitAreRated)
