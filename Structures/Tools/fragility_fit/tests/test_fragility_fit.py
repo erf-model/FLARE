@@ -9,7 +9,8 @@ dynamic structural analysis", Earthquake Spectra 31(1), 579-599, doi:10.1193/021
 ByHand: fits whose answer follows from the normal distribution's values Phi(0) = 1/2 and
 Phi(1) = 0.8413447461, and a brute-force search of the likelihood that shares no code with the
 tool's optimiser. Table: the stored tables ensemble.csv and two_stripes.csv through the command.
-Refused: every plan key out of range.
+Refused: every plan key out of range. Types: tables written out in the test, whose pooled fractions
+(1/4 and 3/4, 1/2 and 3/4) give the fit from the normal quartile 0.6744897502.
 """
 import contextlib
 import csv
@@ -612,7 +613,7 @@ class DamageStates(Case):
                                                     capacity={"conductor": {"cov": 0.1}}))
         self.assertEqual((code, err), (0, ""))
         self.assertIn("NOTE the damage states are the runs' own outcomes, at the nominal capacities; capacity applies "
-                      "to the component and group curves only", out)
+                      "to the component, group and type curves only", out)
         self.assertEqual([p["exceedances"] for p in self.table("fragility_points.csv") if p["curve"] == "DS1"],
                          ["2", "3", "4"])
 
@@ -663,11 +664,193 @@ class DamageStates(Case):
                "...", damage=damage_text(breaks="no"))
         refuse("damage_states: DS3 needs every member's record, but 12 member(s) have no tower_failures.dat",
                damage=damage_text(towers="no"), damage_states=ds(states=["DS3"], cascade_towers=None))
-        refuse("damage_states: DS1 is also the name of a component or group", groups={"DS1": {"kinds": ["conductor"]}})
+        refuse("damage_states: DS1 is also the name of a component, group or type", groups={"DS1": {"kinds": ["conductor"]}})
+        refuse("damage_states: DS1 is also the name of a component, group or type", types={"DS1": {"kinds": ["conductor"]}})
         refuse("damage_states: ", damage=damage_text().replace("towers_lost", "towers"))
         refuse("damage_states: line 2 of", damage=damage_text().replace(",yes,0\n", ",maybe,0\n", 1))
         refuse("has a negative towers_lost", damage=damage_text().replace(",yes,0\n", ",yes,-1\n", 1))
         refuse("is listed twice", damage=damage_text() + damage_text().splitlines()[1] + "\n")
+
+
+QUARTILE = 0.6744897502     # Phi(QUARTILE) = 3/4
+TYPE_HEADER = "member,stripe,nominal_direction,seed,kind,component,peak_ratio,peak_speed,max_speed\n"
+
+
+def type_table(outcomes, winds=None, kinds=None, directions=None, peaks=None):
+    """A demand table of four members, two at 20 and two at 30 m/s: outcomes = {component: four 0 or 1 (None for a
+    component the member does not hold)}, a peak ratio of 1.2 or 0.8; winds = {component: its four recorded winds},
+    the stripe when left out (None for a wind the run did not record); peaks = the same for the wind at the peak
+    demand, which is the recorded wind when left out."""
+    text = TYPE_HEADER
+    for i, stripe in enumerate((20, 20, 30, 30)):
+        d = 0 if directions is None else directions[i]
+        for name, ys in outcomes.items():
+            if ys[i] is None:
+                continue
+            x = stripe if winds is None or name not in winds else winds[name][i]
+            x = "" if x is None else "%g" % x
+            xp = x if peaks is None or name not in peaks else "%g" % peaks[name][i]
+            text += "m%d,%d,%g,%d,%s,%s,%s,%s,%s\n" % (i + 1, stripe, d, i % 2 + 1, (kinds or {}).get(name, "conductor"),
+                                                      name, "1.2" if ys[i] else "0.8", xp, x)
+    return text
+
+
+# L1_S1 alone separates (0 of 2, then 2 of 2) and L2_S1 alone does not rise (1 of 2 at both winds); pooled they
+# give 1 of 4 at 20 m/s and 3 of 4 at 30 m/s. L3_S1 and L4_S1 pooled give 2 of 4 and 3 of 4.
+FOUR_SPANS = {"L1_S1": (0, 0, 1, 1), "L2_S1": (1, 0, 1, 0), "L3_S1": (1, 0, 1, 1), "L4_S1": (0, 1, 1, 0)}
+TWO_TYPES = {"drake": {"components": "^L[12]_"}, "finch": {"components": "^L[34]_"}}
+
+
+class Types(Case):
+    def typed(self, text, **keys):
+        path = self.plan(**keys)      # copies a stored table, which the next lines replace
+        with open(os.path.join(self.tmp, "ensemble.csv"), "w") as f:
+            f.write(text)
+        code, out, err = self.call(path)
+        rows = {(r["curve"], r["direction"]): r for r in self.table("fragility_curves.csv")} if code == 0 else {}
+        return code, out, err, rows
+
+    def test_two_lines_of_one_type_pool_and_two_types_give_two_curves(self):
+        code, out, err, rows = self.typed(type_table(FOUR_SPANS), intensity="stripe", types=TWO_TYPES,
+                                          groups={"drake_line": {"components": "^L[12]_"}})
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(sorted(k[0] for k in rows), ["L1_S1", "L2_S1", "L3_S1", "L4_S1", "drake", "drake_line", "finch"])
+        # neither span of the first type has a curve of its own
+        self.assertEqual(rows["L1_S1", "all"]["status"], "separated")
+        self.assertNotEqual(rows["L2_S1", "all"]["status"], "fitted")
+        # Phi(ln(20 / theta) / beta) = 1/4 and Phi(ln(30 / theta) / beta) = 3/4: theta = sqrt(20 x 30)
+        drake = rows["drake", "all"]
+        self.assertEqual((drake["kind"], drake["intensity"], drake["members"], drake["exceedances"], drake["status"]),
+                         ("type", "stripe", "8", "4", "fitted"))
+        self.assertAlmostEqual(float(drake["theta"]), math.sqrt(600.0), places=5)
+        self.assertAlmostEqual(float(drake["beta"]), LN_1P5 / (2.0 * QUARTILE), places=6)
+        # 1/2 at 20 m/s and 3/4 at 30 m/s: theta = 20
+        finch = rows["finch", "all"]
+        self.assertEqual((finch["members"], finch["exceedances"], finch["status"]), ("8", "5", "fitted"))
+        self.assertAlmostEqual(float(finch["theta"]), 20.0, places=5)
+        self.assertAlmostEqual(float(finch["beta"]), LN_1P5 / QUARTILE, places=6)
+        # a group of the same two spans is another question (any of them exceeding: 1 of 2, then 2 of 2)
+        self.assertEqual((rows["drake_line", "all"]["members"], rows["drake_line", "all"]["exceedances"],
+                          rows["drake_line", "all"]["status"]), ("4", "3", "separated"))
+        self.assertIn("NOTE type drake pools 2 conductor component(s): L1_S1, L2_S1", out)
+        self.assertIn("NOTE type finch pools 2 conductor component(s): L3_S1, L4_S1", out)
+        points = [(p["stripe"], p["members"], p["exceedances"], p["fraction"])
+                  for p in self.table("fragility_points.csv") if p["curve"] == "drake"]
+        self.assertEqual(points, [("20", "4", "1", "0.25"), ("30", "4", "3", "0.75")])
+        # without the types the same table gives the component curves only
+        code, out, err, rows = self.typed(type_table(FOUR_SPANS), intensity="stripe")
+        self.assertEqual(sorted(k[0] for k in rows), ["L1_S1", "L2_S1", "L3_S1", "L4_S1"])
+        self.assertNotIn("NOTE type", out)
+
+    def test_each_observation_stands_at_its_own_recorded_wind(self):
+        winds = {"A": (18, 22, 28, 32), "B": (19, 23, 29, 33), "A_end": (18, 22, 28, 32)}
+        outcomes = {"A": (0, 1, 0, 1), "B": (0, 0, 1, None), "A_end": (1, 1, 1, 1)}
+        code, out, err, rows = self.typed(type_table(outcomes, winds, {"A_end": "hardware"}),
+                                          types={"wire": {"kinds": ["conductor"]}})
+        self.assertEqual((code, err), (0, ""))
+        wire = rows["wire", "all"]
+        # member m4 holds no B: a type does not need every component in every member. The hardware is another kind.
+        self.assertEqual((wire["intensity"], wire["members"], wire["exceedances"], wire["status"]),
+                         ("max_speed", "7", "3", "fitted"))
+        data = [(18, 0), (19, 0), (22, 1), (23, 0), (28, 0), (29, 1), (32, 1)]
+
+        def loglik(theta, beta):
+            total = 0.0
+            for x, y in data:
+                q = min(max(0.5 * math.erfc(-math.log(x / theta) / beta / math.sqrt(2.0)), 1.0e-300), 1.0 - 1.0e-16)
+                total += math.log(q) if y else math.log(1.0 - q)
+            return total
+        best = max((loglik(20.0 + 0.02 * i, 0.05 + 0.005 * j), 20.0 + 0.02 * i, 0.05 + 0.005 * j)
+                   for i in range(600) for j in range(300))
+        self.assertAlmostEqual(float(wire["theta"]), best[1], delta=0.03)
+        self.assertAlmostEqual(float(wire["beta"]), best[2], delta=0.006)
+        points = [(p["stripe"], p["members"], p["mean_intensity"], p["exceedances"])
+                  for p in self.table("fragility_points.csv") if p["curve"] == "wire"]
+        self.assertEqual(points, [("20", "4", "20.5", "1"), ("30", "3", "29.66666667", "2")])
+        # an observation without the chosen wind is left out and named with its member and component
+        winds["A"] = (None, 22, 28, 32)
+        code, out, err, rows = self.typed(type_table(outcomes, winds, {"A_end": "hardware"}),
+                                          types={"wire": {"kinds": ["conductor"]}})
+        self.assertEqual(rows["wire", "all"]["members"], "6")
+        self.assertIn("NOTE wire (direction all): 1 observation(s) recorded no max_speed and are left out: m1/A", out)
+        # a type holds one kind: the expression for the span A also matches the hardware at its end
+        code, _, err, _ = self.typed(type_table(outcomes, winds, {"A_end": "hardware"}), types={"a": {"components": "^A"}})
+        self.assertEqual(code, 2)
+        self.assertIn("types: a matches components of 2 kinds (conductor: A, hardware: A_end); a type holds one kind", err)
+
+    def test_the_three_winds_and_a_type_without_one(self):
+        # one span whose stripe, recorded wind and wind at the peak demand all differ: at the 20 m/s stripe the
+        # means are 20, (18 + 23) / 2 and (16 + 22) / 2
+        outcomes, winds, peaks = {"A": (0, 1, 0, 1)}, {"A": (18, 23, 28, 32)}, {"A": (16, 22, 27, 33)}
+        for intensity, mean in (("stripe", "20"), ("max_speed", "20.5"), ("peak_speed", "19")):
+            code, _, _, rows = self.typed(type_table(outcomes, winds, peaks=peaks), intensity=intensity,
+                                          types={"wire": {"components": "^A$"}})
+            self.assertEqual((code, rows["wire", "all"]["intensity"]), (0, intensity))
+            first = [p for p in self.table("fragility_points.csv") if p["curve"] == "wire"][0]
+            self.assertEqual((first["stripe"], first["mean_intensity"]), ("20", mean))
+        # no observation recorded the wind: a row without a fit, as for a component
+        code, out, _, rows = self.typed(type_table(outcomes, {"A": (None, None, None, None)}),
+                                        types={"wire": {"components": "^A$"}})
+        self.assertEqual((code, rows["wire", "all"]["members"], rows["wire", "all"]["status"]), (0, "0", "no_intensity"))
+        self.assertIn("NOTE wire (direction all): 4 observation(s) recorded no max_speed", out)
+        # the note names the first five components of a type
+        six = {"C%d" % i: (0, 0, 1, 1) for i in range(1, 7)}
+        code, out, _, rows = self.typed(type_table(six), types={"all_spans": {"kinds": ["conductor"]}})
+        self.assertEqual((code, rows["all_spans", "all"]["members"]), (0, "24"))
+        self.assertIn("NOTE type all_spans pools 6 conductor component(s): C1, C2, C3, C4, C5, ...", out)
+
+    def test_by_direction_and_a_capacity_distribution(self):
+        code, _, _, rows = self.typed(type_table(FOUR_SPANS, directions=(0, 90, 0, 90)), intensity="stripe",
+                                      by_direction=True, types=TWO_TYPES)
+        self.assertEqual(code, 0)
+        # per direction one member at each wind: drake has 1 of 2 then 2 of 2 at 0 degrees, 0 of 2 then 1 of 2 at 90
+        self.assertEqual([(d, rows["drake", d]["members"], rows["drake", d]["exceedances"]) for d in ("0", "90")],
+                         [("0", "4", "3"), ("90", "4", "1")])
+        self.assertNotIn(("drake", "all"), rows)
+        # with a capacity distribution an observation is a probability: peak ratio 1.2 or 0.8 against zeta = 0.2
+        cap = {"cov": math.sqrt(math.exp(0.04) - 1.0), "mean_factor": math.exp(0.02)}
+        code, _, _, rows = self.typed(type_table(FOUR_SPANS), intensity="stripe", types=TWO_TYPES,
+                                      capacity={"conductor": cap})
+        hi, lo = (0.5 * math.erfc(-math.log(r) / 0.2 / math.sqrt(2.0)) for r in (1.2, 0.8))
+        self.assertAlmostEqual(float(rows["drake", "all"]["exceedances"]), 4 * hi + 4 * lo, places=8)
+        self.assertAlmostEqual(float(rows["finch", "all"]["exceedances"]), 5 * hi + 3 * lo, places=8)
+
+    def test_the_spread_of_a_pooled_type_is_named_as_too_narrow(self):
+        code, out, _, rows = self.typed(type_table(FOUR_SPANS), intensity="stripe", resamples=40,
+                                        types=TWO_TYPES)
+        self.assertEqual(code, 0)
+        self.assertIn("NOTE drake (direction all): its 8 observations come from 4 member(s)", out)
+        self.assertNotEqual(rows["drake", "all"]["theta_sd"], "")
+        # a type of one component has one observation per member: nothing to name
+        outcomes = {"A": (0, 1, 0, 1), "B": (0, 0, 1, 1)}
+        winds = {"A": (18, 22, 28, 32), "B": (19, 23, 29, 33)}
+        code, out, _, rows = self.typed(type_table(outcomes, winds), resamples=40, types={"a_only": {"components": "^A$"}})
+        self.assertEqual((code, rows["a_only", "all"]["status"]), (0, "fitted"))
+        self.assertNotIn("observations come from", out)
+
+    def test_refused(self):
+        for expect, keys in (
+                ("types must be an object", {"types": ["drake"]}),
+                ("types: 'a,b' is not a usable type name", {"types": {"a,b": {"components": "^L1"}}}),
+                ("types: '  ' is not a usable type name", {"types": {"  ": {"components": "^L1"}}}),
+                ("types: drake needs \"components\"", {"types": {"drake": {}}}),
+                ("types: drake needs \"components\"", {"types": {"drake": {"component": "^L1"}}}),
+                ("types: drake.components must be a regular expression, got \"(\"", {"types": {"drake": {"components": "("}}}),
+                ("types: drake.kinds must be a list of", {"types": {"drake": {"kinds": ["pole"]}}}),
+                ("types: drake.kinds must be a list of", {"types": {"drake": {"kinds": []}}}),
+                ("types: drake matches no component of the table", {"types": {"drake": {"components": "^L9"}}}),
+                ("types: drake matches no component of the table",
+                 {"types": {"drake": {"components": "^L1", "kinds": ["member"]}}}),
+                ("types: the type name 'L1_S1' is also a component's name", {"types": {"L1_S1": {"components": "^L1"}}}),
+                ("types: 'drake' is also a group's name",
+                 {"types": {"drake": {"components": "^L1"}}, "groups": {"drake": {"components": "^L1"}}}),
+                ("types: the component L2_S1 (conductor) is in the types drake and finch; a component has one type",
+                 {"types": {"drake": {"components": "^L[12]_"}, "finch": {"components": "^L[234]_"}}})):
+            with self.subTest(expect=expect):
+                code, _, err, _ = self.typed(type_table(FOUR_SPANS), **keys)
+                self.assertEqual(code, 2, err)
+                self.assertIn(expect, err)
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "fragility")), "a refused plan writes nothing")
 
 
 class Refused(Case):

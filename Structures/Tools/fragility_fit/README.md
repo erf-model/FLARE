@@ -4,7 +4,7 @@
 
 `fragility_fit.py` fits wind fragility curves to the table an ensemble of conductor runs gathers
 (`demand_table_all.csv` of `Structures/Tools/fragility_ensemble`). For every component, and for
-every group of components named in the plan, it estimates the median wind speed and the
+every group and every type of components named in the plan, it estimates the median wind speed and the
 dispersion of the lognormal fragility function
 
     P(exceedance | V = x) = Phi(ln(x / theta) / beta)
@@ -18,7 +18,7 @@ equations.
 
 - `fragility_fit.py`: the tool.
 - `tests/test_fragility_fit.py`: the tests, with two stored demand tables (`tests/ensemble.csv`,
-  `tests/two_stripes.csv`).
+  `tests/two_stripes.csv`); the tables of the type tests are written out in the test file.
 - `FragilityFitTests.cmake`: the CTest registrations, included by `Tests/CTestList.cmake`.
 
 ## Data and acknowledgements
@@ -65,6 +65,7 @@ A JSON object. Paths are relative to the plan file.
 | `by_direction` | `false` | `true` or `false` | one curve per nominal direction instead of one over all directions |
 | `capacity` | `{}` (nominal capacities) | `{kind: {"cov": [0.001, 1], "mean_factor": [0.1, 10]}}`; kinds `conductor`, `insulator`, `hardware`, `footing_uplift`, `footing_compression`, `member`; `mean_factor` is 1 when left out | the kind's capacity is lognormal with mean `mean_factor` x nominal and coefficient of variation `cov`; a member's outcome is then the probability that the capacity lies below its peak demand |
 | `groups` | `{}` | `{name: {"components": regular expression, "kinds": [..]}}`, at least one of the two; a name that is no component's and holds no comma; the group must match a component | a curve for the group: a member exceeds when any of the group's components does; the expression is searched in the name (`^L1` for names that start with L1), every member must hold every component of the group, and the curve is fitted against the nominal stripe whatever `intensity` is |
+| `types` | `{}` | `{name: {"components": regular expression, "kinds": [..]}}`, at least one of the two; a name that is no component's and no group's and holds no comma; the type must match a component, and components of one kind only; a component may be in one type only | a curve for the type: every component of the type, in every member, is one observation at its own wind (`intensity`), so the curve is the chance that one component of the type exceeds (see below) |
 | `resamples` | 1000 | integer in [0, 100000] | simulated sets for the spread of the estimates; 0 leaves the spread out; the spread is given only for curves whose outcomes are all 0 or 1 (no capacity distribution) |
 | `seed` | 1 | integer in [0, 2147483647] | makes the simulated sets repeatable; each curve has its own sequence from the seed and its name |
 | `confidence` | 0.9 | [0.5, 1) | probability of the central interval reported for theta and beta |
@@ -76,7 +77,54 @@ hardware or footing capacity against a rated value. A key out of its range stops
 so does a table that lacks a column, has a short row, holds a value that is not a number, a wind
 that is not positive, an unknown kind, one member's component twice, or a member whose rows
 disagree in stripe, direction or seed. A row without a peak ratio (a component the run never
-recorded) is left out and counted in a note; so is a member without the chosen wind, by name.
+recorded) is left out and counted in a note; so is a member without the chosen wind, by name
+(for a type, the observation, as member/component).
+
+### Types
+
+`types` gives a wire type or a tower type a name and the components that carry it, for example
+
+    "types": {"drake_span": {"components": "^L[12]_S", "kinds": ["conductor"]},
+              "finch_span": {"components": "^L3_S", "kinds": ["conductor"]}}
+
+Each type gets one curve, of kind `type`, with the spans of both lines L1 and L2 pooled in the
+first. An observation is one component of one member, with the wind recorded at that component
+and its own outcome; `members` in the output counts the observations. The curve follows
+`intensity`, `by_direction` and `capacity` as a component's curve does.
+
+A type differs from a group. A group has one observation per member, which exceeds when any of
+its components does, so its curve is that of the whole set and moves to lower winds as the set
+grows. A type's curve is that of one component. Two spans can have no fit each (one separated,
+one whose outcomes do not rise with the wind) while their type has one.
+
+A type holds components of one kind: a wire type its `conductor` spans, and a tower type one of
+`member`, `footing_uplift` or `footing_compression` per type name. The kinds have different
+capacities and demands, and one curve through two of them would describe neither. A regular
+expression for the spans of a line often matches the hardware at their ends too (`S1` and
+`S1_end_a`), so give `kinds` with it.
+
+The tool stops when a type matches no component, when it matches components of more than one
+kind, when its name is a component's, a group's or a listed damage state's, and when a component
+matches two types. A member need not hold every component of a type. For each type the tool
+prints the kind, the number of components pooled and the first five of their names.
+
+The curve assumes that the pooled components share one curve against their recorded wind. When
+they differ (span length, height, terrain), the type's curve is an average over them: its
+dispersion is larger than each component's, and both parameters depend on the mix of components
+and on where the stripes lie ("When the components differ" in the theory page has an example).
+
+The spread (`resamples`) of a type's curve is not reliable. The components of one member see the
+same wind field, so a type's observations are not independent, while the spread simulates them
+as independent and is then too narrow: about right for one or two components per member, and 3
+to 4 times too narrow for 20 strongly dependent ones in a simulation (theory page, Limits).
+Components that differ from one another act the other way. The tool prints a note for every type
+curve with more observations than members and a spread. A type takes its components from one
+demand table.
+
+The spread refits the curve `resamples` times over all the type's observations. With a recorded
+wind (`max_speed`, `peak_speed`) every observation has its own wind, so the time grows with the
+number of observations times `resamples`; for a type of many thousand observations lower
+`resamples` or use `intensity` = `stripe`.
 
 ### Damage states
 
@@ -101,12 +149,12 @@ not write the log stops the tool with the state, the log and the members named. 
 the kind `damage_state`, are fitted against the member's nominal stripe whatever `intensity`
 is, and follow `by_direction`. The damage table must hold the same members as the demand table,
 with the same stripe, direction and seed; a table from another ensemble stops the tool. With few
-members the higher states are often `separated` or `no_exceedance`. A state's name may not be the name of a component or group.
+members the higher states are often `separated` or `no_exceedance`. A state's name may not be the name of a component, group or type.
 
 DS4's N has no default. It is the user's choice: no source available to this tool gives a number
 of towers that defines a cascade, and the tool prints the N it used. The states are the runs' own
-outcomes at the capacities of the runs' decks, so `capacity` applies only to the component and
-group curves, and the tool says so. Each state is fitted on its own and the curves are not
+outcomes at the capacities of the runs' decks, so `capacity` applies only to the component,
+group and type curves, and the tool says so. Each state is fitted on its own and the curves are not
 forced to keep their order: two lognormal curves with different dispersions always cross at some
 wind, often outside the stripes, and inside the stripes' range they can cross when the members
 are few. The tool prints a note when two listed states next to each other, both fitted, cross
@@ -133,9 +181,9 @@ with, for example,
 
 In `output_dir`:
 
-- `fragility_curves.csv`: one row per component and per group (per direction with
-  `by_direction`): `curve`, `kind` (`group` for a group, `damage_state` for a damage state), `direction`, `intensity` (the wind the
-  curve was fitted against), `members`, `exceedances`
+- `fragility_curves.csv`: one row per component, per group and per type (per direction with
+  `by_direction`): `curve`, `kind` (`group` for a group, `type` for a type, `damage_state` for a damage state), `direction`, `intensity` (the wind the
+  curve was fitted against), `members` (for a type, its observations), `exceedances`
   (the sum of the outcomes), `status`, `theta` (m/s), `beta`, the interval `theta_low`,
   `theta_high`, `beta_low`, `beta_high`, the standard deviations `theta_sd`, `beta_sd`,
   `resamples_used`, `bracket_low`, `bracket_high`, `log_likelihood` and `resamples_separated`.
@@ -148,7 +196,7 @@ exceeding are left out of both. `theta_sd` and `beta_sd` are over the sets that 
 most sets can separate and `beta_low` is then 0. The bounds carry a sampling error of about the
 standard deviation over the square root of `resamples_used`, so two curves with the same outcomes
 can show bounds that differ by that much.
-- `fragility_points.csv`: one row per curve and stripe, for a plot: `members`, `mean_intensity`,
+- `fragility_points.csv`: one row per curve and stripe, for a plot: `members` (for a type, its observations), `mean_intensity`,
   `exceedances`, `fraction` and the `fitted` probability at the mean intensity.
 
 `status` is `fitted`, or the reason there is no fit:
@@ -200,8 +248,8 @@ fitted to probabilities.
 
 ## CTest
 
-`FragilityFit_Published`, `FragilityFit_ByHand`, `FragilityFit_Table`, `FragilityFit_Refused`
-and `FragilityFit_DamageStates` (labels `unit`, `conductors`, `fragility`) run
+`FragilityFit_Published`, `FragilityFit_ByHand`, `FragilityFit_Table`, `FragilityFit_Refused`,
+`FragilityFit_DamageStates` and `FragilityFit_Types` (labels `unit`, `conductors`, `fragility`) run
 `tests/test_fragility_fit.py`; they need Python 3 and run no ERF executable. The damage states
 from ERF runs are tested by `CascadeStripes_DamageStates` (`Structures/Exec/CascadeStripes/README.md`).
 
