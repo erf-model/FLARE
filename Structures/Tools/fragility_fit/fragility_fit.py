@@ -16,6 +16,9 @@ With damage_states it also reads the driver's damage_table_all.csv (one row per 
 curve per damage state of the line network against the nominal stripe: DS1 a peak ratio above 1,
 DS2 a line released, DS3 a tower lost, DS4 at least cascade_towers towers lost (N has no default).
 
+With types it fits one curve per type of component (a wire type, a tower type): the components the
+plan gives the type's name are pooled, each member's component being one observation at its own wind.
+
     python3 fragility_fit.py --plan plan.json
 
 The plan and the outputs are described in README.md beside this file and in
@@ -32,7 +35,7 @@ import re
 import sys
 
 TOOL = "fragility_fit"
-PLAN_KEYS = ("demand_table", "output_dir", "intensity", "by_direction", "capacity", "groups",
+PLAN_KEYS = ("demand_table", "output_dir", "intensity", "by_direction", "capacity", "groups", "types",
              "resamples", "seed", "confidence", "damage_states")
 INTENSITIES = ("max_speed", "peak_speed", "stripe")
 KINDS = ("conductor", "insulator", "hardware", "footing_uplift", "footing_compression", "member")
@@ -338,26 +341,11 @@ class Plan:
                 stop("capacity: %s.mean_factor must be in [0.1, 10], got %s" % (kind, json.dumps(mean)))
             self.capacity[kind] = {"cov": float(cov), "mean_factor": float(mean)}
 
-        self.groups = []
-        groups = p.get("groups", {})
-        if not isinstance(groups, dict):
-            stop("groups must be an object {name: {\"components\": regex, \"kinds\": [..]}}")
-        for name, g in groups.items():
-            if not name.strip() or "," in name:
-                stop("groups: '%s' is not a usable group name" % name)
-            if not isinstance(g, dict) or sorted(k for k in g if k not in ("components", "kinds")) or not g:
-                stop("groups: %s needs \"components\" (a regular expression), \"kinds\" (a list) or both" % name)
-            pattern = g.get("components", ".*")
-            try:
-                rx = re.compile(pattern) if isinstance(pattern, str) else None
-            except re.error:
-                rx = None
-            if rx is None:
-                stop("groups: %s.components must be a regular expression, got %s" % (name, json.dumps(pattern)))
-            kinds = g.get("kinds", list(KINDS))
-            if not isinstance(kinds, list) or not kinds or any(k not in KINDS for k in kinds):
-                stop("groups: %s.kinds must be a list of %s" % (name, ", ".join(KINDS)))
-            self.groups.append((name, rx, tuple(kinds)))
+        self.groups = self._selections(p, "groups", "group")
+        self.types = self._selections(p, "types", "type")
+        both = sorted(set(g[0] for g in self.groups) & set(t[0] for t in self.types))
+        if both:
+            stop("types: '%s' is also a group's name" % both[0])
 
         self.resamples = p.get("resamples", 1000)
         if not isinstance(self.resamples, int) or isinstance(self.resamples, bool) \
@@ -395,6 +383,32 @@ class Plan:
                 stop("damage_states: cascade_towers must be an integer in [2, %d] (one tower lost is DS3), got %s"
                      % (MAX_CASCADE, json.dumps(n)))
             self.damage = {"table": ds["table"], "states": [x for x in STATES if x in states], "cascade_towers": n}
+
+    @staticmethod
+    def _selections(p, key, what):
+        """[(name, compiled expression, kinds)] of the plan's groups or types: each names the components it
+        holds by a regular expression searched in their names, by their kinds, or by both."""
+        out = []
+        chosen = p.get(key, {})
+        if not isinstance(chosen, dict):
+            stop("%s must be an object {name: {\"components\": regex, \"kinds\": [..]}}" % key)
+        for name, g in chosen.items():
+            if not name.strip() or "," in name:
+                stop("%s: '%s' is not a usable %s name" % (key, name, what))
+            if not isinstance(g, dict) or sorted(k for k in g if k not in ("components", "kinds")) or not g:
+                stop("%s: %s needs \"components\" (a regular expression), \"kinds\" (a list) or both" % (key, name))
+            pattern = g.get("components", ".*")
+            try:
+                rx = re.compile(pattern) if isinstance(pattern, str) else None
+            except re.error:
+                rx = None
+            if rx is None:
+                stop("%s: %s.components must be a regular expression, got %s" % (key, name, json.dumps(pattern)))
+            kinds = g.get("kinds", list(KINDS))
+            if not isinstance(kinds, list) or not kinds or any(k not in KINDS for k in kinds):
+                stop("%s: %s.kinds must be a list of %s" % (key, name, ", ".join(KINDS)))
+            out.append((name, rx, tuple(kinds)))
+        return out
 
     def path_of(self, name):
         return os.path.normpath(os.path.join(self.directory, name))
@@ -534,6 +548,53 @@ def group_curves(rows, plan):
                     survive *= 1.0 - exceedance_probability(r["peak_ratio"], plan.capacity.get(r["kind"]))
                 obs.append((member, rs[0]["stripe"], rs[0]["stripe"], 1.0 - survive))
             curves.append((name, "group", direction, obs, []))
+    return curves
+
+
+def type_curves(rows, plan, notes):
+    """One set of observations per type: the components that carry the type's name are pooled, and each
+    member's component is one observation at its own intensity, with its own outcome (the item-level
+    form: the curve is the chance that one item of the type exceeds at the wind it sees). A group, in
+    contrast, is one observation per member: any of its components exceeding. A component has one type
+    at most, and a type holds components of one kind; a member need not hold every component of a type."""
+    components = set(r["component"] for r in rows)
+    for name, _, _ in plan.types:
+        if name in components:
+            stop("types: the type name '%s' is also a component's name" % name)
+    owner, curves = {}, []
+    for name, rx, kinds in plan.types:
+        chosen = [r for r in rows if r["kind"] in kinds and rx.search(r["component"])]
+        if not chosen:
+            stop("types: %s matches no component of the table" % name)
+        held = sorted(set(r["kind"] for r in chosen))
+        if len(held) > 1:
+            first = {}
+            for r in chosen:
+                first.setdefault(r["kind"], r["component"])
+            stop("types: %s matches components of %d kinds (%s); a type holds one kind, so name it in \"kinds\" or "
+                 "narrow \"components\"" % (name, len(held), ", ".join("%s: %s" % (k, first[k]) for k in held)))
+        for r in chosen:
+            other = owner.setdefault((r["component"], r["kind"]), name)
+            if other != name:
+                stop("types: the component %s (%s) is in the types %s and %s; a component has one type"
+                     % (r["component"], r["kind"], other, name))
+        pooled = sorted(set(r["component"] for r in chosen))
+        notes.append("NOTE type %s pools %d %s component(s): %s%s" % (
+            name, len(pooled), held[0], ", ".join(pooled[:5]), ", ..." if len(pooled) > 5 else ""))
+        by = {}
+        for r in chosen:
+            direction = r["nominal_direction"] if plan.by_direction else None
+            by.setdefault(direction, []).append(r)
+        for direction, rs in by.items():
+            obs, skipped = [], []
+            for r in rs:
+                x = intensity_of(r, plan.intensity)
+                if x is None:
+                    skipped.append("%s/%s" % (r["member"], r["component"]))
+                    continue
+                obs.append((r["member"], r["stripe"], x,
+                            exceedance_probability(r["peak_ratio"], plan.capacity.get(r["kind"]))))
+            curves.append((name, "type", direction, obs, skipped))
     return curves
 
 
@@ -708,19 +769,19 @@ def curve_seed(seed, name, kind, direction):
 
 def run(plan, log=print):
     rows, notes = read_table(plan.path_of(plan.demand_table))
-    curves = component_curves(rows, plan) + group_curves(rows, plan)
+    curves = component_curves(rows, plan) + group_curves(rows, plan) + type_curves(rows, plan, notes)
     if plan.damage is not None:
-        names = set(r["component"] for r in rows) | set(g[0] for g in plan.groups)
+        names = set(r["component"] for r in rows) | set(g[0] for g in plan.groups) | set(t[0] for t in plan.types)
         for state in plan.damage["states"]:
             if state in names:
-                stop("damage_states: %s is also the name of a component or group" % state)
+                stop("damage_states: %s is also the name of a component, group or type" % state)
         damage = read_damage_table(plan.path_of(plan.damage["table"]))
         match_members(damage, rows)
         notes += status_notes(plan.path_of(plan.damage["table"]))
         curves += damage_curves(damage, plan, notes)
         if plan.capacity:
             notes.append("NOTE the damage states are the runs' own outcomes, at the nominal capacities; capacity "
-                         "applies to the component and group curves only")
+                         "applies to the component, group and type curves only")
         if plan.damage["cascade_towers"] is not None:
             notes.append("NOTE DS4 is %d or more towers lost (cascade_towers, the user's choice)"
                          % plan.damage["cascade_towers"])
@@ -729,9 +790,9 @@ def run(plan, log=print):
         d = "all" if direction is None else fmt(direction)
         used = "stripe" if kind in ("group", "damage_state") else plan.intensity
         if skipped:
-            notes.append("NOTE %s (direction %s): %d member(s) recorded no %s and are left out: %s%s"
-                         % (name, d, len(skipped), plan.intensity, ", ".join(skipped[:5]),
-                            ", ..." if len(skipped) > 5 else ""))
+            notes.append("NOTE %s (direction %s): %d %s recorded no %s and are left out: %s%s"
+                         % (name, d, len(skipped), "observation(s)" if kind == "type" else "member(s)",
+                            plan.intensity, ", ".join(skipped[:5]), ", ..." if len(skipped) > 5 else ""))
         if not obs:
             curve_rows.append([name, kind, d, used, "0", "0", "no_intensity"] + [""] * 13)
             continue
@@ -742,6 +803,12 @@ def run(plan, log=print):
             if all(y in (0.0, 1.0) for _, y in data):
                 spread = reestimate(data, f["theta"], f["beta"], plan.resamples, plan.confidence,
                                     random.Random(curve_seed(plan.seed, name, kind, d)))
+                runs = len(set(m for m, _, _, _ in obs))
+                if kind == "type" and runs < len(obs):
+                    notes.append("NOTE %s (direction %s): its %d observations come from %d member(s); the "
+                                 "components of one member share its wind field, and the spread takes every "
+                                 "observation as independent, so the intervals are not reliable and are usually "
+                                 "too narrow (README, Types)" % (name, d, len(obs), runs))
                 if spread["resamples_used"] < 0.9 * plan.resamples:
                     notes.append("NOTE %s (direction %s): %d of %d simulated sets had a fit and %d separated (counted "
                                  "as beta = 0 in beta's interval); theta's interval and both standard deviations "

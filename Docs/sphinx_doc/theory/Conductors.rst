@@ -2199,6 +2199,50 @@ group's components stand at different points, so the group's curve is fitted
 against the member's nominal stripe; its median is therefore a nominal wind
 speed and is not on the same scale as a component's, which is a recorded one.
 
+**Types.** A type is a set of components of one build: the spans strung with
+one wire type, or the towers of one tower type, on any number of lines. The
+plan's ``types`` names each type's components as a group does, by a regular
+expression searched in the component names, a list of kinds, or both. The
+type's curve is the probability that one component of the type exceeds at
+the wind recorded at its own point. Every component of every member is one
+observation, so with :math:`T` the components of the type the fit maximises
+
+.. math::
+   :label: frag-type
+
+   \ln L_T(\theta, \beta) = \sum_i \sum_{c \in T}
+   \left[ \, y_{i,c} \ln p_{i,c} + (1 - y_{i,c}) \ln (1 - p_{i,c}) \, \right] ,
+   \qquad p_{i,c} = \Phi\!\left( \frac{\ln (x_{i,c} / \theta)}{\beta} \right) ,
+
+where :math:`x_{i,c}` is the wind member :math:`i` recorded for component
+:math:`c` (m/s; ``max_speed``, ``peak_speed`` or the stripe, as ``intensity``
+says) and :math:`y_{i,c}` its outcome by Eq. :eq:`frag-outcome` or
+:eq:`frag-capacity`. A component has one type at most, and a type holds
+components of one kind (``conductor`` for a wire type): the kinds differ in
+capacity and demand, and the tool stops when a type matches two of them. A
+member need not hold every component of a type, and an observation without
+the chosen wind is left out and named.
+
+**Why a type is not a group.** A group answers whether anything in a set
+exceeds in a run (Eq. :eq:`frag-series`), so its curve belongs to that set
+and moves to lower winds when components that can exceed are added. A type's
+curve is per component. When the pooled components share one curve against
+their recorded wind, it does not change with the number pooled and can be
+compared between lines.
+
+**When the components differ.** Differences that the recorded wind does not
+hold (span length, height, sag, terrain, the wind's angle to the span) give
+each component its own curve. The type's curve is then an average over the
+pooled components and is no single component's curve. Its dispersion is
+larger than each component's, and both parameters depend on the mix of
+components and on where the stripes lie. An example, calculated from the
+expected outcomes and not from a run: two components with medians 25 and
+35 m/s and a dispersion of 0.1 each, pooled in equal numbers, give a median
+of 29.6 to 29.7 m/s and a dispersion between 0.19 and 0.36 for stripes that
+span both medians, and a median of 27.7 m/s for stripes at 22 and 26 m/s
+only. One component of the first and three of the second give a median of
+32 to 35 m/s.
+
 **Spread of the estimates.** Baker (2015) assesses a way of collecting data
 by simulating outcomes from an assumed fragility function, estimating the
 function from them, and repeating this; the paper reports the bias and the
@@ -2267,8 +2311,8 @@ missing from the states it reached.
 cascade, is the plan's ``cascade_towers``, an integer in [2, 100 000]. No
 source available to the tool fixes it, so it is the user's choice; DS4
 without it stops the tool. The states are the runs' own outcomes at the
-capacities of their decks, so ``capacity`` acts on the component and group
-curves only.
+capacities of their decks, so ``capacity`` acts on the component, group and
+type curves only.
 
 **Through ERF.** ``Structures/Exec/CascadeStripes`` runs two stripes (10 and
 25 m/s, two seeds each, a shared spin-up per stripe) with the line failures
@@ -2280,12 +2324,13 @@ at least 2 towers lost at 25 m/s, and the fit's four states 0 of 2 at
 spin-up that kept the lines: its towers fail during the spin-up and the
 members restart with the same counts.
 
-**Outputs.** ``fragility_curves.csv`` has one row per component and per
-group (and per direction with ``by_direction``): the wind the curve was
-fitted against, the number of members, the sum of the outcomes, the status, :math:`\hat\theta`, :math:`\hat\beta`,
+**Outputs.** ``fragility_curves.csv`` has one row per component, per group
+and per type (and per direction with ``by_direction``): the wind the curve was
+fitted against, the number of members (for a type, the number of
+observations), the sum of the outcomes, the status, :math:`\hat\theta`, :math:`\hat\beta`,
 their intervals and standard deviations, the bracket, and the log-likelihood.
 ``fragility_points.csv`` has one row per curve and stripe for a plot: the
-members, their mean wind, the sum and fraction of outcomes, and the fitted
+members (for a type, the observations), their mean wind, the sum and fraction of outcomes, and the fitted
 probability at that mean wind.
 
 **Limits.**
@@ -2309,6 +2354,28 @@ probability at that mean wind.
   :eq:`frag-series`. Capacities that vary together (a common material lot, a
   common foundation soil) make a group less likely to exceed than the
   equation gives, so the group's curve is an upper bound on the probability.
+* The spread of a type's curve is not reliable. The components of one
+  member share its wind field, so the observations of a type (Eq.
+  :eq:`frag-type`) are not independent, while the spread procedure simulates
+  them as independent. With :math:`k` components per member and a
+  correlation :math:`r` between their outcomes, the true standard deviation
+  is about :math:`\sqrt{1 + (k - 1) r}` times the reported one. In a
+  simulation with a shared factor per member (:math:`\theta = 30` m/s,
+  :math:`\beta = 0.2`, three stripes, 6 to 48 members, 300 data sets per
+  case) the reported spread was right for independent observations and for
+  one component per member, and 3 to 4 times too small for 20 strongly
+  dependent components per member, whose 90 % interval held the true median
+  in about one data set in three. Components that differ from one another
+  act the other way: in the example above the reported spread was about 1.6
+  times too large. The tool estimates neither effect and prints a note.
+* More components per member add less information than their number when
+  their outcomes are dependent. In the same simulation the median stayed
+  within 0.2 m/s of the truth from 12 members on, while the dispersion was
+  too large with few members (by 0.054 of 0.2 with 12 members, 20 components
+  and strong dependence; by less than 0.001 with 48 members), and more data
+  sets had no fit.
+* A type takes its components from one demand table. Pooling the tables of
+  several ensembles is not in the tool.
 * A lognormal function is assumed. The tool gives no test of that
   assumption beyond the points in ``fragility_points.csv``.
 * No spread is given for curves fitted to probabilities. A spread from
@@ -2347,8 +2414,16 @@ range and the tool tables it cannot use, and ``FragilityFit_DamageStates``
 counts DS1 to DS4 by hand for twelve members, requires DS1 to equal the
 curve of the group of every component, moves the cascade threshold, names a member that skips a state, requires a
 state's counts not to change with the other states listed, and refuses a
-damage table from other members. The tool's README records the fit of
-one ensemble that was run.
+damage table from other members. ``FragilityFit_Types`` pools two spans of
+one type, neither of which has a fit alone, into the curve that follows
+from the pooled fractions 1/4 and 3/4 (:math:`\theta = \sqrt{20 \times 30}`
+m/s, :math:`\beta = \ln 1.5 / (2 \times 0.6745)`), requires a second type to
+give its own curve and a group of the same spans to give another answer,
+compares a type whose spans recorded different winds with a grid search of
+Eq. :eq:`frag-type`, fits one table against each of the three winds, and
+refuses a component in two types, a type of two kinds and a type named as a
+listed damage state. The tool's README
+records the fit of one ensemble that was run.
 
 **References.**
 
