@@ -7571,9 +7571,10 @@ checked once at startup and abort with a message naming the input to fix.
 +----------------------------------------------+------------------------------------------------------------+--------------------------+------------------------------------+
 | **erf.dust.dust_debug**                      | Print per-step dust diagnostics to stdout                  | Boolean                  | false                              |
 +----------------------------------------------+------------------------------------------------------------+--------------------------+------------------------------------+
-| **erf.dust.grid_ratio**                      | Dust grid refinement factor in x and y; every atmosphere   | Integer > 0              | 1                                  |
-|                                              | box length must divide by it, and it must equal            |                          |                                    |
-|                                              | erf.fire.grid_ratio when the fire coupling is on           |                          |                                    |
+| **erf.dust.grid_ratio**                      | Dust grid refinement factor in x and y; it must equal      | Integer > 0              | 1                                  |
+|                                              | erf.fire.grid_ratio when the fire coupling is on. The dust |                          |                                    |
+|                                              | module accepts any atmosphere box length; the fire module  |                          |                                    |
+|                                              | has its own rule for box lengths                           |                          |                                    |
 +----------------------------------------------+------------------------------------------------------------+--------------------------+------------------------------------+
 | **erf.dust.n_size_bins**                     | Number of particle size bins; each bin is one component of | Integer 1-8              | 3                                  |
 |                                              | the emission flux                                          |                          |                                    |

@@ -36,7 +36,8 @@ class ERF;
  *   3. No z-direction MPI decomposition: all boxes in ba_atm must span the
  *      full z-extent of the domain (set amr.max_grid_size_z >= domain_nz).
  *   4. grid_ratio >= 1.
- *   5. All atmospheric boxes have x,y sizes divisible by grid_ratio.
+ *   5. (removed 2026-12: atmospheric x,y box lengths need not divide by grid_ratio;
+ *      each dust box is its atmospheric box refined by the ratio.)
  *   6. DistributionMapping size matches BoxArray size.
  *   7. Domain z-index starts at 0.
  *   8. Domain physical height exceeds the MRF reference height z_ref

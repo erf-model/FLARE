@@ -64,9 +64,9 @@ erf.dust.model = flare
 # Print per-step dust diagnostics to stdout [Boolean]
 erf.dust.dust_debug = false
 
-# Dust grid refinement factor in x and y; every atmosphere box length must
-# divide by it, and it must equal erf.fire.grid_ratio when the fire coupling
-# is on [Integer > 0]
+# Dust grid refinement factor in x and y; it must equal erf.fire.grid_ratio
+# when the fire coupling is on. The dust module accepts any atmosphere box
+# length; the fire module has its own rule for box lengths [Integer > 0]
 erf.dust.grid_ratio = 1
 
 # Number of particle size bins; each bin is one component of the emission

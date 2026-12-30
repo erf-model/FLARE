@@ -746,6 +746,11 @@ void advance_farsite_front_cells(
     const bool per_x = geom_fire.isPeriodic(0);
     const bool per_y = geom_fire.isPeriodic(1);
     MultiFab nbr(arrival_time.boxArray(), arrival_time.DistributionMap(), 5, IntVect(r_src, r_src, 0));
+    // A fire grid on a refined level may cover part of the domain. Its ghost cells
+    // inside the domain and outside the region get no exchange and no domain-face
+    // fill below, so they are set here: unburned, zero rate and clocks, burnable.
+    nbr.setVal(0.0_rt);
+    nbr.setVal(-1.0_rt, 0, 1, nbr.nGrowVect());
     MultiFab::Copy(nbr, arrival_time, 0, 0, 1, 0);
     MultiFab::Copy(nbr, R_mf,         0, 1, 1, 0);
     MultiFab::Copy(nbr, disp_accum,   3, 2, 1, 0);   // the clock at burn of every burned cell
@@ -843,10 +848,10 @@ void advance_farsite_front_cells(
             const Real Tym = nb(i, j-1, k, 0);
             const Real Typ = nb(i, j+1, k, 0);
             const bool has_face = (Txm >= 0.0_rt || Txp >= 0.0_rt || Tym >= 0.0_rt || Typ >= 0.0_rt);
-            const bool near     = ellipse && (nf(i, j, k) > -0.5_rt);
+            const bool is_near  = ellipse && (nf(i, j, k) > -0.5_rt);
             const bool front = (nb(i, j, k, 0) < 0.0_rt)
                             && !(use_mask && msk(i, j, k) > 0.5_rt)
-                            && (has_face || near);
+                            && (has_face || is_near);
             if (!front) {
                 acc(i, j, k, 0) = 0.0_rt;
                 acc(i, j, k, 1) = 0.0_rt;
@@ -962,6 +967,7 @@ void advance_farsite_front_cells(
                         // rate turns positive, from clocks that ran while the
                         // path was closed.
                         Real clock_path = clock_x;
+                        Real rate_path  = r_now;   // the slowest current rate on the path, the target included
                         {
                             const int nstep = amrex::max(std::abs(di), std::abs(dj));
                             bool blocked = false;
@@ -973,7 +979,10 @@ void advance_farsite_front_cells(
                                 const int jm = j + (2 * dj * m + (dj >= 0 ? nstep : -nstep)) / (2 * nstep);
                                 if (m < nstep) {
                                     if (nb(im, jm, k, 4) > 0.5_rt || !(nb(im, jm, k, 1) > 0.0_rt)) { blocked = true; }
-                                    else { clock_path = amrex::min(clock_path, nb(im, jm, k, 3)); }
+                                    else {
+                                        clock_path = amrex::min(clock_path, nb(im, jm, k, 3));
+                                        rate_path  = amrex::min(rate_path,  nb(im, jm, k, 1));
+                                    }
                                 }
                                 // A diagonal hop passes between the two cells that
                                 // share a face with both of its ends. When neither
@@ -1001,8 +1010,25 @@ void advance_farsite_front_cells(
                         // through slower fuel cannot beat and which stays exact
                         // for any uniform time dependence (a current-rate bound
                         // would lose the direct paths under a falling rate).
+                        // The source's integral is the distance at the source's
+                        // rate. Where the path or the target is slower now, it is
+                        // scaled by the ratio of the slowest current rate on the
+                        // path to the source's: a ratio of current rates, so a
+                        // uniform time dependence cancels. Without it a slow cell
+                        // beside fast fuel, whose clock starts from the largest
+                        // clock of the burned cells near it, burned at the fast
+                        // fuel's rate (3.5 cells of slow travel early beside a
+                        // strip five times as fast). The target's rate does most
+                        // of this; a slow cell on the path is already held back by
+                        // clock_path. Limit: the ratio is of current rates, so a
+                        // source that was faster than the path and no longer is
+                        // (a fast strip that drops to the slow rate) keeps the
+                        // credit of its fast history.
                         const Real clock_s_burn = nb(ii, jj, k, 2);
-                        const Real covered = amrex::min(clock_path - clock_s_burn, nb(ii, jj, k, 3) - clock_s_burn);
+                        const Real r_src_now    = nb(ii, jj, k, 1);
+                        const Real slower       = (r_src_now > rate_path) ? rate_path / amrex::max(r_src_now, 1.0e-30_rt) : 1.0_rt;
+                        const Real covered = amrex::min(clock_path - clock_s_burn,
+                                                        slower * (nb(ii, jj, k, 3) - clock_s_burn));
                         const Real need    = farsite_front::gauge(-di * dx[0], -dj * dx[1], s);
                         if (covered >= need) { T_new = amrex::min(T_new, t1 - (covered - need) / r_now); }
                     }

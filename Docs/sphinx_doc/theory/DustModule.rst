@@ -68,11 +68,10 @@ at startup, aborting with a message that names the input to change:
   the boundary-layer height;
 - no domain decomposition in the vertical (:cpp:`amr.max_grid_size_z` at least
   the number of vertical cells), so every rank owns full columns;
-- :cpp:`erf.dust.grid_ratio` of at least 1, with every atmosphere box length in
-  x and y divisible by it (the inputs to change are those of the fire grid
-  ratio, :ref:`sec:FireGrid`: a blocking factor that is a multiple of a power-of-2
-  ratio, or a :cpp:`amr.max_grid_size` that is a multiple of any other ratio
-  and divides the domain's cell count);
+- :cpp:`erf.dust.grid_ratio` of at least 1. The atmosphere box lengths in x and
+  y need not divide by it: each dust box is its atmosphere box refined by the
+  ratio. The fire module has its own rule for box lengths
+  (:ref:`sec:FireGrid`), which still applies when the fire is on;
 - a distribution mapping the same size as the box array, a domain whose
   z index starts at 0 and a positive domain height.
 
