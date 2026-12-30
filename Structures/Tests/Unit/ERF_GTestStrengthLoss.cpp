@@ -550,7 +550,8 @@ TEST(StrengthLoss, ASpanTakesItsWeakestNodeAndTheLogHoldsIt)
     hv.advance(540.0, 1.0, lines, Th, false);
     hv.advance(541.0, 1.0, lines, Th, false);
     const std::string floor_note = ::testing::internal::GetCapturedStdout();
-    EXPECT_EQ(hv.aluminium_remaining(0, b), 0.44);
+    EXPECT_EQ(hv.aluminium_remaining(0, b), harvey_floor(StrandAlloy::EC1350));
+    EXPECT_DOUBLE_EQ(hv.aluminium_remaining(0, b), 0.44);
     const std::string floor_text = "WARNING node " + std::to_string(b) + " of line W1 is at 600 C at time 541 s: Harvey's formula gives less than "
                                    "the fully annealed strand's strength (44 % of the new strand's";
     const auto first_note = floor_note.find(floor_text);
@@ -580,6 +581,8 @@ TEST(StrengthLoss, ARestartContinuesToTheBit)
     for (unsigned m = 0; m < nn; ++m) { T[0][m] = 120.0 + 3.0 * m; }
     for (const StrengthLossModel model : {StrengthLossModel::Morgan, StrengthLossModel::Harvey}) {
         const std::string chk = (scratch() / (std::string("chk_") + strength_loss_name(model))).string();
+        // a repeated run of this test starts without the last run's checkpoint
+        std::filesystem::remove_all(chk);
         std::filesystem::create_directories(chk);
         const std::vector<StrengthLossProps> props{drake(0.6)};
         StrengthLoss whole(model, {"C1"}, props, in.diagnostics_dir);
