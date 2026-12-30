@@ -1088,6 +1088,17 @@ coupling layer and saved in the checkpoint; a restart that did not read them
 back would inject no fire heat or vapour in its first step. A fourth run without
 fire feedback must differ from the straight run in theta and the water vapour,
 so the comparison can see both fluxes.
+``FireRestart_ignition`` runs ``run_restart_ignition.sh``: a restart whose
+input ignition lies outside the domain runs from the checkpoint's front.
+
+``FirePlotVars`` (MPI builds, not Windows) runs ``run_plotvars.sh`` on two
+ranks: with ``erf.fire.plot_vars`` the fire plotfile must hold the named fields
+only, in the order given, with the values of the full plotfile, and an unknown
+or repeated name must stop the run at start-up.
+``FireFarsiteFrontUpdate_rates`` (registered when the test interpreter has
+numpy) runs ``run_farsitefrontupdate.sh``, which
+requires the head, back and flank rates of the front-cell update to match the
+Richards rates of the ellipse and of the rectangle.
 
 ``FirePrecipSource`` (MPI builds, not Windows) runs ``run_precip.sh`` on one
 rank: six 40-step runs of a passive grass fire under Kessler rain from a cold

@@ -186,6 +186,8 @@ struct FireParams
     int               farsite_shape           = 1;
 
     // Level-set propagation parameters
+    /// Fields of the fire plotfile, in the order given; empty = every field
+    std::vector<std::string> plot_vars;
     std::string       propagation_method      = "farsite";   ///< "farsite" (default, Lagrangian) or "levelset" (PDE-based)
     amrex::Real       levelset_cfl            = 0.4;   ///< CFL for level-set subcycle
     amrex::Real       levelset_eps_visc       = 0.4;   ///< Artificial viscosity coefficient ε [m] of the term R ε lap(phi) away from the front; start-up aborts above the substep's stability limit (levelset_viscous_stability, ERF_NumericalSchemes.H)
@@ -1187,6 +1189,8 @@ struct FireParams
        nonneg("tau_residence_s", tau_residence_s);   // 0 = derive from the fuel SAV
        pp.query("burnout_model", burnout_model);
        pp.queryarr("burnout_times_s", burnout_times_s);
+       // names checked at start-up against the fields this run plots (CheckFirePlotVars)
+       pp.queryarr("plot_vars", plot_vars);
        pp.query("burnout_time_to_efold", burnout_time_to_efold);
        if (burnout_model != "residence" && burnout_model != "sfire") {
            amrex::Abort("erf.fire.burnout_model must be \"residence\" or \"sfire\"");

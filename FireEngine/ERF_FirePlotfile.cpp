@@ -34,6 +34,63 @@ write_fire_metadata_json(const std::string& plotfilename,
     if (!outfile.good()) { FileOpenFailed(filename); }
 }
 
+// The names of every field the fire plotfile can hold for this run's options,
+// in the order WriteFirePlotfile fills them.
+static Vector<std::string>
+fire_plot_catalog(const FireLayer& fire_layer)
+{
+    bool has_spotting = (fire_layer.get_params().spotting.enable &&
+                         fire_layer.get_albini_data() != nullptr);
+    bool has_crown = (fire_layer.get_params().crown.enable &&
+                      fire_layer.get_crown_active() != nullptr);
+    bool has_flame_tilt = (fire_layer.get_params().compute_flame_tilt &&
+                           fire_layer.get_flame_tilt() != nullptr);
+    bool has_fuel_map = (fire_layer.has_spatial_fuel() &&
+                         fire_layer.get_fuel_model() != nullptr);
+    bool has_live_moisture = (fire_layer.get_fuel_mc() != nullptr &&
+                              fire_layer.get_fuel_mc()->nComp() >= 5);
+    bool has_ros_weight = (fire_layer.get_params().is_hybrid() &&
+                           fire_layer.get_ros_weight() != nullptr);
+    bool has_structure_height = (fire_layer.get_structure_height() != nullptr);
+    bool has_nonburnable = (fire_layer.get_nonburnable() != nullptr);
+    bool has_exposure = (fire_layer.get_structure_id() != nullptr);
+    bool has_structure_ignition = (fire_layer.get_structure_state() != nullptr);
+    bool has_precip = (fire_layer.get_precip_rate() != nullptr);
+    bool has_suppression = (fire_layer.get_suppression() != nullptr);
+
+    return fire_plotfile_var_names(has_spotting, has_crown, has_fuel_map, has_flame_tilt, has_live_moisture, has_ros_weight, has_structure_height, has_nonburnable, has_exposure, has_structure_ignition, has_precip, has_suppression);
+}
+
+// The catalog slot of each name of erf.fire.plot_vars, in the order given;
+// empty when the key is not set (every field is written). A name that is not
+// in the catalog of this run, or given twice, stops the run.
+static Vector<int>
+fire_plot_selection(const FireLayer& fire_layer, const Vector<std::string>& catalog)
+{
+    Vector<int> slots;
+    const auto& wanted = fire_layer.get_params().plot_vars;
+    for (const auto& name : wanted) {
+        int slot = -1;
+        for (int n = 0; n < static_cast<int>(catalog.size()); ++n) { if (catalog[n] == name) { slot = n; } }
+        if (slot < 0) {
+            std::string msg = "[FIRE] erf.fire.plot_vars: \"" + name + "\" is not a field of this run's fire plotfile. Fields:";
+            for (const auto& c : catalog) { msg += " " + c; }
+            amrex::Abort(msg);
+        }
+        for (int earlier : slots) {
+            if (earlier == slot) { amrex::Abort("[FIRE] erf.fire.plot_vars names \"" + name + "\" twice"); }
+        }
+        slots.push_back(slot);
+    }
+    return slots;
+}
+
+void
+CheckFirePlotVars(const FireLayer& fire_layer)
+{
+    (void) fire_plot_selection(fire_layer, fire_plot_catalog(fire_layer));
+}
+
 void
 WriteFirePlotfile(const std::string& plotfile_prefix,
                   const FireLayer&   fire_layer,
@@ -61,7 +118,7 @@ WriteFirePlotfile(const std::string& plotfile_prefix,
     bool has_precip = (fire_layer.get_precip_rate() != nullptr);
     bool has_suppression = (fire_layer.get_suppression() != nullptr);
 
-    Vector<std::string> varnames = fire_plotfile_var_names(has_spotting, has_crown, has_fuel_map, has_flame_tilt, has_live_moisture, has_ros_weight, has_structure_height, has_nonburnable, has_exposure, has_structure_ignition, has_precip, has_suppression);
+    Vector<std::string> varnames = fire_plot_catalog(fire_layer);
     const int ncomp = static_cast<int>(varnames.size());
 
     MultiFab mf(fg.ba, fg.dm, ncomp, 0);
@@ -191,6 +248,23 @@ WriteFirePlotfile(const std::string& plotfile_prefix,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(comp == ncomp,
         "[FIRE] WriteFirePlotfile copied a different number of components than the catalog names");
 
+    // erf.fire.plot_vars: only the named fields go to disk, in the order given.
+    // The full set is assembled above either way, so the selection cannot
+    // shift a field away from its name.
+    const Vector<int> slots = fire_plot_selection(fire_layer, varnames);
+    MultiFab mf_sel;
+    if (!slots.empty()) {
+        mf_sel.define(fg.ba, fg.dm, static_cast<int>(slots.size()), 0);
+        Vector<std::string> names_sel;
+        for (int n = 0; n < static_cast<int>(slots.size()); ++n) {
+            MultiFab::Copy(mf_sel, mf, slots[n], n, 1, 0);
+            names_sel.push_back(varnames[slots[n]]);
+        }
+        varnames = names_sel;
+    }
+    const MultiFab& mf_out = slots.empty() ? mf : mf_sel;
+    const int ncomp_out = mf_out.nComp();
+
     std::string plotfilename = Concatenate(plotfile_prefix, step, 5);
 
     // Step 1: IOProcessor creates directories; all ranks barrier before writing.
@@ -208,7 +282,7 @@ WriteFirePlotfile(const std::string& plotfile_prefix,
     ParallelDescriptor::Barrier();
 
     // Step 2: All ranks write their owned fabs (collective call)
-    VisMF::Write(mf, plotfilename + "/Level_0/Cell");
+    VisMF::Write(mf_out, plotfilename + "/Level_0/Cell");
 
     // Step 3: IOProcessor writes the standard AMReX Header using the same
     // WriteGenericPlotfileHeader function used by the rest of ERF, so the
@@ -236,5 +310,5 @@ WriteFirePlotfile(const std::string& plotfile_prefix,
     }
 
     ParallelDescriptor::Barrier();
-    write_fire_metadata_json(plotfilename, time, step, fg.C, fg.lev, ncomp);
+    write_fire_metadata_json(plotfilename, time, step, fg.C, fg.lev, ncomp_out);
 }

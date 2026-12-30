@@ -39,11 +39,7 @@ fire_wind_eff_u, which must be uniform and steady to 1 %.
 """
 import glob, math, sys
 import numpy as np
-try:
-    import yt
-    yt.set_log_level(50)
-except ImportError:
-    sys.exit("needs numpy and yt")
+import erf_plotfile as ep       # Exec/Tools of ERF; CTest copies it beside this script
 
 U_WIND = 3.0
 XC, YC = 500.0, 960.0
@@ -89,13 +85,12 @@ def hull_area(pts):
 
 
 def measure(pf):
-    ds = yt.load(pf)
-    g = ds.covering_grid(0, ds.domain_left_edge, ds.domain_dimensions)
-    at = np.asarray(g[("boxlib", "fire_arrival_time")])[:, :, 0]
-    ros = np.asarray(g[("boxlib", "fire_ros")])[:, :, 0]
-    u = np.asarray(g[("boxlib", "fire_wind_eff_u")])[:, :, 0]
-    v = np.asarray(g[("boxlib", "fire_wind_eff_v")])[:, :, 0]
-    h = float((ds.domain_right_edge.d[0] - ds.domain_left_edge.d[0]) / ds.domain_dimensions[0])
+    hdr, f = ep.read_fields(pf, ["fire_arrival_time", "fire_ros", "fire_wind_eff_u", "fire_wind_eff_v"])
+    at = np.asarray(f["fire_arrival_time"])[:, :, 0]
+    ros = np.asarray(f["fire_ros"])[:, :, 0]
+    u = np.asarray(f["fire_wind_eff_u"])[:, :, 0]
+    v = np.asarray(f["fire_wind_eff_v"])[:, :, 0]
+    h = float(hdr["dx"][0])
     b = at >= 0.0
     jc = int(YC / h)
     cols = np.nonzero(b[:, jc - 1:jc + 1].any(axis=1))[0]
@@ -104,7 +99,7 @@ def measure(pf):
     inner[1:-1, 1:-1] = b[1:-1, 1:-1] & b[2:, 1:-1] & b[:-2, 1:-1] & b[1:-1, 2:] & b[1:-1, :-2]
     ii, jj = np.nonzero(b & ~inner)
     corners = np.concatenate([np.stack([(ii + di) * h, (jj + dj) * h], axis=1) for di in (0, 1) for dj in (0, 1)])
-    return dict(t=float(ds.current_time), h=h, head=(cols.max() + 1) * h, back=cols.min() * h,
+    return dict(t=float(hdr["time"]), h=h, head=(cols.max() + 1) * h, back=cols.min() * h,
                 half=0.5 * (rows.max() + 1 - rows.min()) * h, area=b.sum() * h * h,
                 convex=b.sum() * h * h / hull_area(corners), ros=float(ros.max()),
                 u=(float(u.min()), float(u.max())), umean=float(u.mean()), vmax=float(np.abs(v).max()))

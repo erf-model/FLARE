@@ -701,6 +701,19 @@ add_test_fire_restart_abort(FireRestartMoreRanks_abort FireRestart inputs_levels
 # nine boxes over two ranks (a restart that dropped the flux injects no fire heat in
 # its first step)
 add_test_fire_script(FireRestart_coupled     FireRestart           run_coupled_restart.sh NRANKS 2)
+# erf.fire.plot_vars: the fire plotfile holds the named fields only, in the order given,
+# with the values of the full plotfile; an unknown or repeated name stops the run
+add_test_fire_script(FirePlotVars            FirePlotVars          run_plotvars.sh NRANKS 2)
+# head, back and flank rates of the front-cell update (ellipse and rectangle) against the
+# Richards rates; the legacy update is reported. Run by hand only until 2026-12. Its
+# checker needs numpy, so it is registered only when the test interpreter has it.
+execute_process(COMMAND ${ERF_RANS_PYTHON} -c "import numpy"
+    RESULT_VARIABLE _flare_rans_numpy_rc OUTPUT_QUIET ERROR_QUIET)
+if(_flare_rans_numpy_rc EQUAL 0)
+  add_test_fire_script(FireFarsiteFrontUpdate_rates FarsiteFrontUpdate run_farsitefrontupdate.sh NRANKS 2)
+else()
+  message(STATUS "FireFarsiteFrontUpdate_rates not registered: ${ERF_RANS_PYTHON} has no numpy")
+endif()
 # the "no cells were marked" start-up test reads the restored front on a restart: a
 # restart whose input ignition lies outside the domain runs (it stopped until 2026-12)
 add_test_fire_script(FireRestart_ignition    FireRestart           run_restart_ignition.sh NRANKS 1)
