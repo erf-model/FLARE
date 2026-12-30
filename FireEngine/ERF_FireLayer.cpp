@@ -116,6 +116,9 @@ void FireLayer::start_run(Real stop_time, int max_step, int steps_per_coarse_ste
     // For the reach estimate at ignition
     set_run_end(stop_time, max_step, steps_per_coarse_step);
 
+    // erf.fire.plot_vars against the fields this run's options plot
+    CheckFirePlotVars(*this);
+
     // Verify that at least one cell was marked during fire initialization,
     // unless the ignition is deferred or absent on purpose: a perimeter polygon stamped at
     // erf.fire.ignition.polygon_time > 0 (spin-up first) or a timed

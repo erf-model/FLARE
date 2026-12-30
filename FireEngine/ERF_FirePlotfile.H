@@ -30,11 +30,17 @@ class FireLayer;
  * @param[in] step             Current timestep number
  *
  * All output is on the native fire grid geometry.
- * Variable order is defined by fire_plotfile_var_names().
+ * Variable order is defined by fire_plotfile_var_names(); with
+ * erf.fire.plot_vars only the named fields are written, in the order given.
  */
 void WriteFirePlotfile(const std::string& plotfile_prefix,
                        const FireLayer&   fire_layer,
                        amrex::Real        time,
                        int                step);
+
+/// Stop the run when erf.fire.plot_vars names a field that this run's fire
+/// plotfile does not hold, or names one twice. Called at start-up, so a wrong
+/// name does not wait for the first plotfile.
+void CheckFirePlotVars(const FireLayer& fire_layer);
 
 #endif

@@ -114,7 +114,8 @@ Richards (1990) spread shape below. Each fire subcycle of length
    ellipse's flank grows from a source about :math:`L/W` cells upwind, and the
    segment stencil alone gave a third of its rate), while a direct source gives
    the exact point-source arrival (``ERF_GTestFarsiteShape``). The distance
-   available to a source is the difference of a distance clock every cell
+   available to a source is the difference of a distance clock that a burned
+   cell, and an unburned cell with a burned cell within the stencil,
    accumulates as its own :math:`R\,\Delta t_f` (``fire_disp_accum``
    components 2 and 3, the clock and its value at the cell's burn), so a rate
    that changes in time (the acceleration clocks) is integrated over the
@@ -132,8 +133,9 @@ Richards (1990) spread shape below. Each fire subcycle of length
    candidate (with the ellipse; the rectangle and the disc keep the face
    neighbours), since under an oblique wind the ellipse reaches the cells on
    its axis before any face neighbour of theirs burns. The clocks grow as
-   :math:`R\,t` over the run; in single precision a 24 h run at 10 m/s
-   resolves them to 0.06 m. For a planar front aligned with the grid it is
+   :math:`R\,t` from the first ignition; in single precision 24 h of fire at
+   10 m/s resolves them to 0.06 m, and a cell whose :math:`R\,\Delta t_f` is
+   below half of that adds nothing to its clock. For a planar front aligned with the grid it is
    exact: rows burn one at a time, a row spacing along the normal over the
    normal speed apart; an oblique front is within one discrete-source offset
    of a cell.
@@ -149,12 +151,14 @@ Richards (1990) spread shape below. Each fire subcycle of length
    ellipse shape the distance a direct source can cover is bounded by the
    smallest distance clock of the cells on its path, so a cell that had no
    rate for a while holds back the sources that would reach across it.
-   An unburned cell with no burned cell within the nine-cell stencil holds a
-   clock common to all such cells rather than its own, so the distance a
-   source can cover does not depend on how long the run went on before the
-   fire arrived (with every cell on its own clock from the start of the run,
-   the direct sources stopped reaching fuel slower than the source as the run
-   aged; changed in December 2026).
+   An unburned cell with no burned cell within the nine-cell stencil has no
+   clock; when the fire first comes that near, it starts from the largest
+   clock of the burned cells in its stencil. The distance a source can cover
+   then does not depend on how long the run went on before the fire arrived,
+   nor on the rate of cells far from the fire, which still set the length of
+   the fire substep (with every cell on its own
+   clock from the start of the run, the direct sources stopped reaching fuel
+   slower than the source as the run aged; changed in December 2026).
    Until December 2026 such a cell was entered at
    the burned neighbour's rate. A cell with a small rate of its own is still
    entered at the larger rate of its burned neighbours.

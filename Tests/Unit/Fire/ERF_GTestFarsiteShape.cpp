@@ -445,16 +445,25 @@ TEST(FarsiteShape, AFireLineBlocksTheDirectSources)
  * a cell slower than a direct source fell behind it by (R_S - R) times the
  * run time before the source burned, and after six hours the direct sources
  * no longer reached the slower fuel: the flank there fell back to the
- * quadrant paths. A cell with no burned cell within the source stencil now
- * holds a clock common to all such cells.
+ * quadrant paths. A cell with no burned cell within the source stencil has
+ * no clock; it takes the largest clock of the burned cells in its stencil
+ * when the fire comes that near.
+ *
+ * The third run adds one cell at five times the largest rate in a corner the fire
+ * never comes near. It must change nothing: the first form of the fix gave
+ * the far cells a common clock that advanced at the largest rate on the
+ * grid, so a fast cell anywhere put every cell entering the stencil ahead
+ * of its sources.
  */
 TEST(FarsiteShape, TheRunTimeBeforeIgnitionDoesNotChangeTheFire)
 {
     const int n = 40;
     const Real h = 30.0_rt, dt = 10.0_rt;
-    int cells[2] = {0, 0};
-    MultiFab keep[2];
-    for (int late : {0, 1}) {
+    int cells[3] = {0, 0, 0};
+    MultiFab keep[3];
+    for (int run : {0, 1, 2}) {
+        const int late = (run == 1) ? 1 : 0;
+        const bool fast_corner = (run == 2);
         Box domain(IntVect(0, 0, 0), IntVect(n, n, 0));
         BoxArray ba(domain);
         ba.maxSize(IntVect(14, 14, 1));
@@ -472,6 +481,7 @@ TEST(FarsiteShape, TheRunTimeBeforeIgnitionDoesNotChangeTheFire)
                 const Real f = amrex::min(amrex::max((j - 10) / 20.0_rt, 0.0_rt), 1.0_rt);
                 for (int i = bx.smallEnd(0); i <= bx.bigEnd(0); ++i) { r(i, j, 0) = 0.15_rt * (1.0_rt + f); }
             }
+            if (fast_corner && bx.contains(IntVect(0, 0, 0))) { r(0, 0, 0) = 1.5_rt; }   // 0.5 h / 1.5 = 10 s: the fire substep stays the step
         }
         FarsiteParams fp;
         int s = 0;
@@ -483,26 +493,29 @@ TEST(FarsiteShape, TheRunTimeBeforeIgnitionDoesNotChangeTheFire)
         }
         for (int m = 0; m < 250; ++m, ++s) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, dt, s * dt, fp); }
         BoxArray one(domain);
-        keep[late].define(one, DistributionMapping(one), 1, 0);
-        keep[late].ParallelCopy(at, 0, 0, 1);
-        for (MFIter mfi(keep[late]); mfi.isValid(); ++mfi) {
-            auto a = keep[late].array(mfi);
+        keep[run].define(one, DistributionMapping(one), 1, 0);
+        keep[run].ParallelCopy(at, 0, 0, 1);
+        for (MFIter mfi(keep[run]); mfi.isValid(); ++mfi) {
+            auto a = keep[run].array(mfi);
             for (int j = 0; j <= n; ++j) { for (int i = 0; i <= n; ++i) {
-                if (a(i, j, 0) >= 0.0_rt) { ++cells[late]; a(i, j, 0) -= t_ign; }
+                if (a(i, j, 0) >= 0.0_rt) { ++cells[run]; a(i, j, 0) -= t_ign; }
             } }
         }
     }
     EXPECT_GT(cells[0], 150) << "the fire spreads";
     EXPECT_EQ(cells[1], cells[0]) << "the same cells burn when the fire is lit six hours into the run";
-    Real worst = 0.0_rt;
-    for (MFIter mfi(keep[0]); mfi.isValid(); ++mfi) {
-        auto a = keep[0].const_array(mfi);
-        auto b = keep[1].const_array(mfi);
-        for (int j = 0; j <= n; ++j) { for (int i = 0; i <= n; ++i) {
-            if (a(i, j, 0) >= 0.0_rt && b(i, j, 0) >= 0.0_rt) { worst = amrex::max(worst, std::abs(a(i, j, 0) - b(i, j, 0))); }
-        } }
+    EXPECT_EQ(cells[2], cells[0]) << "and when one cell far from the fire has five times the rate";
+    for (int run : {1, 2}) {
+        Real worst = 0.0_rt;
+        for (MFIter mfi(keep[0]); mfi.isValid(); ++mfi) {
+            auto a = keep[0].const_array(mfi);
+            auto b = keep[run].const_array(mfi);
+            for (int j = 0; j <= n; ++j) { for (int i = 0; i <= n; ++i) {
+                if (a(i, j, 0) >= 0.0_rt && b(i, j, 0) >= 0.0_rt) { worst = amrex::max(worst, std::abs(a(i, j, 0) - b(i, j, 0))); }
+            } }
+        }
+        EXPECT_LT(worst, 0.01_rt) << "run " << run << ": at the same times after the ignition";
     }
-    EXPECT_LT(worst, 1.0_rt) << "and at the same times after the ignition";
 }
 
 /**

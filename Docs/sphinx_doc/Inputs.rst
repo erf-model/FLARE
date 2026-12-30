@@ -7526,6 +7526,13 @@ Diagnostics and output
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.plot_per**                          | Seconds between fire plotfiles; < 0 disables               | Real                           | -1.0                   |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.plot_vars**                         | Fields of the fire plotfile, written in the order given.   | List of field names of the     | (not set: every field) |
+|                                                | Not set: every field of the run's options (20 base fields  | run's fire plotfile, each      |                        |
+|                                                | and the blocks of the enabled models). A name that is not  | once                           |                        |
+|                                                | a field of this run, or given twice, stops the run at      |                                |                        |
+|                                                | start-up with the list of fields. Checkpoints are not      |                                |                        |
+|                                                | affected                                                   |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 
 
 .. _sec:DustInputs:
