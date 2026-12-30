@@ -9,8 +9,9 @@ lines_config.json (one per case folder):
      "lines": [{"name": "L1", "osm_way": 1467202772, "box_m": [x0, x1, y0, y1], "min_span_m": 150, "frames": true}, ...]}
   air_density in [0.5, 1.5] kg/m^3; elevation_m in [-500, 9000] m (conductors.thermal.elevation); names unique;
   box_m four numbers, x0 < x1, y0 < y1, inside the terrain; min_span_m in (0, 550] m; frames true or false.
-  Optional per line: wire_limit_C and steel_limit_C, the damage limits of the post-processing (fire_lines_limits.py);
-  they are copied to lines_meta.json and do not enter the conductor block.
+  Optional per line: wire_limit_C and steel_limit_C, the damage limits of the post-processing, and wire_type and
+  tower_type, the names under which fire_lines_fragility.py pools lines (fire_lines_limits.py); they are copied to
+  lines_meta.json and do not enter the conductor block, which is the same for every wire_type and tower_type.
 osm_lines.json is the output of osm_power_lines.py (domain metres); terrain.txt is the ERF terrain file the deck
 reads (erf.terrain_file_name); inputs is the deck, for geometry.prob_lo, geometry.prob_hi and amr.n_cell;
 fire_terrain.txt is erf.fire.terrain_file_name when it is a different file.
@@ -221,7 +222,7 @@ def build(cfg, lines, T, T_fire=None):
         blocks.append(f"# {nm}: OSM way {wid}, {volt}, {l['name'] or 'name not tagged'}\n" + line_block(nm, pts, h, frames))
         meta.append(dict(name=nm, way=wid, voltage=l["voltage"], osm_name=l["name"], pts=pts.tolist(), heights=h,
                          frames=frames, spans=[s for s, _ in cl], clearance=[k for _, k in cl],
-                         **{k: c[k] for k in fire_lines_limits.KEYS if k in c}))
+                         **{k: c[k] for k in (*fire_lines_limits.KEYS, *fire_lines_limits.TYPES) if k in c}))
         if T_fire is not None:
             cf = [k for _, k in clearance(T_fire, pts, h)]
             meta[-1]["clearance_fire_terrain"] = cf
@@ -272,7 +273,7 @@ if __name__ == "__main__":
         for k in fire_lines_limits.CONFIG_KEYS:
             if k not in c:
                 sys.exit(f"{a.config}: line {c.get('name', '?')}: missing key '{k}'")
-        extra = set(c) - set(fire_lines_limits.CONFIG_KEYS) - set(fire_lines_limits.KEYS)
+        extra = set(c) - set(fire_lines_limits.CONFIG_KEYS) - set(fire_lines_limits.KEYS) - set(fire_lines_limits.TYPES)
         if extra:
             sys.exit(f"{a.config}: line {c['name']}: unknown key(s) {sorted(extra)}")
         if not (isinstance(c["name"], str) and c["name"].isidentifier()):
@@ -318,10 +319,12 @@ if __name__ == "__main__":
                 return isinstance(q, (int, float)) and not isinstance(q, bool) and abs(p - q) <= 1e-6
             return p == q
         def towers(ms):
-            return [{k: v for k, v in m.items() if k not in fire_lines_limits.KEYS} for m in ms]
+            return [{k: v for k, v in m.items() if k not in fire_lines_limits.KEYS and k not in fire_lines_limits.TYPES}
+                    for m in ms]
         new = json.loads(json.dumps(meta))
         if not same(old, new) and same(towers(old), towers(new)):
-            sys.exit(f"{a.meta}: the damage limits (wire_limit_C, steel_limit_C) differ from the ones in {a.config}; "
+            sys.exit(f"{a.meta}: the damage limits (wire_limit_C, steel_limit_C) or the type labels (wire_type, "
+                     f"tower_type) differ from the ones in {a.config}; "
                      "the towers match. Give both the same values (case.py prepare copies lines_meta.json from the "
                      "case folder: change it there)")
         if not same(old, new):

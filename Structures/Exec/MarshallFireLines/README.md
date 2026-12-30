@@ -40,9 +40,9 @@ The setup:
 | File | What it is |
 |---|---|
 | `inputs` | the deck; the conductor block (from the `TRANSMISSION LINES` banner on) is the output of `fire_lines_towers.py` |
-| `lines_config.json` | the two OpenStreetMap ways, the box each is cut to, the shortest span, which line has frame towers, and (optional) each line's damage limits |
+| `lines_config.json` | the two OpenStreetMap ways, the box each is cut to, the shortest span, which line has frame towers, and (optional) each line's damage limits and type names |
 | `osm_lines.json` | OpenStreetMap power lines in domain metres (output of `osm_power_lines.py`; ODbL, see below) |
-| `lines_meta.json` | the picked towers: points, heights, span lengths, still-air clearances and any damage limits |
+| `lines_meta.json` | the picked towers: points, heights, span lengths, still-air clearances and any damage limits and type names |
 | `inflow_hrrr.txt` | inflow profile `z u v T` above the ground (output of `hrrr_profile.py`, mean of 3 columns) |
 | `sounding_hrrr.txt` | ERF input sounding from the same columns, with the moisture column set to zero |
 | `ignitions_spinup.csv` | the ignition schedule (`erf.fire.ignition.schedule_file`) |
@@ -143,6 +143,39 @@ The run does not use them, so a finished run can be post-processed again with ot
 differ. `prepare` checks this folder's copy. Lines with different limits get a curve and a
 colour of their own in the fragility figure. The limits are damage flags, not operating limits or ratings; a wire
 made to run hotter than ACSR needs a value of its own.
+
+A line can also name its wire and its towers. Both keys are optional and take the same path as the limits
+(`lines_config.json`, both copies of `lines_meta.json`, the same checks); neither line of this case sets them:
+
+| Input | Default | Range | Effect |
+|---|---|---|---|
+| `wire_type` | none | a name of 1 to 40 printable characters (plain spaces only), without a comma, a dollar sign or a space at either end | the line's spans are fitted with the spans of every line that has the same name and the same `wire_limit_C` |
+| `tower_type` | none | as `wire_type`; only for a line with `frames` true | the same for the line's towers and `steel_limit_C` |
+
+With names, `fire_lines_fragility.py` gives one curve per type and limit, and lines of the same type and limit
+share it across the cases given to it. Without names the curves are per limit. Names are compared as written:
+`ACSR/Drake` and `acsr/drake` are two types. If one line
+with wires has a `wire_type`, every line with wires must have one, in every case pooled; the tool stops otherwise.
+The same holds for `tower_type` among the lines with frame towers. `summary.json` then lists the names under
+`pool.types`, the keys of `pool.fits` hold them, as in `wire ACSR/Drake` or `tower lattice 500 C`, and
+`pool.counts` gives the items and the flagged items of each curve.
+
+The names are labels. The run does not read them, and `fire_lines_towers.py` writes the same conductor (Drake
+ACSR) and the same lattice tower for every line, whatever its names. A name must therefore describe what the deck
+holds: two names on lines with the same inputs split their items into two smaller samples and add no information.
+`tower_type` here is not the deck's `conductors.<line>.tower_type`, and `wire_type` is not checked against the
+table of `Structures/Tools/wire_types`.
+
+What a curve per type holds:
+
+- It pools spans of different length, height and terrain, and the cases given to the tool, which differ in wind,
+  fuel and the fire's duration. Its dispersion includes these differences.
+- The fit takes the items as independent observations, though spans of one run share one fire. The median stands;
+  a spread computed from the fit as if the items were independent would be too narrow. The tool gives none.
+- The exposure is the peak radiation only. How long it lasts and how the wind cools the wire are not in it, so
+  the curve holds for conditions like those of the pooled cases.
+- A curve from few items (about 10 or fewer) is weakly determined, and splitting by type makes small groups more
+  likely. Read `pool.counts` with each curve.
 
 To remake the inputs from the sources (not needed to run the case), in `run/` after `prepare` (the `T` path
 assumes the default `--run`):
@@ -255,6 +288,9 @@ checked as follows instead:
   `fire_lines_fragility.py` on made-up spans and towers (CTest `FireLinesLimits_Fragility`, needs numpy, scipy
   and matplotlib). It fails when one limit, or one fitted curve, is used for all lines, when a fit is thrown off by items the fire
   did not reach, when a curve is given for data that have none, and when a tower takes the exposure of its spans.
+  The same file checks the type names: their path to `lines_meta.json`, the name rules, and one curve per type and
+  limit. It fails when a name is ignored, when two types or two limits of one type share a curve, when a type is
+  not pooled over its lines and cases, and when named and unnamed lines are mixed.
 - `Exec/Tools/test_fire_lines_run.py` checks `fire_lines_run.py`, which reads the run's logs, on made-up ones (CTest
   `FireLinesRun_Logs`, needs numpy): a cut-off last row, a missing line, span or tower, repeated rows in `fire_stats.csv`,
   plotfiles of another run, and the distance to a span. No test runs the plot, head-distance or map-movie tools.
