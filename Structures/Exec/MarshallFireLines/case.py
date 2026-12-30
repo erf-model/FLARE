@@ -11,7 +11,7 @@ and lines_meta.json are the ones fire_lines_towers.py builds from lines_config.j
 the terrain (exit 1 if not), and that the deck's erf.most.pot_surf_temp is the surface theta of sounding_hrrr.txt.
 It stops when DIR already holds the output of a run: FLARE would append to its fire_stats.csv and leave its
 plotfiles among the new ones. 'post' checks that lines_config.json and DIR/lines_meta.json have the same lines
-with the same damage limits, and runs fire_lines_plot.py (the movie needs ffmpeg; skipped without it),
+with the same damage limits and type names, and runs fire_lines_plot.py (the movie needs ffmpeg; skipped without it),
 fire_lines_fragility.py and fire_head_distance.py. The basemap is any RGB GeoTIFF over the domain, for
 example basemap_marshall_z14.tif, which Exec/Tools/make_map_movie.py --fetch usgs writes in the directory it runs
 in. --attribution is the credit printed on the map; without it the GeoTIFF's attribution tag is used.

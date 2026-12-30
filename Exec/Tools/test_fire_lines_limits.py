@@ -95,12 +95,13 @@ class Towers(Case):
             self.assertIn("the type labels" if code else "match", check.stderr)
 
     def test_type_names(self):
-        words = "must be a name of 1 to 40 characters"
+        words = "must be a name of 1 to 40 printable characters"
         for l1, l2, say in ((dict(wire_type=""), {}, "line L1: wire_type " + words),
                             ({}, dict(wire_type="x" * 41), "line L2: wire_type " + words),
                             (dict(wire_type="a,b"), {}, words), (dict(wire_type=" a"), {}, words),
                             (dict(wire_type="a "), {}, words), (dict(wire_type="a\nb"), {}, words),
                             (dict(wire_type="a\tb"), {}, words), (dict(wire_type=7), {}, words),
+                            (dict(wire_type="a$b"), {}, words), (dict(wire_type="a\u00a0b"), {}, words),
                             (dict(wire_type=None), {}, words), (dict(wire_type=["a"]), {}, words),
                             (dict(tower_type=""), {}, "line L1: tower_type " + words),
                             ({}, dict(tower_type="pole"), "line L2: tower_type needs frames = true"),
@@ -300,12 +301,15 @@ class Fragility(Case):
             self.assertAlmostEqual(pool["fits"][name]["median_kW"] / median, 1.0, delta=0.08)
         self.assertEqual(pool["types"], dict(wire={"c L1": "ACSR/Drake", "c L2": "AAC/Tulip"}, tower={"c L1": None, "c L2": None}))
         self.assertNotIn("limits_C", pool)
+        self.assertEqual(pool["counts"], {"wire ACSR/Drake": dict(n=80, flagged=59), "wire AAC/Tulip": dict(n=80, flagged=40),
+                                          "tower": dict(n=4, flagged=4)})
 
     def test_one_type_is_one_curve(self):
         self.typed({}, {})
         plain = self.pool()
         self.assertEqual(set(plain["fits"]), {"wire", "tower"})
         self.assertNotIn("types", plain)
+        self.assertNotIn("counts", plain)
         self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="ACSR/Drake"))
         pool = self.pool()
         self.assertEqual(set(pool["fits"]), {"wire ACSR/Drake", "tower"})
@@ -326,16 +330,20 @@ class Fragility(Case):
         self.assertEqual(set(fits), {"wire AAC/Tulip 100 C", "wire ACSR/Drake 100 C", "wire ACSR/Drake 200 C", "tower"})
 
     def test_a_type_pools_its_cases(self):
-        # Drake follows 20 + 4 E in case c and 20 + 2 E in case d; Tulip the other way round
-        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="AAC/Tulip"), slopes=(2, 4), folder="d", case="d")
+        # Drake is L1 in case c and L2 in case d and follows 20 + 4 E in both; Tulip is the other line, with 20 + 2 E
+        self.typed(dict(wire_type="AAC/Tulip"), dict(wire_type="ACSR/Drake"), slopes=(2, 4), folder="d", case="d")
         self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="AAC/Tulip"))
-        one = self.pool()["fits"]
-        fits = self.pool(f"c={self.d}", f"d={os.path.join(self.d, 'd')}")["fits"]
-        self.assertEqual(set(fits), {"wire ACSR/Drake", "wire AAC/Tulip", "tower"})
+        pool = self.pool(f"c={self.d}", f"d={os.path.join(self.d, 'd')}")
+        self.assertEqual(set(pool["fits"]), {"wire ACSR/Drake", "wire AAC/Tulip", "tower"})
+        for name, median, flagged in (("wire ACSR/Drake", 20.0, 118), ("wire AAC/Tulip", 40.0, 80)):
+            self.assertAlmostEqual(pool["fits"][name]["median_kW"] / median, 1.0, delta=0.08)
+            self.assertEqual(pool["counts"][name], dict(n=160, flagged=flagged))
+        # the same lines pooled by their place in the file instead: each curve between the two
+        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="AAC/Tulip"), slopes=(2, 4), folder="e", case="e")
+        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="AAC/Tulip"))
+        fits = self.pool(f"c={self.d}", f"e={os.path.join(self.d, 'e')}")["fits"]
         for name in ("wire ACSR/Drake", "wire AAC/Tulip"):
             self.assertTrue(24.0 < fits[name]["median_kW"] < 34.0, fits)
-            self.assertNotAlmostEqual(fits[name]["median_kW"], one[name]["median_kW"], delta=4.0)
-        self.assertAlmostEqual(fits["wire ACSR/Drake"]["median_kW"], fits["wire AAC/Tulip"]["median_kW"], places=6)
 
     def test_tower_types(self):
         self.files(dict(tower_type="lattice"), dict(tower_type="H-frame", steel_limit_C=500))
@@ -348,14 +356,18 @@ class Fragility(Case):
     def test_named_and_unnamed_lines_do_not_mix(self):
         self.files(dict(wire_type="ACSR/Drake"), {})
         self.pool(code=1)
-        self.assertIn("wire_type: line c L2 has none and another line has one", self.run_.stderr)
+        self.assertIn("wire_type: no name for line(s) c L2 (case and line), and another line has one", self.run_.stderr)
         self.files({}, dict(tower_type="lattice"))
         self.pool(code=1)
-        self.assertIn("tower_type: line c L1 has none and another line has one", self.run_.stderr)
+        self.assertIn("tower_type: no name for line(s) c L1 (case and line)", self.run_.stderr)
         self.typed({}, {}, folder="d", case="d")
         self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="ACSR/Drake"))
         self.pool(f"c={self.d}", f"d={os.path.join(self.d, 'd')}", code=1)
-        self.assertIn("wire_type: line d L1, d L2 has none", self.run_.stderr)
+        self.assertIn("wire_type: no name for line(s) d L1, d L2 (case and line)", self.run_.stderr)
+        # limits that the names of the curves cannot tell apart
+        self.files({}, dict(wire_limit_C=100.0000001))
+        self.pool(code=1)
+        self.assertIn("two limits of one kind and type are written alike", self.run_.stderr)
 
     def fit(self, towers):
         """The tool's (fit, no_fit) of made-up towers (kW/m^2, flagged), and its exit code."""

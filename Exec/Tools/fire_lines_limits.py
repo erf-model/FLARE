@@ -14,21 +14,24 @@ A flag is raised above the limit, not at it; the csv files give the temperatures
 flags, not operating limits or ratings, and the run does not use them: an existing run can be post-processed again
 with other limits.
 Two more optional keys per line, copied the same way:
-  wire_type       a name for the line's wire, for example ACSR/Drake: 1 to 40 characters, no comma, no control
-                  character, no space at either end
+  wire_type       a name for the line's wire, for example ACSR/Drake: 1 to 40 printable characters (plain spaces
+                  only), no comma, no dollar sign, no space at either end. Names are compared as written:
+                  ACSR/Drake and acsr/drake are two types
   tower_type      a name for the line's towers, with the same rules. Only for a line with frame towers.
 fire_lines_fragility.py fits one curve per type and limit: lines with the same label and the same limit share a
 curve, whatever their case. The labels are names only. The run does not read them, and fire_lines_towers.py
 writes the same conductor and tower inputs for every line, so a label must describe what the deck holds.
+tower_type here is not the deck's conductors.<line>.tower_type, and wire_type is not checked against
+Structures/Tools/wire_types.
 """
 import json, sys
 
 # key: (default, upper bound, whether the bound itself is allowed), deg C
 KEYS = {"wire_limit_C": (100.0, 660.0, True), "steel_limit_C": (400.0, 1200.0, False)}
-# every other key of a line, in lines_config.json and in lines_meta.json (fire_lines_towers.py)
 # the type labels; a line without one has the value None
 TYPES = ("wire_type", "tower_type")
 TYPE_MAX = 40
+# every other key of a line, in lines_config.json and in lines_meta.json (fire_lines_towers.py)
 CONFIG_KEYS = ("name", "osm_way", "box_m", "min_span_m", "frames")
 META_KEYS = ("name", "way", "voltage", "osm_name", "pts", "heights", "frames", "spans", "clearance", "clearance_fire_terrain")
 
@@ -41,17 +44,18 @@ def error(line):
         v = line[key]
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0 < v < top or (closed and v == top)):
             return f"{key} must be a number in (0, {top:g}{']' if closed else ')'} deg C"
-    if "steel_limit_C" in line and not line.get("frames"):
+    if "steel_limit_C" in line and line.get("frames") is not True:
         return "steel_limit_C needs frames = true (a line without frame towers has no steel temperature)"
     for key in TYPES:
         if key not in line:
             continue
         v = line[key]
-        if (not isinstance(v, str) or not 1 <= len(v) <= TYPE_MAX or v != v.strip() or "," in v
+        # a comma would split a csv field and a dollar sign starts mathematics in a figure's legend
+        if (not isinstance(v, str) or not 1 <= len(v) <= TYPE_MAX or v != v.strip() or "," in v or "$" in v
                 or not v.isprintable()):
-            return (f"{key} must be a name of 1 to {TYPE_MAX} characters, without a comma, a control character "
-                    "or a space at either end")
-    if "tower_type" in line and not line.get("frames"):
+            return (f"{key} must be a name of 1 to {TYPE_MAX} printable characters (plain spaces only), without a "
+                    "comma, a dollar sign or a space at either end")
+    if "tower_type" in line and line.get("frames") is not True:
         return "tower_type needs frames = true (a line without frame towers has no tower in the fragility fit)"
     return None
 

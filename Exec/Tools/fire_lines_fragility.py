@@ -14,7 +14,7 @@ through both would lie between them and be too wide.
 Types: a line of lines_meta.json may name its wire (wire_type) and its towers (tower_type). Wires, and towers, are
 then fitted one group per type and limit: lines with the same name and the same limit share a curve, whatever
 their case. When one line with wires (or towers) is named, every such line of every case must be: the tool stops
-otherwise, since a line without a name belongs to no type.
+otherwise, since a line without a name belongs to no type. Names are compared as written.
 Fit: lognormal CDF by maximum likelihood (Baker 2015), with fit() of Structures/Tools/fragility_fit. An item that no
 fire radiation reached and that is not flagged is left out: a lognormal curve is 0 there, whatever its median. No curve
 is given when the data have no best one: nothing or everything flagged, flagged and unflagged items separated in
@@ -24,7 +24,8 @@ Writes fragility_fire.png and
 summary.json (per case: burned_ha [ha], head_ros_median_ms [m/s, median of fire_stats head_ros_ms from 15 min after
 ignition on; a front speed, not the head distance over time], fire_min [min], peak_cond_T and peak_steel_T [C],
 spans_burned, spans_total, peak_flux_kW [kW/m^2]; head_km is added by fire_head_distance.py; pool: n, fits, no_fit, flagged,
-limits_C when a line has a limit other than the default, and types when a line has a type name. A key of fits is
+limits_C when a line has a limit other than the default, and, when a line has a type name, types and counts (per
+key of fits: n items, of which flagged; a curve from about 10 items or fewer is weakly determined). A key of fits is
 wire or tower, followed by the type when the lines are named and by the limit when there are several, as in
 "wire 200 C" or "wire ACSR/Drake 200 C"; no_fit gives the reason for each group whose fit is null, and
 the range of the median, median_above_kW and median_below_kW, where the data give one).
@@ -118,8 +119,8 @@ for kind, key in LIMIT_KEY.items():
     named = {cl: lim[TYPE_KEY[kind]] for cl, lim in limits[kind].items()}
     bare = sorted(f"{c} {ln}" for (c, ln), t in named.items() if t is None)
     if bare and len(bare) < len(named):
-        sys.exit(f"{TYPE_KEY[kind]}: line {', '.join(bare)} has none and another line has one; name every line with "
-                 f"{kind}s in lines_meta.json (and lines_config.json), or none")
+        sys.exit(f"{TYPE_KEY[kind]}: no name for line(s) {', '.join(bare)} (case and line), and another line has one; "
+                 f"name every line with {kind}s in its case's lines_meta.json (and lines_config.json), or none")
     several = len(fire_lines_limits.distinct(limits[kind], key)) > 1
     n = 0
     for t in sorted(set(named.values()), key=lambda t: t or ""):
@@ -134,6 +135,11 @@ if any(v != fire_lines_limits.KEYS[LIMIT_KEY[kind]][0] for kind, v, *_ in groups
     pool["limits_C"] = {kind: {f"{c} {ln}": lim[LIMIT_KEY[kind]] for (c, ln), lim in limits[kind].items()} for kind in limits}
 if any(g[6] is not None for g in groups):
     pool["types"] = {kind: {f"{c} {ln}": lim[TYPE_KEY[kind]] for (c, ln), lim in limits[kind].items()} for kind in limits}
+if len({g[2] for g in groups}) < len(groups):       # limits that differ after the sixth digit
+    sys.exit("two limits of one kind and type are written alike, as in " + ", ".join(sorted(g[2] for g in groups))
+             + "; give limits that differ in their first six digits")
+if "types" in pool:
+    pool["counts"] = {name: dict(n=len(sel), flagged=int(sum(i[3] for i in sel))) for _, _, name, _, _, sel, _ in groups}
 both = {name: fire_lines_run.fit([i[2] for i in sel], [i[3] for i in sel]) for _, _, name, _, _, sel, _ in groups}
 fits = {name: f for name, (f, _) in both.items()}
 no_fit = {name: why for name, (_, why) in both.items() if why}

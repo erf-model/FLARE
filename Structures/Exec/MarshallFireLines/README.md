@@ -149,20 +149,33 @@ A line can also name its wire and its towers. Both keys are optional and take th
 
 | Input | Default | Range | Effect |
 |---|---|---|---|
-| `wire_type` | none | a name of 1 to 40 characters, without a comma, a control character or a space at either end | the line's spans are fitted with the spans of every line that has the same name and the same `wire_limit_C` |
+| `wire_type` | none | a name of 1 to 40 printable characters (plain spaces only), without a comma, a dollar sign or a space at either end | the line's spans are fitted with the spans of every line that has the same name and the same `wire_limit_C` |
 | `tower_type` | none | as `wire_type`; only for a line with `frames` true | the same for the line's towers and `steel_limit_C` |
 
 With names, `fire_lines_fragility.py` gives one curve per type and limit, and lines of the same type and limit
-share it across the cases given to it. Without names the curves are per limit, as before. If one line
+share it across the cases given to it. Without names the curves are per limit. Names are compared as written:
+`ACSR/Drake` and `acsr/drake` are two types. If one line
 with wires has a `wire_type`, every line with wires must have one, in every case pooled; the tool stops otherwise.
 The same holds for `tower_type` among the lines with frame towers. `summary.json` then lists the names under
-`pool.types`, and the keys of `pool.fits` hold them, as in `wire ACSR/Drake` or `tower lattice 500 C`.
+`pool.types`, the keys of `pool.fits` hold them, as in `wire ACSR/Drake` or `tower lattice 500 C`, and
+`pool.counts` gives the items and the flagged items of each curve.
 
 The names are labels. The run does not read them, and `fire_lines_towers.py` writes the same conductor (Drake
 ACSR) and the same lattice tower for every line, whatever its names. A name must therefore describe what the deck
 holds: two names on lines with the same inputs split their items into two smaller samples and add no information.
-A curve per type pools spans of different length, height and terrain; the fit takes them as independent
-observations, though spans of one run share one fire.
+`tower_type` here is not the deck's `conductors.<line>.tower_type`, and `wire_type` is not checked against the
+table of `Structures/Tools/wire_types`.
+
+What a curve per type holds:
+
+- It pools spans of different length, height and terrain, and the cases given to the tool, which differ in wind,
+  fuel and the fire's duration. Its dispersion includes these differences.
+- The fit takes the items as independent observations, though spans of one run share one fire. The median stands;
+  a spread computed from the fit as if the items were independent would be too narrow. The tool gives none.
+- The exposure is the peak radiation only. How long it lasts and how the wind cools the wire are not in it, so
+  the curve holds for conditions like those of the pooled cases.
+- A curve from few items (about 10 or fewer) is weakly determined, and splitting by type makes small groups more
+  likely. Read `pool.counts` with each curve.
 
 To remake the inputs from the sources (not needed to run the case), in `run/` after `prepare` (the `T` path
 assumes the default `--run`):
