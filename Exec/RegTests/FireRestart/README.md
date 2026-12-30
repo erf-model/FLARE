@@ -31,6 +31,19 @@ water vapour, so the comparison can see both fluxes.
 MPIRUN="mpirun -np 2" sh run_coupled_restart.sh /path/to/erf_exec
 ```
 
+`run_restart_ignition.sh` (CTest `FireRestart_ignition`, one rank) checks the
+start-up test "no cells were marked as burned" on a restart. It writes the
+level-set row's checkpoint at step 197, restarts from it once as the row does
+and once with the input ignition moved outside the domain
+(`erf.fire.ignition_x = -5000`), and requires both restarts to end with the
+same burned-cell count and head rate: on a restart the front comes from the
+checkpoint, so the test reads the restored state. A fresh start with that
+ignition must still stop with the message.
+
+```
+MPIRUN="mpirun -np 1" sh run_restart_ignition.sh /path/to/erf_exec
+```
+
 It runs on 2 to 9 ranks: with more ranks than its nine boxes AMReX cuts the
 boxes further and the box-count check fails. The column stays far from
 saturation (relative humidity near 2%), so Kessler makes no cloud water or

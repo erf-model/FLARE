@@ -123,6 +123,21 @@ void FireLayer::start_run(Real stop_time, int max_step, int steps_per_coarse_ste
     // unburned at t = 0.
     // A run driven only by erf.fire.prescribed_heat.flux has no front at
     // all, by design.
+    //
+    // On a restart the front comes from the checkpoint, which ERF hands over
+    // after this call: the test then runs at the end of read_checkpoint, on
+    // the restored state, not here on the state the inputs' ignition left
+    // (until December 2026 a restart whose input ignition marked no cell
+    // stopped here although the checkpoint held a burning front). The restart
+    // keys are the two ERF reads its checkpoint name from.
+    std::string restart_chk;
+    { amrex::ParmParse pp_erf("erf"); pp_erf.query("restart", restart_chk); }
+    { amrex::ParmParse pp_amr("amr"); pp_amr.query("restart", restart_chk); }
+    if (restart_chk.empty()) { check_ignition_marked(); }
+}
+
+void FireLayer::check_ignition_marked() const
+{
     const bool deferred_ignition =
         (m_params.ignition.has_polygon() && m_params.ignition.polygon_time > 0.0)
         || !m_params.ignition.ignition_schedule_file.empty()

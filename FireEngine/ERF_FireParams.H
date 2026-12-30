@@ -1217,6 +1217,9 @@ struct FireParams
        positive("farsite.coeff_b", farsite_coeff_b);
        positive("farsite.coeff_c", farsite_coeff_c);
        nonneg("farsite.phi_threshold", farsite_phi_threshold);
+       if (farsite_use_anderson_lw != 0 && farsite_use_anderson_lw != 1) {
+           fail("erf.fire.farsite.use_anderson_lw must be 0 or 1, got " + std::to_string(farsite_use_anderson_lw));
+       }
        {
            std::string front_update_str = (farsite_front_update == 0) ? "legacy" : "front_cell";
            pp.query("farsite.front_update", front_update_str);
@@ -1282,6 +1285,36 @@ struct FireParams
                }
            }
        } else {
+           // With the Anderson ratio the three coefficients are derived from the
+           // wind; given ones were read and replaced without a message.
+           if (farsite_use_anderson_lw != 0) {
+               for (const char* key : {"farsite.coeff_a", "farsite.coeff_b", "farsite.coeff_c"}) {
+                   if (pp.contains(key)) {
+                       fail(std::string("erf.fire.") + key + " is read only with erf.fire.farsite.use_anderson_lw = 0");
+                   }
+               }
+           }
+           // The ellipse takes its length-to-width ratio (a + c) / (2 b) from the
+           // coefficients; below 1 it was run as a disc without a message.
+           if (farsite_shape == 1 && farsite_use_anderson_lw == 0
+               && farsite_coeff_a + farsite_coeff_c < 2.0 * farsite_coeff_b) {
+               fail("erf.fire.farsite.coeff_a + coeff_c must be >= 2 coeff_b with erf.fire.farsite.shape = ellipse "
+                    "(length-to-width ratio (a + c) / (2 b) >= 1)");
+           }
+           // The fire substep is cfl_fire h / R_max and a front crosses at most
+           // one cell a substep: above 1 the rectangle's head ran at R / cfl_fire.
+           if (!(farsite_cfl_fire > 0.0 && farsite_cfl_fire <= 1.0)) {
+               fail("erf.fire.farsite.cfl_fire must be > 0 and <= 1, got " + std::to_string(farsite_cfl_fire));
+           }
+           // keys of the legacy front update, with the front-cell one
+           if (farsite_front_update == 1) {
+               for (const char* k : {"farsite.phi_threshold", "farsite.gaussian_sigma"}) {
+                   if (pp.contains(k)) {
+                       amrex::Print() << "[FIRE] WARNING: erf.fire." << k
+                                      << " is ignored with erf.fire.farsite.front_update = front_cell\n";
+                   }
+               }
+           }
            for (const char* k : {"levelset.cfl", "levelset.eps_visc", "levelset.reinit_every", "levelset.reinit_iters",
                                  "levelset.reinit_dtau", "levelset.reinit_scheme", "levelset.reinit_clamp", "levelset.mask_mode", "levelset.reinit_jp_sign_eps2",
                                  "levelset.wall_extrapolate", "levelset.ellipse", "levelset.ellipse_lw",

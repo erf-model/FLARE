@@ -149,14 +149,25 @@ Richards (1990) spread shape below. Each fire subcycle of length
    ellipse shape the distance a direct source can cover is bounded by the
    smallest distance clock of the cells on its path, so a cell that had no
    rate for a while holds back the sources that would reach across it.
+   An unburned cell with no burned cell within the nine-cell stencil holds a
+   clock common to all such cells rather than its own, so the distance a
+   source can cover does not depend on how long the run went on before the
+   fire arrived (with every cell on its own clock from the start of the run,
+   the direct sources stopped reaching fuel slower than the source as the run
+   aged; changed in December 2026).
    Until December 2026 such a cell was entered at
    the burned neighbour's rate. A cell with a small rate of its own is still
    entered at the larger rate of its burned neighbours.
 5. **Level set.** :math:`\phi` is rebuilt as :math:`-1` in burned cells and
    :math:`+1` elsewhere.
 
-The update reads a cell and its four neighbours only, so the arrival times do
-not depend on the box decomposition or the number of ranks. The subcycle
+The update reads a cell and its four neighbours (rectangle), or the cells
+within nine cells of it (ellipse), from a copy with that many ghost cells
+filled across box and periodic boundaries, so the arrival times do not depend
+on the box decomposition or the number of ranks. A direct source does not
+reach across a non-burnable or zero-rate cell on its straight path, nor
+between two such cells that touch at a corner (a fire line drawn obliquely to
+the grid); until December 2026 the ellipse crossed the second kind. The subcycle
 length is :cpp:`erf.fire.farsite.cfl_fire` times the cell size over the maximum
 rate of spread. Because the directionality comes from the Anderson ellipse, the
 rate-of-spread models need only supply the head-fire rate on this path;
