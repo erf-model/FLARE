@@ -160,6 +160,41 @@ atmospheric core are contributed to upstream ERF and reach this repository
 through the periodic upstream merges. The ERF coding conventions in
 `CONTRIBUTING.md <CONTRIBUTING.md>`_ apply here as well.
 
+Related codes and credits
+-------------------------
+
+FLARE takes methods from other fire codes, and the documentation page
+``Docs/sphinx_doc/theory/fire_credits.rst`` lists what comes from each and
+where FLARE's form differs:
+
+* FARSITE: the Huygens ellipse growth and the ``.lcp`` landscape file format;
+* WRF-SFIRE: the BEHAVE rate of spread (a translation of its routine), the burn
+  time per fuel model, the guard band at the edge of the fire grid and the
+  perimeter ignition time;
+* WRF-Fire: the level-set discretisation and its reinitialisation;
+* the Community Fire Behavior Model: the heat flux partition, the smoke source
+  and the wind sampled above the flames, all as options;
+* ForeFire, the front-tracking fire code coupled to the Meso-NH atmospheric
+  model: the constants of the Balbi (2020) rate of spread;
+* ``wildfire_levelset``, a standalone AMReX fire code by one of FLARE's
+  developers: the first versions of several ``FireEngine/`` files.
+
+ELMFIRE, Prometheus and Cell2Fire are named in the theory pages as codes that use
+the same spread ellipse; FLARE uses no code or data from them. The published
+models behind each rate-of-spread, fuel, moisture, spotting and crown-fire option
+are cited on the theory page of that option, and each case README names the
+external data it uses.
+
+AI-assisted development
+-----------------------
+
+Parts of FLARE's source code, tests and documentation were written with AI
+coding assistants: Claude (Anthropic) and, for some commits, GitHub Copilot.
+Commits written this way carry a ``Co-Authored-By`` line or an author field
+that names the assistant, so ``git log`` shows which they are. These changes enter through pull
+requests and run the same regression and unit tests as any other change. The
+developers named in the commit history are responsible for the content.
+
 Built on ERF
 ------------
 

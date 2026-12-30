@@ -685,6 +685,9 @@ References
 - Borges, R., Carmona, M., Costa, B. and Don, W. S. (2008). An improved weighted essentially non-oscillatory scheme for hyperbolic conservation laws. Journal of Computational Physics, 227(6), 3191-3211.
 - Sussman, M., Smereka, P. and Osher, S. (1994). A level set approach for computing solutions to incompressible two-phase flow. Journal of Computational Physics, 114(1), 146-159.
 - Russo, G. and Smereka, P. (2000). A remark on computing distance functions. Journal of Computational Physics, 163(1), 51-67.
+- Jiménez y Muñoz, P. A., Frediani, M., Eghdami, M., Rosen, D., Kavulich, M. and Juliano, T. W. (2026). The Community Fire Behavior model for coupled fire-atmosphere modeling: implementation in the Unified Forecast System. Geoscientific Model Development, 19(8), 3035-3052. https://doi.org/10.5194/gmd-19-3035-2026
+- Kochanski, A. K., Clough, K., Farguell, A., Mallia, D. V., Mandel, J. and Hilburn, K. (2023). Analysis of methods for assimilating fire perimeters into a coupled fire-atmosphere model. Frontiers in Forests and Global Change, 6, 1203578. https://doi.org/10.3389/ffgc.2023.1203578
+- Muñoz-Esparza, D., Kosović, B., Jiménez, P. A. and Coen, J. L. (2018). An accurate fire-spread algorithm in the Weather Research and Forecasting model using the level-set method. Journal of Advances in Modeling Earth Systems, 10(4), 908-926. https://doi.org/10.1002/2017MS001108
 
 
 Perimeter ignition with spin-up
@@ -699,7 +702,13 @@ stamped at initialisation. :cpp:`erf.fire.ignition.polygon_time` stamps it
 at that time instead, so the atmosphere spins up before the fire exists;
 this is WRF-SFIRE's perimeter time, the way the Community Fire Behavior
 Model runs start from mapped perimeters (Jiménez y Muñoz et al., 2026, with
-about three hours of spin-up). With
+about three hours of spin-up). Kochanski et al. (2023) compare three ways of
+starting WRF-SFIRE from an observed perimeter: igniting the whole interior at
+once, igniting along the perimeter with the interior fuel removed, and a
+gradual ignition that replays the fire's history between two observed
+perimeters. The default here is the first of the three; the option below
+builds an interior history from one perimeter and a constant rate of spread.
+With
 :cpp:`erf.fire.ignition.polygon_interior_ros` :math:`= R > 0` the interior
 is given the state of a fire that reached the perimeter after spreading
 outward at :math:`R`: a cell at distance :math:`d` inside the perimeter gets
