@@ -11,6 +11,10 @@ Damage flags: each wire and tower against its own line's limits in lines_meta.js
 fire_lines_limits.py). Defaults: wire T > 100 C (chosen), tower steel T > 400 C (EN 1993-1-2 Table 3.1: k_y < 1
 above 400 C). Wires, and towers, with different limits are fitted and coloured apart, one group per limit: a curve
 through both would lie between them and be too wide.
+Types: a line of lines_meta.json may name its wire (wire_type) and its towers (tower_type). Wires, and towers, are
+then fitted one group per type and limit: lines with the same name and the same limit share a curve, whatever
+their case. When one line with wires (or towers) is named, every such line of every case must be: the tool stops
+otherwise, since a line without a name belongs to no type.
 Fit: lognormal CDF by maximum likelihood (Baker 2015), with fit() of Structures/Tools/fragility_fit. An item that no
 fire radiation reached and that is not flagged is left out: a lognormal curve is 0 there, whatever its median. No curve
 is given when the data have no best one: nothing or everything flagged, flagged and unflagged items separated in
@@ -20,8 +24,9 @@ Writes fragility_fire.png and
 summary.json (per case: burned_ha [ha], head_ros_median_ms [m/s, median of fire_stats head_ros_ms from 15 min after
 ignition on; a front speed, not the head distance over time], fire_min [min], peak_cond_T and peak_steel_T [C],
 spans_burned, spans_total, peak_flux_kW [kW/m^2]; head_km is added by fire_head_distance.py; pool: n, fits, no_fit, flagged,
-and limits_C when a line has a limit other than the default. A key of fits is wire or tower, with the limit
-appended, as in "wire 200 C", when there are several; no_fit gives the reason for each group whose fit is null, and
+limits_C when a line has a limit other than the default, and types when a line has a type name. A key of fits is
+wire or tower, followed by the type when the lines are named and by the limit when there are several, as in
+"wire 200 C" or "wire ACSR/Drake 200 C"; no_fit gives the reason for each group whose fit is null, and
 the range of the median, median_above_kW and median_below_kW, where the data give one).
 """
 import csv, json, math, os, sys
@@ -103,21 +108,33 @@ for c in cases:
                    peak_flux_kW=max(r["peak_fire_flux_W_m2"] for r in sp) / 1000.0)
 
 
-# one group per kind and distinct limit: (kind, limit, name in the fits, lines in brackets, colour, items)
+# one group per kind, type and distinct limit: (kind, limit, name in the fits, its lines when the kind has several
+# limits, colour, items, type or None)
 LIMIT_KEY = {"wire": "wire_limit_C", "tower": "steel_limit_C"}
+TYPE_KEY = {"wire": "wire_type", "tower": "tower_type"}
 COLOURS = {"wire": ("#c0392b", "#e67e22", "#8e44ad", "#7f8c8d"), "tower": ("#2f6b55", "#2980b9", "#7d8c1f", "#7f8c8d")}
 groups = []
 for kind, key in LIMIT_KEY.items():
-    by_limit = fire_lines_limits.distinct(limits[kind], key)
-    for n, (v, lines) in enumerate(by_limit):
-        several = len(by_limit) > 1
-        groups.append((kind, v, f"{kind} {v:g} C" if several else kind,
-                       f" ({', '.join(f'{c.capitalize()} {ln}' for c, ln in lines)})" if several else "",
-                       COLOURS[kind][n % 4], [i for i in items if i[0] == kind and (i[1], i[5]) in lines]))
+    named = {cl: lim[TYPE_KEY[kind]] for cl, lim in limits[kind].items()}
+    bare = sorted(f"{c} {ln}" for (c, ln), t in named.items() if t is None)
+    if bare and len(bare) < len(named):
+        sys.exit(f"{TYPE_KEY[kind]}: line {', '.join(bare)} has none and another line has one; name every line with "
+                 f"{kind}s in lines_meta.json (and lines_config.json), or none")
+    several = len(fire_lines_limits.distinct(limits[kind], key)) > 1
+    n = 0
+    for t in sorted(set(named.values()), key=lambda t: t or ""):
+        of_type = {cl: lim for cl, lim in limits[kind].items() if named[cl] == t}
+        for v, lines in fire_lines_limits.distinct(of_type, key):
+            groups.append((kind, v, " ".join([kind] + [t] * (t is not None) + [f"{v:g} C"] * several),
+                           [f"{c.capitalize()} {ln}" for c, ln in lines] * several,
+                           COLOURS[kind][n % 4], [i for i in items if i[0] == kind and (i[1], i[5]) in lines], t))
+            n += 1
 pool = dict(n=len(items))
 if any(v != fire_lines_limits.KEYS[LIMIT_KEY[kind]][0] for kind, v, *_ in groups):
     pool["limits_C"] = {kind: {f"{c} {ln}": lim[LIMIT_KEY[kind]] for (c, ln), lim in limits[kind].items()} for kind in limits}
-both = {name: fire_lines_run.fit([i[2] for i in sel], [i[3] for i in sel]) for _, _, name, _, _, sel in groups}
+if any(g[6] is not None for g in groups):
+    pool["types"] = {kind: {f"{c} {ln}": lim[TYPE_KEY[kind]] for (c, ln), lim in limits[kind].items()} for kind in limits}
+both = {name: fire_lines_run.fit([i[2] for i in sel], [i[3] for i in sel]) for _, _, name, _, _, sel, _ in groups}
 fits = {name: f for name, (f, _) in both.items()}
 no_fit = {name: why for name, (_, why) in both.items() if why}
 flagged = {k: int(sum(i[3] for i in items if i[0] == k)) for k in ("wire", "tower")}
@@ -144,17 +161,20 @@ if not any(fits.values()):
     fig, axs = plt.subplots(1, 2, figsize=(6.6, 3.95), sharex=True)
     for ax, kind in zip(axs, LIMIT_KEY):
         default = fire_lines_limits.KEYS[LIMIT_KEY[kind]][0]
-        own = [g for g in groups if g[0] == kind] or [(kind, default, kind, "", "k", [])]
-        several = len(own) > 1
+        own = [g for g in groups if g[0] == kind] or [(kind, default, kind, "", "k", [], None)]
+        several = len({g[1] for g in own}) > 1        # limits; several types can share one
         top = F(max(g[1] for g in own))
-        for _, v, _, names, col, its in own:
+        for _, v, _, names, col, its, t in own:
             for n, c in enumerate(cases):
                 mk = MARKERS[n % len(MARKERS)]
                 sel = [i for i in its if i[1] == c]
                 if sel:
                     ax.semilogx([max(i[2], 0.1) for i in sel], [F(i[4]) for i in sel], mk, ms=4.5, color=col, alpha=0.7,
                                 mfc=col if mk == "o" else "none",
-                                label=f"{c.capitalize()} ({len(sel)}{f', limit {F(v):.0f} °F' if several else ''})")
+                                label=f"{c.capitalize()}{f' {t}' if t is not None else ''} ({len(sel)}{f', limit {F(v):.0f} °F' if several else ''})")
+        for v in sorted({g[1] for g in own}):          # one flag per limit, named for every group that has it
+            share = [g for g in own if g[1] == v]
+            col, names = share[0][4] if len(share) == 1 else "k", f" ({', '.join(ln for g in share for ln in g[3])})"
             lab = "steel flag (EN 1993-1-2)" if kind == "tower" and v == default else f"{'steel' if kind == 'tower' else 'wire'} flag (chosen)"
             ax.axhline(F(v), color=col if several else "k", ls="--", lw=1.2)
             if several:      # each limit in the colour of its items, named just above its line
@@ -164,7 +184,7 @@ if not any(fits.values()):
         top = max([top] + [F(i[4]) for g in own for i in g[5]])      # no item outside the axes
         ax.set_ylim(0, top * 1.08); ax.grid(alpha=0.3, which="both")
         # one flag leaves room beside the points; with several the legend would cover a flag's label
-        ax.legend(fontsize=7, **(dict(loc="upper center", bbox_to_anchor=(0.5, -0.17)) if several else dict(loc="center left")))
+        ax.legend(fontsize=7, **(dict(loc="upper center", bbox_to_anchor=(0.5, -0.17)) if len(own) > 1 else dict(loc="center left")))
         ax.set_xlabel("peak fire radiation reaching it [kW/m²]")
         ax.set_title({"wire": "Wires: peak temperature", "tower": "Tower steel: peak temperature"}[kind], fontsize=9)
     axs[0].set_ylabel("°F"); axs[0].set_xlim(0.08, 400)
@@ -173,10 +193,11 @@ if not any(fits.values()):
     fig.text(0.01, 0.0, "\n".join(["Items that received less than 0.1 kW/m² are drawn at 0.1 kW/m²."] + ranges), fontsize=6.5, color="0.4", va="top")
     finish(fig); sys.exit(0)
 fig, ax = plt.subplots(figsize=(6.6, 3.95))
-for kind, v, name, names, col, sel in groups:
+for kind, v, name, lines, col, sel, t in groups:
     x = np.array([max(i[2], 0.1) for i in sel]); y = np.array([i[3] for i in sel])
     jit = (np.random.default_rng(1).random(len(y)) - 0.5) * 0.04
-    ax.semilogx(x, y + jit, "o", ms=4, color=col, alpha=0.6, label=f"{kind}s{f' above {F(v):.0f} °F{names}' if names else ''}: {y.sum()} of {len(y)} flagged")
+    what = f"{kind}s{f' {t}' if t is not None else ''}{f' above {F(v):.0f} °F (' + ', '.join(lines) + ')' if lines else ''}"
+    ax.semilogx(x, y + jit, "o", ms=4, color=col, alpha=0.6, label=f"{what}: {y.sum()} of {len(y)} flagged")
     f = fits[name]
     if not f:
         ax.plot([], [], " ", label=f"no fit ({median_range(no_fit[name]) or 'see summary.json'})")

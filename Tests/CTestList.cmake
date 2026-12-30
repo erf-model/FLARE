@@ -426,7 +426,7 @@ if(ERF_TEST_PYTHON)
         TIMEOUT 120
         PROCESSORS 1
         LABELS "unit;fire")
-    # the damage limits of each line, from lines_config.json to lines_meta.json
+    # the damage limits and type names of each line, from lines_config.json to lines_meta.json
     add_test(NAME FireLinesLimits_Towers
         COMMAND ${ERF_TEST_PYTHON} ${PROJECT_SOURCE_DIR}/Exec/Tools/test_fire_lines_limits.py Towers)
     set_tests_properties(FireLinesLimits_Towers
@@ -445,7 +445,7 @@ if(ERF_TEST_PYTHON)
   else()
     message(STATUS "FireLinesTowers_Tool, FireLinesLimits_Towers and FireLinesRun_Logs not registered: ${ERF_TEST_PYTHON} has no numpy")
   endif()
-  # the same limits in fire_lines_fragility.py, which also needs scipy and matplotlib
+  # the same limits and type names in fire_lines_fragility.py, which also needs scipy and matplotlib
   execute_process(COMMAND ${ERF_TEST_PYTHON} -c "import numpy, scipy, matplotlib"
       RESULT_VARIABLE _flare_scipy_rc OUTPUT_QUIET ERROR_QUIET)
   if(_flare_scipy_rc EQUAL 0)

@@ -11,6 +11,9 @@ temperature, of which only the ones of the line with the lower limit pass it. Th
 items, so a limit shared by all lines, or taken from the wrong line, gives another count. With temperatures that rise
 with the exposure, T = 20 + 4 E, a limit T_f is passed at E = (T_f - 20) / 4, the median its fit must give.
 A fit with many items without exposure is checked against its known answer; test_fire_lines_run.py has more of them.
+Type labels (wire_type, tower_type) take the same path as the limits. In the fragility tests two lines with the same
+limit follow T = 20 + 4 E and T = 20 + 2 E, so their medians are 20 and 40 kW/m^2: two types must give these two
+curves, and one type the curve of the tool without labels.
 """
 import json, os, subprocess, sys, tempfile, unittest
 
@@ -62,6 +65,72 @@ class Towers(Case):
         l1, l2 = self.read("meta.json")
         self.assertEqual((l1.get("wire_limit_C"), l1.get("steel_limit_C")), (None, 500))
         self.assertEqual((l2.get("wire_limit_C"), l2.get("steel_limit_C")), (200.5, None))
+
+    def test_types_reach_the_meta_file_only(self):
+        plain = self.build({}, {})
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        for m in self.read("meta.json"):
+            self.assertFalse({"wire_type", "tower_type"} & set(m))
+        run = self.build(dict(wire_type="ACSR/Drake", tower_type="lattice 230 kV"), dict(wire_type="AAC/Tulip"))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout, plain.stdout)
+        l1, l2 = self.read("meta.json")
+        self.assertEqual((l1.get("wire_type"), l1.get("tower_type")), ("ACSR/Drake", "lattice 230 kV"))
+        self.assertEqual((l2.get("wire_type"), l2.get("tower_type")), ("AAC/Tulip", None))
+
+    def test_check_sees_a_changed_type(self):
+        run = self.build({}, dict(wire_type="AAC/Tulip"))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        deck = "geometry.prob_lo = 0 0 0\ngeometry.prob_hi = 2000 2000 900\namr.n_cell = 4 4 9\n" + run.stdout
+        for label, code in (("AAC/Tulip", 0), ("AAC/Cosmos", 1), (None, 1)):
+            cfg = self.read("config.json")
+            cfg["lines"][1].pop("wire_type")
+            if label:
+                cfg["lines"][1]["wire_type"] = label
+            self.write("config.json", json.dumps(cfg))
+            self.write("inputs", deck)
+            check = tool("fire_lines_towers.py", "config.json", "--osm", "osm.json", "--terrain", "terrain.txt",
+                         "--deck", "inputs", "--meta", "meta.json", "--check", cwd=self.d)
+            self.assertEqual(check.returncode, code, check.stderr)
+            self.assertIn("the type labels" if code else "match", check.stderr)
+
+    def test_type_names(self):
+        words = "must be a name of 1 to 40 characters"
+        for l1, l2, say in ((dict(wire_type=""), {}, "line L1: wire_type " + words),
+                            ({}, dict(wire_type="x" * 41), "line L2: wire_type " + words),
+                            (dict(wire_type="a,b"), {}, words), (dict(wire_type=" a"), {}, words),
+                            (dict(wire_type="a "), {}, words), (dict(wire_type="a\nb"), {}, words),
+                            (dict(wire_type="a\tb"), {}, words), (dict(wire_type=7), {}, words),
+                            (dict(wire_type=None), {}, words), (dict(wire_type=["a"]), {}, words),
+                            (dict(tower_type=""), {}, "line L1: tower_type " + words),
+                            ({}, dict(tower_type="pole"), "line L2: tower_type needs frames = true"),
+                            (dict(wire_typ="a"), {}, "unknown key(s) ['wire_typ']")):
+            with self.subTest(l1=l1, l2=l2):
+                run = self.build(l1, l2)
+                self.assertEqual(run.returncode, 1)
+                self.assertIn(say, run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
+        self.assertEqual(self.build(dict(wire_type="x" * 40, tower_type="H-frame (wood) 1"), dict(wire_type="x")).returncode, 0)
+
+    def test_meta_file_with_other_types(self):
+        cfg = dict(lines=[dict(name="L1", frames=True, tower_type="lattice"), dict(name="L2", wire_type="AAC/Tulip")])
+        self.write("config.json", json.dumps(cfg))
+        good = [dict(name="L1", frames=True, tower_type="lattice"), dict(name="L2", wire_type="AAC/Tulip")]
+        def meta(n, **keys):
+            return json.dumps([dict(m, **keys) if k == n else m for k, m in enumerate(good)])
+        for text, say in ((json.dumps(good), None),
+                          (meta(1, wire_type="AAC/Cosmos"), 'line L2: wire_type is "AAC/Tulip" in config.json and "AAC/Cosmos" in'),
+                          (json.dumps([good[0], dict(name="L2")]), 'line L2: wire_type is "AAC/Tulip" in config.json and not set in'),
+                          (meta(0, wire_type="ACSR/Drake"), 'line L1: wire_type is not set in config.json and "ACSR/Drake" in'),
+                          (meta(0, tower_type="pole"), 'line L1: tower_type is "lattice" in config.json and "pole" in'),
+                          (meta(1, wire_type="AAC/Tulip "), "line L2: wire_type must be a name"),
+                          (meta(1, tower_type="pole"), "line L2: tower_type needs frames = true")):
+            with self.subTest(text=text):
+                self.write("meta.json", text)
+                run = tool("fire_lines_limits.py", "config.json", "meta.json", cwd=self.d)
+                self.assertEqual(run.returncode, 1 if say else 0, run.stderr)
+                self.assertIn(say or "", run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
 
     def test_check_sees_a_changed_limit(self):
         run = self.build({}, dict(wire_limit_C=200))
@@ -204,6 +273,89 @@ class Fragility(Case):
         self.assertEqual(set(fits), {"wire 100 C", "wire 200 C", "tower"})
         for name, median in (("wire 100 C", 20.0), ("wire 200 C", 45.0)):
             self.assertAlmostEqual(fits[name]["median_kW"] / median, 1.0, delta=0.08)
+
+    def typed(self, l1, l2, slopes=(4, 2), folder=None, case="c"):
+        """80 spans per line with T = 20 + slope E (E in kW/m^2, scattered by 0.8, 1 and 1.25), one slope per line."""
+        self.files(l1, l2)
+        rows = [(l, k, 1000.0 * (k + 1), 20 + m * (k + 1) * (0.8, 1.0, 1.25)[k % 3]) for l, m in zip(("L1", "L2"), slopes) for k in range(80)]
+        self.write(f"{case}_spans.csv", "case,line,span,length_m,peak_T_C,peak_fire_flux_W_m2,closest_burn_m,fire_dx_m\n" + "".join(
+            f"{case},{l},{k},300,{T:.2f},{E},0,40\n" for l, k, E, T in rows))
+        if folder:      # a second case: its figure files beside the first one's, its run files in a folder of its own
+            os.rename(os.path.join(self.d, "c_towers.csv"), os.path.join(self.d, f"{case}_towers.csv"))
+            os.mkdir(os.path.join(self.d, folder))
+            for name in ("fire_stats.csv", "ignitions_spinup.csv", "lines_meta.json"):
+                os.rename(os.path.join(self.d, name), os.path.join(self.d, folder, name))
+
+    def pool(self, *cases, code=0):
+        self.run_ = tool("fire_lines_fragility.py", self.d, *(cases or (f"c={self.d}",)), cwd=self.d)
+        self.assertEqual(self.run_.returncode, code, self.run_.stderr)
+        self.assertNotIn("Traceback", self.run_.stderr)
+        return None if code else self.read("summary.json")["pool"]
+
+    def test_one_curve_per_type(self):
+        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="AAC/Tulip"))
+        pool = self.pool()
+        self.assertEqual(set(pool["fits"]), {"wire ACSR/Drake", "wire AAC/Tulip", "tower"})
+        for name, median in (("wire ACSR/Drake", 20.0), ("wire AAC/Tulip", 40.0)):
+            self.assertAlmostEqual(pool["fits"][name]["median_kW"] / median, 1.0, delta=0.08)
+        self.assertEqual(pool["types"], dict(wire={"c L1": "ACSR/Drake", "c L2": "AAC/Tulip"}, tower={"c L1": None, "c L2": None}))
+        self.assertNotIn("limits_C", pool)
+
+    def test_one_type_is_one_curve(self):
+        self.typed({}, {})
+        plain = self.pool()
+        self.assertEqual(set(plain["fits"]), {"wire", "tower"})
+        self.assertNotIn("types", plain)
+        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="ACSR/Drake"))
+        pool = self.pool()
+        self.assertEqual(set(pool["fits"]), {"wire ACSR/Drake", "tower"})
+        self.assertEqual(pool["fits"]["wire ACSR/Drake"], plain["fits"]["wire"])
+        # between the curves of its two halves, 20 and 40 kW/m^2
+        self.assertTrue(24.0 < plain["fits"]["wire"]["median_kW"] < 34.0, plain["fits"])
+
+    def test_one_curve_per_type_and_limit(self):
+        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="ACSR/Drake", wire_limit_C=200), slopes=(4, 4))
+        fits = self.pool()["fits"]
+        self.assertEqual(set(fits), {"wire ACSR/Drake 100 C", "wire ACSR/Drake 200 C", "tower"})
+        for name, median in (("wire ACSR/Drake 100 C", 20.0), ("wire ACSR/Drake 200 C", 45.0)):
+            self.assertAlmostEqual(fits[name]["median_kW"] / median, 1.0, delta=0.08)
+        # two types that share one of two limits stay apart
+        self.typed(dict(wire_type="ACSR/Drake", wire_limit_C=200), dict(wire_type="AAC/Tulip"), folder="d", case="d")
+        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="AAC/Tulip"))
+        fits = self.pool(f"c={self.d}", f"d={os.path.join(self.d, 'd')}")["fits"]
+        self.assertEqual(set(fits), {"wire AAC/Tulip 100 C", "wire ACSR/Drake 100 C", "wire ACSR/Drake 200 C", "tower"})
+
+    def test_a_type_pools_its_cases(self):
+        # Drake follows 20 + 4 E in case c and 20 + 2 E in case d; Tulip the other way round
+        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="AAC/Tulip"), slopes=(2, 4), folder="d", case="d")
+        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="AAC/Tulip"))
+        one = self.pool()["fits"]
+        fits = self.pool(f"c={self.d}", f"d={os.path.join(self.d, 'd')}")["fits"]
+        self.assertEqual(set(fits), {"wire ACSR/Drake", "wire AAC/Tulip", "tower"})
+        for name in ("wire ACSR/Drake", "wire AAC/Tulip"):
+            self.assertTrue(24.0 < fits[name]["median_kW"] < 34.0, fits)
+            self.assertNotAlmostEqual(fits[name]["median_kW"], one[name]["median_kW"], delta=4.0)
+        self.assertAlmostEqual(fits["wire ACSR/Drake"]["median_kW"], fits["wire AAC/Tulip"]["median_kW"], places=6)
+
+    def test_tower_types(self):
+        self.files(dict(tower_type="lattice"), dict(tower_type="H-frame", steel_limit_C=500))
+        pool = self.pool()
+        self.assertEqual(set(pool["fits"]) | set(pool["no_fit"]), {"wire", "tower H-frame 500 C", "tower lattice 400 C"})
+        self.assertEqual(pool["types"], dict(wire={"c L1": None, "c L2": None}, tower={"c L1": "lattice", "c L2": "H-frame"}))
+        self.files(dict(tower_type="lattice"), dict(tower_type="H-frame"))
+        self.assertEqual(set(self.pool()["fits"]), {"wire", "tower H-frame", "tower lattice"})
+
+    def test_named_and_unnamed_lines_do_not_mix(self):
+        self.files(dict(wire_type="ACSR/Drake"), {})
+        self.pool(code=1)
+        self.assertIn("wire_type: line c L2 has none and another line has one", self.run_.stderr)
+        self.files({}, dict(tower_type="lattice"))
+        self.pool(code=1)
+        self.assertIn("tower_type: line c L1 has none and another line has one", self.run_.stderr)
+        self.typed({}, {}, folder="d", case="d")
+        self.typed(dict(wire_type="ACSR/Drake"), dict(wire_type="ACSR/Drake"))
+        self.pool(f"c={self.d}", f"d={os.path.join(self.d, 'd')}", code=1)
+        self.assertIn("wire_type: line d L1, d L2 has none", self.run_.stderr)
 
     def fit(self, towers):
         """The tool's (fit, no_fit) of made-up towers (kW/m^2, flagged), and its exit code."""
