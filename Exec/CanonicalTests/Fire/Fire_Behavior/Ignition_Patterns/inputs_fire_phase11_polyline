@@ -42,7 +42,7 @@ erf.use_coriolis = true
 # about 0.41 s on this grid, and every deck coupling the fire back crashed on it.
 erf.cfl = 0.5
 stop_time = 900.0
-max_step = 6000
+max_step = 10000000
 
 erf.sum_interval = 100
 erf.v = 1

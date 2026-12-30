@@ -50,7 +50,7 @@ erf.les_type = "None"
 # about 0.41 s on this grid, and a coupled fire crashes on it.
 erf.cfl = 0.5
 stop_time    = 900.0
-max_step     = 6000
+max_step     = 10000000
 
 erf.sum_interval = 10
 erf.v   = 1

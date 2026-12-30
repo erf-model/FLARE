@@ -93,7 +93,7 @@ erf.terrain_file_name = "terrain_marshall.txt"
 # TIME STEPPING AND OUTPUT
 # ============================================================================
 stop_time = 1800.0                # 30 min: a short demonstration of the spread
-max_step  = 6000
+max_step  = 10000000
 
 erf.sum_interval = 2000
 erf.v = 1
@@ -150,7 +150,8 @@ erf.fire.waf_formula = "andrews"
 erf.fire.use_wind_limit = true
 erf.fire.use_terrain_wind = false     # the terrain flow is resolved
 
-# Spotting every 60 s (200 steps of 0.3 s) at a low launch probability. The
+# Spotting every 200 steps at a low launch probability: 60 s at the 0.3 s step
+# of erf.fixed_dt, about 42 s at the 0.21 s step ERF lowers it to. The
 # interval is in steps, and with the 20-step, P_base 0.01 setting of the
 # smaller cases a brand landed 200 m downwind every 6 s and became a source at
 # once, so the chain of spot fires ran at 12 m/s; the event itself advanced at

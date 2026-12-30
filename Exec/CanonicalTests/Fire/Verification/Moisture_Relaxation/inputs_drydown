@@ -38,6 +38,7 @@ erf.use_gravity = false
 erf.use_coriolis = false
 erf.theta_ref = 300.0
 erf.fixed_dt = 5.0
+erf.fixed_dt_cfl_limit = false   # keep erf.fixed_dt: max_step and the reference results assume it (erf-model/ERF#5301)
 erf.substepping_cfl = 0.5
 max_step = 1440
 stop_time = 7200.0          # two hours

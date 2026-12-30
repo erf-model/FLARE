@@ -68,5 +68,5 @@ at start-up.)
 
 ## CTest
 
-`DustBoxRatio` (MPI builds, not Windows), two ranks. It replaces
+`DustBoxRatio` (MPI builds in double precision, not Windows), two ranks. It replaces
 `DustBoxRatio_abort`, which required the run to stop.

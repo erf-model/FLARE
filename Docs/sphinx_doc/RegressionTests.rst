@@ -1099,13 +1099,27 @@ or repeated name must stop the run at start-up.
 has no numpy) runs ``run_farsitefrontupdate.sh``, which
 requires the head, back and flank rates of the front-cell update to match the
 Richards rates of the ellipse and of the rectangle.
-``DustBoxRatio`` (MPI builds, not Windows) runs ``run_dustboxratio.sh``: the
+``DustBoxRatio`` (MPI builds in double precision, not Windows) runs ``run_dustboxratio.sh``: the
 dust module alone, with ``erf.dust.grid_ratio`` 4 and 5, on one box and one
 rank against nine boxes of 7, 7 and 6 atmosphere cells a side on two ranks.
 Neither ratio divides those lengths. The two runs must give the same dust
 plotfile and the same dust CSV files, and a restart of the split run from its
 step-20 checkpoint must end with the same dust plotfile. Until December 2026
 the dust module stopped such a run at start-up (``DustBoxRatio_abort``).
+
+``FireDeckStepLimits`` reads every deck under ``Exec/CanonicalTests/Fire``
+(``FILE =`` includes followed) and fails when a deck's ``max_step`` can end the
+run before its ``stop_time``. The step length is known only at run time: it
+comes from ``erf.cfl``, or from an ``erf.fixed_dt`` that ERF lowers when it is
+above the Courant limit. A deck passes when it keeps its fixed step
+(``erf.fixed_dt_cfl_limit = false``) and ``max_step`` times that step reaches
+``stop_time``, when ``max_step`` is at least ``stop_time`` divided by 0.01 s,
+or when a comment in the deck holds the words "max_step ends this run".
+A deck with ``max_step`` and no ``stop_time`` is not checked, and a
+``FILE =`` include that does not exist fails. ``FireDeckStepLimits_SelfTest``
+runs the rules on sets of values of known verdict and the reader on small
+decks it writes (an include, a key set twice, a comment, the marker, a
+missing include). Neither test runs ERF.
 
 ``FirePrecipSource`` (MPI builds, not Windows) runs ``run_precip.sh`` on one
 rank: six 40-step runs of a passive grass fire under Kessler rain from a cold

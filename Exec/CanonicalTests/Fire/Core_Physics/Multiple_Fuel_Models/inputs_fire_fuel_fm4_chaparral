@@ -49,7 +49,7 @@ erf.theta_ref = 300.0
 # within 20 s and the fire read NaN wind everywhere, without any abort.
 erf.cfl = 0.5
 stop_time = 1800.0
-max_step = 12000
+max_step = 10000000
 
 # Diagnostics
 erf.sum_interval = 100

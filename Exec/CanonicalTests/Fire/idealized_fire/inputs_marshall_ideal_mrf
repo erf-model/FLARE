@@ -108,7 +108,7 @@ erf.dryscal_vert_adv_type  = "Upwind_3rd"
 # TIME STEPPING AND OUTPUT
 # ============================================================================
 stop_time = 3900.0      # 20 min wind spin-up, then 45 min of fire
-max_step  = 20000
+max_step  = 10000000
 
 erf.sum_interval = 2000
 erf.v = 1

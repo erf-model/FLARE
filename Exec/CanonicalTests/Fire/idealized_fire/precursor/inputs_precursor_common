@@ -57,7 +57,7 @@ erf.dryscal_vert_adv_type  = "Upwind_3rd"
 
 # RUN AND OUTPUT: 24 h (the inertial period at 39.95 N is 18.7 h), a plotfile every hour
 stop_time = 86400.0
-max_step  = 200000
+max_step  = 10000000
 erf.sum_interval = 100000
 erf.v = 1
 amr.v = 1
