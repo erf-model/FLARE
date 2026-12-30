@@ -18,8 +18,8 @@ steps (one fire step per atmospheric step; default every step), with the
 same random draws on every rank whatever the decomposition:
 
 1. The launch set is identified. With :cpp:`erf.fire.spotting.launch_from =
-   "burned"` (default) it is every burned cell (:math:`\phi < 0`) with a
-   positive rate of spread, so the number of brands grows with the burned
+   "burned"` (default) it is every burned cell (:math:`\phi < 0`) whose
+   fireline intensity is at or above :cpp:`I_B_min`, so the number of brands grows with the burned
    area and the launch probability has to be retuned for each domain. With
    ``"front"`` it is only the burned cells that have unburned fuel within
    :cpp:`erf.fire.spotting.front_band` fire cells (default 2), the fireline
@@ -268,14 +268,25 @@ same random draws on every rank whatever the decomposition:
    not depend on the ground elsewhere in the domain (until November 2026 a
    brand on raised ground took fewer, larger sub-steps, sized for a fall to
    the lowest ground, and the error grew to 9 % at :math:`N = 20` in the
-   ``FireFrozenWind`` hill case).
+   ``FireFrozenWind`` hill case). The ground and the frozen wind are read at
+   the ends of the sub-steps only, whose horizontal length is about
+   :math:`U H / (N v_t)`; over terrain or a frozen wind field choose
+   :cpp:`n_traj_steps` so that this is not above the fire cell size
+   (:math:`N \ge U H / (v_t\, \Delta x)`), or a brand can pass through a
+   ridge narrower than a sub-step.
 6. The landing distance is capped at the maximum spotting distance of the
    source cell's fuel (its code on a fuel map, the domain fuel otherwise; a
    burning structure's footprint cell takes the map's code under it, the
-   tables' 500 m for a non-burnable code) from Scott (2006) and Albini, for
-   the fuel system selected by
+   tables' 500 m for a non-burnable code), for the fuel system selected by
    :cpp:`erf.fire.spotting.fuel_system`, ``"13"`` (Anderson) or ``"40"``
-   (Scott and Burgan).
+   (Scott and Burgan; this is the default when the fuel map is read as
+   Scott and Burgan codes). The caps are round numbers set in this code
+   (``ERF_ScottSpottingTable.H``), not values taken from a publication; the
+   ``"40"`` table is a placeholder ramp. With a slow brand
+   (:cpp:`terminal_velocity` near its default of 0.5 m/s) the drift passes
+   the cap in most winds, so the cap then sets the landing; the ``capped``
+   count of the ``[FIRE SPOTTING]`` line shows how often. The terminal
+   velocity is an input to calibrate; no published value is built in.
 7. The brand ignites with probability :cpp:`erf.fire.spotting.P_catch`
    (default 1) and only if the landing cell still holds at least
    :cpp:`erf.fire.spotting.reentry_fuel_thresh` (default 0.05) of its initial
@@ -293,7 +304,11 @@ same random draws on every rank whatever the decomposition:
    cell wide burns its cell but starts to spread only after several
    cell-crossing times :math:`h/R`, and on fine cells far ahead of the front
    the level set's artificial viscosity can lift it back above zero; a radius
-   of a few cells avoids both. The
+   of a few cells avoids both. The spot is stamped in the pass that launches
+   the brand: the flight time :math:`H / v_t` (minutes for a slow brand) is
+   not waited for, so spot fires start early by that time. A brand that lands
+   on or beside the burning front is accepted as well and stamps its disc
+   there, which moves the front by up to the spot radius. The
    landing removes no fuel: the spot burns its cells' load like any other
    burning cell (until October 2026 it stripped 95 % of the load from every
    cell of the disc, losing its heat). A brand that lands on a non-burnable

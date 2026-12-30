@@ -1003,7 +1003,8 @@ erf.fire.spotting.P_base = 0.05
 erf.fire.spotting.launch_rate = 0.0
 
 # Firebrand terminal fall velocity [m/s]
-# Typical: 0.2 to 1.0 m/s (higher = less horizontal transport)
+# An input to calibrate; no published value is built in (higher = less
+# horizontal transport; near the default most landings sit at the fuel's distance cap)
 erf.fire.spotting.terminal_velocity = 0.5
 
 # Trajectory steps per lofting height of fall: each step falls lofting
@@ -1031,7 +1032,8 @@ erf.fire.spotting.spot_radius = 15.0
 # burned cells with unburned fuel within front_band fire cells, the fireline
 # Albini's model assumes, so the count scales with its length.
 erf.fire.spotting.launch_from = "burned"
-erf.fire.spotting.front_band = 2
+# front_band is read only with launch_from = "front"; given with "burned" the run stops
+#erf.fire.spotting.front_band = 2
 
 # Catching probability at landing [0-1]
 # Probability that landing spot successfully ignites
@@ -1046,7 +1048,7 @@ erf.fire.spotting.reentry_fuel_thresh = 0.05
 # >0 = fixed seed (reproducible)
 erf.fire.spotting.random_seed = 42
 
-# Apply spotting every N fire subcycles (to reduce computational cost)
+# Apply spotting every N fire steps, one per atmospheric step (to reduce computational cost)
 erf.fire.spotting.spotting_interval = 5
 
 # Fuel system for spotting analysis

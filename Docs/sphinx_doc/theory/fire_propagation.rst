@@ -141,7 +141,17 @@ Richards (1990) spread shape below. Each fire subcycle of length
    the larger of the cell's own rate of spread and those of its burned
    neighbours, accumulated in ``fire_disp_accum``. The burned side carries the
    crown-fire rate, which is set only in burned cells; the cell's own rate keeps
-   the front moving where a burned cell's rate has dropped.
+   the front moving where a burned cell's rate has dropped. A cell whose own
+   rate is zero (fuel above its moisture of extinction, a cell without fuel
+   that is not in the non-burnable mask) takes no neighbour's rate: the front
+   stops at it, as the level set's does, and if its rate rises later the
+   distance counts from then, for the cells behind it as well: with the
+   ellipse shape the distance a direct source can cover is bounded by the
+   smallest distance clock of the cells on its path, so a cell that had no
+   rate for a while holds back the sources that would reach across it.
+   Until December 2026 such a cell was entered at
+   the burned neighbour's rate. A cell with a small rate of its own is still
+   entered at the larger rate of its burned neighbours.
 5. **Level set.** :math:`\phi` is rebuilt as :math:`-1` in burned cells and
    :math:`+1` elsewhere.
 

@@ -6,6 +6,7 @@
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
 #include <cmath>
+#include <string>
 
 #include "ERF_FarsiteEllipse.H"
 
@@ -327,6 +328,71 @@ TEST(FarsiteShape, AFuelBoundaryDoesNotLendTheSlowFuelsClock)
         const Real T = arrival_at(at, 30 + k, 2);
         ASSERT_GE(T, 0.0_rt) << "cell " << 30 + k << " burned";
         EXPECT_NEAR(T, T30 + k * h / R_fast, 1.0e3 * tol_t) << "fast cell " << k << " runs at the fast fuel's rate from the boundary";
+    }
+}
+
+/**
+ * A strip with no rate of its own across a line fire's path, not in the
+ * non-burnable mask (fuel above its moisture of extinction): the front stops
+ * at it with every shape, as the level set's does. Until December 2026 the
+ * quadrant paths entered such a cell at the burned neighbour's rate and the
+ * fire went on behind it. The strip then dries at 1400 s and its cells burn
+ * one cell-crossing time later, h / R = 40 s, not at once from the time the
+ * front has waited, and the cell behind it one more crossing time later.
+ * With the ellipse that needs the path bound of the direct sources: the
+ * distance clocks of the cells behind the strip ran while it was wet, and
+ * without the bound they burned in the substep the strip dried (1400 s).
+ */
+TEST(FarsiteShape, AZeroRateStripStopsTheFrontUntilItsRateRises)
+{
+    const int nx = 60, ny = 5, strip = 30;
+    const Real h = 10.0_rt, R = 0.25_rt, t_dry = 1400.0_rt;
+    for (int shape : {farsite_shape::ellipse, farsite_shape::rectangle}) {
+        for (Real U : {0.0_rt, 1.0_rt}) {
+            Box domain(IntVect(0, 0, 0), IntVect(nx - 1, ny - 1, 0));
+            BoxArray ba(domain);
+            ba.maxSize(IntVect(20, ny, 1));
+            DistributionMapping dm(ba);
+            Geometry geom(domain, RealBox(0.0, 0.0, 0.0, nx * h, ny * h, 1.0), CoordSys::cartesian, {false, false, false});
+            MultiFab phi(ba, dm, 1, 1), work(ba, dm, 2, 0), disp(ba, dm, 4, 0), at(ba, dm, 1, 0);
+            MultiFab vel(ba, dm, 2, 0), ros(ba, dm, 1, 0);
+            phi.setVal(1.0_rt); work.setVal(0.0_rt); disp.setVal(0.0_rt); disp.setVal(-1.0_rt, 3, 1); at.setVal(-1.0_rt);
+            vel.setVal(U, 0, 1); vel.setVal(0.0_rt, 1, 1);
+            auto set_rate = [&] (Real r_strip) {
+                for (MFIter mfi(ros); mfi.isValid(); ++mfi) {
+                    auto r = ros.array(mfi);
+                    const Box& bx = mfi.validbox();
+                    for (int j = bx.smallEnd()[1]; j <= bx.bigEnd()[1]; ++j)
+                        for (int i = bx.smallEnd()[0]; i <= bx.bigEnd()[0]; ++i) { r(i, j, 0) = (i == strip) ? r_strip : R; }
+                }
+            };
+            for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+                auto p = phi.array(mfi);
+                auto a = at.array(mfi);
+                const Box& bx = mfi.validbox();
+                for (int j = bx.smallEnd()[1]; j <= bx.bigEnd()[1]; ++j)
+                    for (int i = bx.smallEnd()[0]; i <= bx.bigEnd()[0]; ++i) {
+                        if (i >= 20 && i <= 22) { p(i, j, 0) = -1.0_rt; a(i, j, 0) = 0.0_rt; }   // a line ignition
+                    }
+            }
+            FarsiteParams fp;
+            fp.shape = shape;
+            set_rate(0.0_rt);
+            int n = 0;
+            for (; n < 140; ++n) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, 10.0_rt, n * 10.0_rt, fp); }
+            const std::string what = "shape " + std::to_string(shape) + ", wind " + std::to_string(U);
+            ASSERT_GE(arrival_at(at, strip - 1, 2), 0.0_rt) << what << ": the front reaches the strip";
+            ASSERT_LT(arrival_at(at, strip - 1, 2), 1000.0_rt) << what;
+            for (int j = 0; j < ny; ++j) {
+                EXPECT_LT(arrival_at(at, strip, j), 0.0_rt) << what << ": the zero-rate cell (" << strip << ", " << j << ") does not burn";
+                EXPECT_LT(arrival_at(at, strip + 1, j), 0.0_rt) << what << ": nothing burns behind the strip";
+            }
+            if (U > 0.0_rt) { continue; }   // the crossing time below is the calm, grid-aligned one
+            set_rate(R);
+            for (; n < 160; ++n) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, 10.0_rt, n * 10.0_rt, fp); }
+            EXPECT_NEAR(arrival_at(at, strip, 2), t_dry + h / R, 10.0) << what << ": the dried cell burns one crossing time after it dries";
+            EXPECT_NEAR(arrival_at(at, strip + 1, 2), t_dry + 2.0 * h / R, 10.0) << what << ": and the next cell one more";
+        }
     }
 }
 

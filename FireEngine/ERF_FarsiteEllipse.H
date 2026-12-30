@@ -653,7 +653,9 @@ void advance_farsite_one_step_legacy(
  * The head rate R is the larger of the cell's own rate and those of its burned
  * neighbours: the burned side carries the crown-fire rate, which is only set in
  * burned cells, and the cell's own rate keeps the front moving where a burned
- * cell's rate has dropped. Its mean since the first neighbour burned is what
+ * cell's rate has dropped. A cell whose own rate is zero takes no neighbour's
+ * rate: it does not burn while its rate is zero (until December 2026 it was
+ * entered at the burned neighbour's rate unless it was masked). Its mean since the first neighbour burned is what
  * the update uses, accumulated in disp_accum (component 0 the distance R dt
  * summed, component 1 set to 1 while the cell is a front cell), so a rate that
  * varies in time is averaged over the crossing of the cell rather than applied
@@ -805,6 +807,13 @@ void advance_farsite_front_cells(
             if (Tym >= 0.0_rt) { t_first = amrex::min(t_first, Tym); rate_now = amrex::max(rate_now, nb(i, j-1, k, 1)); }
             if (Typ >= 0.0_rt) { t_first = amrex::min(t_first, Typ); rate_now = amrex::max(rate_now, nb(i, j+1, k, 1)); }
             rate_now = amrex::max(rate_now, 0.0_rt);
+            // A cell with no rate of its own (fuel above its moisture of
+            // extinction, a fuel-free cell that is not in the mask) is not
+            // entered at a neighbour's rate: it gathers no distance while its
+            // rate is zero, as it is never a direct target below, and the
+            // front stops at it as the level set's does. If its rate rises
+            // later the distance counts from then.
+            if (!(nb(i, j, k, 1) > 0.0_rt)) { rate_now = 0.0_rt; }
 
             // Distance covered at the head rate since the first neighbour
             // burned, for the quadrant paths; a cell with no burned face
@@ -892,6 +901,14 @@ void advance_farsite_front_cells(
                         // direct sources know nothing of what lies between,
                         // and the candidates nine cells out jumped a one-cell
                         // line. The cells nearest the segment, one per step.
+                        // The smallest distance clock of the cells on
+                        // the path bounds the distance below: a cell that had
+                        // no rate for a while (a strip that was wet and has
+                        // dried) has a clock that far behind, and the cells
+                        // beyond it would otherwise burn in the substep its
+                        // rate turns positive, from clocks that ran while the
+                        // path was closed.
+                        Real clock_path = clock_x;
                         {
                             const int nstep = amrex::max(std::abs(di), std::abs(dj));
                             bool blocked = false;
@@ -899,6 +916,7 @@ void advance_farsite_front_cells(
                                 const int im = i + (2 * di * m + (di >= 0 ? nstep : -nstep)) / (2 * nstep);
                                 const int jm = j + (2 * dj * m + (dj >= 0 ? nstep : -nstep)) / (2 * nstep);
                                 if (nb(im, jm, k, 4) > 0.5_rt || !(nb(im, jm, k, 1) > 0.0_rt)) { blocked = true; }
+                                else { clock_path = amrex::min(clock_path, nb(im, jm, k, 3)); }
                             }
                             if (blocked) { continue; }
                         }
@@ -911,7 +929,7 @@ void advance_farsite_front_cells(
                         // for any uniform time dependence (a current-rate bound
                         // would lose the direct paths under a falling rate).
                         const Real clock_s_burn = nb(ii, jj, k, 2);
-                        const Real covered = amrex::min(clock_x - clock_s_burn, nb(ii, jj, k, 3) - clock_s_burn);
+                        const Real covered = amrex::min(clock_path - clock_s_burn, nb(ii, jj, k, 3) - clock_s_burn);
                         const Real need    = farsite_front::gauge(-di * dx[0], -dj * dx[1], s);
                         if (covered >= need) { T_new = amrex::min(T_new, t1 - (covered - need) / r_now); }
                     }

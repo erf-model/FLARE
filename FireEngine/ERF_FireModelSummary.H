@@ -272,7 +272,7 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
             fp.spotting.drift_wind == "frozen_uvw" ? std::string("frozen_uvw (the 3D GUST wind at their height, with w)")
             : fp.spotting.drift_wind == "frozen"   ? std::string("frozen (the 3D GUST wind at their height, u and v)")
                                                    : std::string("profile (the reference wind, log-scaled to their height)"));
-        add("  spotting every N subcycles", "spotting.spotting_interval", std::to_string(fp.spotting.spotting_interval));
+        add("  spotting every N fire steps", "spotting.spotting_interval", std::to_string(fp.spotting.spotting_interval));
     }
     add("Crown fire", "crown.enable", on_off(fp.crown.enable));
     if (fp.crown.enable) {
