@@ -185,6 +185,32 @@ Conductors::Conductors (ConductorInputs_t in, int anchor)
             }
         }
     }
+    // the strength the conductors lose to heating: from the temperatures of the thermal model
+    const erf_conductors::StrengthLossModel loss_model = erf_conductors::StrengthLoss::selected();
+    if (loss_model != erf_conductors::StrengthLossModel::None) {
+        if (!m_thermal) {
+            Abort(std::string("conductors.thermal.strength_loss = ") + erf_conductors::strength_loss_name(loss_model) +
+                  " needs conductors.thermal_model = ieee738 (the conductor temperatures the strength is lost at)");
+        }
+        std::vector<std::string> names;
+        std::vector<bool> has_strength;
+        for (const LineInputs& s : m_in.lines) {
+            names.push_back(s.name);
+            has_strength.push_back(s.rated_breaking_strength > 0.0);
+        }
+        m_strength = std::make_unique<erf_conductors::StrengthLoss>(loss_model, names, has_strength, m_in.diagnostics_dir);
+    } else {
+        // the strength-loss keys without the model are not read
+        for (const LineInputs& s : m_in.lines) {
+            ParmParse pl("conductors." + s.name);
+            for (const char* key : {"strand_diameter", "aluminum_strength_fraction", "strand_alloy", "draw_rod_diameter"}) {
+                if (pl.contains(key)) {
+                    Print() << "conductors: WARNING conductors." << s.name << "." << key
+                            << " is not used: conductors.thermal.strength_loss is none\n";
+                }
+            }
+        }
+    }
     if (erf_conductors::TowerThermal::selected() && !m_thermal) {
         Abort("conductors.thermal.towers = true needs conductors.thermal_model = ieee738 (the fire's sources and the air temperature "
               "it heats the towers with)");
@@ -1539,8 +1565,10 @@ Conductors::check_line_capacities (std::size_t i, double t, std::vector<std::siz
         if (id != no_component) { record_capacity(id, demand, capacity, t, fresh); }
     };
     for (int k = 0; k < c.num_spans(); ++k) {
+        // with conductors.thermal.strength_loss: the fraction of the rated strength the span's weakest node has left
+        const double left = m_strength ? m_strength->span_remaining(i, k, m_lines) : 1.0;
         record(m_cap_span[i][static_cast<std::size_t>(k)], static_cast<double>(c.max_tension(k)),
-               static_cast<double>(s.rated_breaking_strength));
+               left * static_cast<double>(s.rated_breaking_strength));
     }
     for (int j = 0; j < c.num_insulators(); ++j) {
         record(m_cap_string[i][static_cast<std::size_t>(j)], static_cast<double>(c.insulator_tension(j)),
@@ -2030,6 +2058,7 @@ Conductors::log_files () const
     f.push_back(m_in.diagnostics_dir + "/tower_failures.dat");
     if (m_thermal) { f.push_back(m_thermal->log_file()); }
     if (m_thermal && m_thermal->rates()) { f.push_back(m_thermal->rating_log_file()); }
+    if (m_strength) { f.push_back(m_strength->log_file()); }
     if (m_tower_thermal) { for (const std::string& t : m_tower_thermal->log_files()) { f.push_back(t); } }
     return f;
 }
@@ -2440,6 +2469,13 @@ Conductors::restore (const std::string& dir)
         Print() << "conductors: the checkpoint's conductor temperatures are not used in this run (no conductors.thermal_model): "
                 << "the spans return to their input lengths at the first step, and conductor_temperature.dat of the earlier run is removed\n";
     }
+    // the strength the conductors have lost to heating
+    if (m_strength) {
+        m_strength->restore(dir, m_lines);
+    } else if (erf_actuator::file_exists_everywhere(dir + "/strength_loss")) {
+        Print() << "conductors: WARNING the checkpoint's conductor strength is not used in this run (conductors.thermal.strength_loss is "
+                << "none): every span is checked against its rated_breaking_strength, and conductor_strength.dat of the earlier run is removed\n";
+    }
     // the towers' member temperatures (the frames' own came back with tower_motion)
     if (m_tower_thermal) {
         m_tower_thermal->restore(dir);
@@ -2470,6 +2506,11 @@ Conductors::restore (const std::string& dir)
             // a restart that does not rate its spans: no ratings of the earlier run are left as if they were this run's
             std::error_code ec;
             std::filesystem::remove(m_in.diagnostics_dir + "/conductor_rating.dat", ec);
+        }
+        if (!m_strength) {
+            // a restart without the strength loss: no strengths of the earlier run are left as if they were this run's
+            std::error_code ec;
+            std::filesystem::remove(m_in.diagnostics_dir + "/conductor_strength.dat", ec);
         }
         for (const std::string& f : log_files()) { erf_conductors::trim_log_after(f, m_time); }
         // the towers' and the gusts' rows carry the time their step starts at: the restarted run writes the row at m_time
@@ -2553,6 +2594,7 @@ Conductors::write_checkpoint (const std::string& chkdir) const
         // every rank holds the same line; one copy of each is saved
         for (const auto& span : m_lines) { span->save(dir + "/" + span->name() + ".moordyn"); }
         if (m_thermal) { m_thermal->write_checkpoint(dir); }
+        if (m_strength) { m_strength->write_checkpoint(dir); }
         if (m_tower_thermal) { m_tower_thermal->write_checkpoint(dir); }
         if (!m_cap.empty()) {
             std::ofstream cp(dir + "/capacities", std::ios::trunc);
@@ -2821,6 +2863,11 @@ Conductors::advance (int lev, double time, double dt,
                 std::error_code ec;
                 std::filesystem::remove(m_in.diagnostics_dir + "/conductor_rating.dat", ec);
             }
+            if (!m_strength) {
+                // and the strengths of an earlier run that followed them
+                std::error_code ec;
+                std::filesystem::remove(m_in.diagnostics_dir + "/conductor_strength.dat", ec);
+            }
             if (!m_tower_thermal) {
                 // and the towers' temperature logs of an earlier run that heated them
                 std::error_code ec;
@@ -2920,6 +2967,8 @@ Conductors::advance (int lev, double time, double dt,
         const bool fresh = !m_thermal->started();
         step_thermal(time, dt, wind, cons, U, z_phys_nd, geom, fire, radiation, write);
         if (fresh) { report_first_length_change(time + dt); }
+        // the strength lost at those temperatures, before the step's tensions are checked against it
+        if (m_strength) { m_strength->advance(time, dt, m_lines, *m_thermal, write); }
     }
     for (std::size_t line = 0; line < m_lines.size(); ++line) {
         ConductorLine& span = *m_lines[line];

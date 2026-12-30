@@ -915,7 +915,7 @@ TEST(LineThermal, TheSunFollowsTheDateAtEveryNode)
         LineInputs s;
         s.name = name;
         s.end_a = {{100.0, 500.0, 30.0}};
-        s.end_b = (name == "EW") ? std::array<double,3>{{400.0, 500.0, 30.0}} : std::array<double,3>{{100.0, 800.0, 30.0}};
+        if (name == "EW") { s.end_b = {{400.0, 500.0, 30.0}}; } else { s.end_b = {{100.0, 800.0, 30.0}}; }
         s.lengths = {301.5}; s.diameter = D; s.mass_per_length = 1.628; s.axial_stiffness = 3.0e7;
         s.output_root = in.diagnostics_dir + "/" + name;
         lines.push_back(std::make_unique<ConductorLine>(s, in, 9.81, in.diagnostics_dir + "/" + name + ".moordyn.txt"));

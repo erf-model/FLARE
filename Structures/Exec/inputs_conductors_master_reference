@@ -170,6 +170,15 @@ conductors.thermal.surroundings_rate = 5.0 # Real in [0, 3600] (K/h). The fastes
                                                 #   temperature at the first step). The first step changes the
                                                 #   lengths at once: set capacity_check_start past the time the
                                                 #   lines need to settle. A restart must give the same value or none
+conductors.thermal.strength_loss = none    # none, morgan or harvey. The strength the conductors' aluminium loses by
+                                                #   annealing. none: every span keeps its rated_breaking_strength.
+                                                #   morgan (Morgan 1979, untensioned wires, bounded by the fully annealed
+                                                #   strength) or harvey (Harvey 1972; IEEE Std 1283-2013 Annex C; tested at
+                                                #   100 to 175 C): each span's capacity is its rated_breaking_strength
+                                                #   times the fraction its weakest node has left
+                                                #   (conductor_strength.dat). Not none needs thermal_model = ieee738 and a
+                                                #   line with a rated_breaking_strength; a restart must keep the model.
+                                                #   Default: none
 conductors.thermal.towers = false          # true or false. The towers' steel temperature: every member of every
                                                 #   tower that bends as a frame follows EN 1993-1-2's heat balance of
                                                 #   unprotected steel under the fire, and the frame is rebuilt as the
@@ -307,6 +316,19 @@ conductors.L1.max_operating_temperature = 100.0  # Real in [0, 300] (C). The con
                                                #   each node, the lowest per span (conductor_rating.dat). The utility's
                                                #   operating limit, not a damage temperature. Needs thermal_model =
                                                #   ieee738 and resistance. Default: none (not rated)
+
+# the strength the conductor loses to heating (with conductors.thermal.strength_loss = morgan or harvey, on a line
+# with a rated_breaking_strength; with none, as above, a run names each of these keys as not used)
+conductors.L1.strand_diameter = 4.44e-3      # Real in [0.001, 0.006] (m). One aluminium strand's diameter. Needed
+                                               #   with thermal.strength_loss. Default: none
+conductors.L1.aluminum_strength_fraction = 0.46  # Real in (0, 1]. The aluminium strands' share of the rated breaking
+                                               #   strength: 1 without a steel core, less for ACSR (the steel core keeps
+                                               #   its strength). Needed with thermal.strength_loss. Default: none
+conductors.L1.strand_alloy = 1350            # 1350 or 6201. The aluminium strands' alloy. Default: 1350
+conductors.L1.draw_rod_diameter = 9.5e-3     # Real in [0.005, 0.02] (m). The rod the strands were drawn from, for
+                                               #   Morgan's reduction in area 100 [1 - (strand / rod)^2], which must be
+                                               #   in [70, 99] % (a strand above 5.2 mm needs a thicker rod than the
+                                               #   default). Not used with harvey. Default: 0.0095
 
 # the drag's width (needs drag_on_flow)
 conductors.L1.epsilon = 2.0                # Real > 0 (cells). Width of the Gaussian that spreads the drag of this

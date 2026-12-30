@@ -26,6 +26,7 @@
 #include "ERF_Gusts.H"
 #include "ERF_GroundSurface.H"
 #include "ERF_LineThermal.H"
+#include "ERF_StrengthLoss.H"
 #include "ERF_LogTrim.H"
 #include "ERF_TowerThermal.H"
 #include "ERF_RunningStats.H"
@@ -247,6 +248,8 @@ public:
     const erf_conductors::BreakLog& breaks () const { return m_breaks; }
     /** The conductors' temperatures (conductors.thermal_model = ieee738), or null. */
     const erf_conductors::LineThermal* thermal () const { return m_thermal.get(); }
+    /** The strength the conductors have left after heating (conductors.thermal.strength_loss = morgan or harvey), or null. */
+    const erf_conductors::StrengthLoss* strength_loss () const { return m_strength.get(); }
     /** The towers' member temperatures (conductors.thermal.towers = true), or null. */
     const erf_conductors::TowerThermal* tower_thermal () const { return m_tower_thermal.get(); }
     /** The towers m_tower_thermal heats (indices into towers(), in its order): every tower that bends as a frame. */
@@ -618,6 +621,7 @@ private:
     /** the air's drag on all lines and on the towers' members (N); total_load.dat drag_x..z */
     std::array<amrex::Real,3> m_drag_total{{0.0, 0.0, 0.0}};
     std::unique_ptr<erf_conductors::LineThermal> m_thermal;       //!< thermal(): the conductors' temperatures, or null
+    std::unique_ptr<erf_conductors::StrengthLoss> m_strength;     //!< strength_loss(): the spans' strength left, or null
     std::unique_ptr<erf_conductors::TowerThermal> m_tower_thermal; //!< tower_thermal(): the towers' member temperatures, or null
     std::vector<std::size_t> m_heated;                             //!< heated_towers()
     std::vector<std::vector<double>> m_member_points;              //!< per heated tower: 3 Gauss points per member, 3 coordinates each (m)
