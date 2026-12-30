@@ -185,6 +185,7 @@ void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_
     amrex::ParallelDescriptor::Bcast(&chk_fire_lev, 1, amrex::ParallelDescriptor::IOProcessorNumber());
     if (chk_fire_lev < 0) {
         amrex::Print() << "[FIRE] No fire state found in checkpoint; using ignition defaults.\n";
+        check_ignition_marked();
         return;
     }
     if (chk_fire_lev != fire_lev) {
@@ -402,4 +403,6 @@ void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_
     // The heat release uses the domain means of the moisture, which are not in the checkpoint: a level
     // finer than the fire's takes its fluxes again before the first fire step (fill_fluxes)
     if (m_params.moisture_dynamic) { update_moisture_means(); }
+    // the start-up test that start_run leaves to the restored state
+    check_ignition_marked();
 }

@@ -155,8 +155,13 @@ Richards (1990) spread shape below. Each fire subcycle of length
 5. **Level set.** :math:`\phi` is rebuilt as :math:`-1` in burned cells and
    :math:`+1` elsewhere.
 
-The update reads a cell and its four neighbours only, so the arrival times do
-not depend on the box decomposition or the number of ranks. The subcycle
+The update reads a cell and its four neighbours (rectangle), or the cells
+within nine cells of it (ellipse), from a copy with that many ghost cells
+filled across box and periodic boundaries, so the arrival times do not depend
+on the box decomposition or the number of ranks. A direct source does not
+reach across a non-burnable or zero-rate cell on its straight path, nor
+between two such cells that touch at a corner (a fire line drawn obliquely to
+the grid); until December 2026 the ellipse crossed the second kind. The subcycle
 length is :cpp:`erf.fire.farsite.cfl_fire` times the cell size over the maximum
 rate of spread. Because the directionality comes from the Anderson ellipse, the
 rate-of-spread models need only supply the head-fire rate on this path;

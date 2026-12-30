@@ -61,16 +61,9 @@ The upwind check exists because this case once burned in vertical stripes 500 to
 
 ## Notes
 
-**Propagation method.** The case runs the level-set path. Over the same 300 s the two paths burn very different areas:
+**Propagation method.** The case runs the level-set path. Set `propagation_method = "farsite"` to exercise the other one; its burned area has not been re-measured since the front-cell update and the ellipse shape became the FARSITE defaults, so no figure is given here.
 
-| Path | first advance | cells at 300 s |
-|---|---|---|
-| level set | continuous | 127 |
-| FARSITE | step 396 (99 s) | 53 |
-
-That gap is **anisotropy, not a defect in either path**. FARSITE applies the Anderson length-to-width ellipse: at this wind the ratio saturates at its cap of 8, so the head advances at the full rate of spread while the flanks run at 7.5% of it and the backing fire at 20%. The burned area therefore grows as a downwind lobe rather than a disc. The level-set path gets its direction-dependence from the model itself: by default (`erf.fire.directional_ros = true`, the WRF-Fire form) Rothermel is evaluated with the wind and slope projected on the front normal, so the head sees the full wind and the backing fire the no-wind rate. With `directional_ros = false` the head rate is applied in every direction and the fire grows a disc that covers several times the area; the figures in this README are for the default.
-
-FARSITE also advances in whole-cell quanta: a front cell converts one cell only once it has accumulated a full cell width of displacement, about 60 s of simulated time here, and the default `farsite.gaussian_sigma = -1` converts exactly one cell per stamp. Over the full run 27 stamps produced 21 new cells, so the quantization is granular but not lossy. Set `propagation_method = "farsite"` to exercise that path.
+The two paths take their direction-dependence from different places. FARSITE applies the Anderson length-to-width ellipse: at this wind the ratio is at its cap of 8, so the head advances at the full rate of spread, the flanks at a few per cent of it and the back at the head rate over the head-to-back ratio. The burned area grows as a downwind lobe rather than a disc. The level-set path gets its direction-dependence from the model itself: by default (`erf.fire.directional_ros = true`, the WRF-Fire form) Rothermel is evaluated with the wind and slope projected on the front normal, so the head sees the full wind and the backing fire the no-wind rate. With `directional_ros = false` the head rate is applied in every direction and the fire grows a disc that covers several times the area; the figures in this README are for the default.
 
 ## References
 - Balbi et al. 2020, A convective-radiative propagation model for wildland fires.

@@ -137,6 +137,10 @@ public:
      *        ignition, or a prescribed heat flux without a front).
      */
     void start_run(amrex::Real stop_time, int max_step, int steps_per_coarse_step) override;
+    /// Stop the run when no cell is burned and the ignition is not deferred.
+    /// Called by start_run on a fresh start and by read_checkpoint on a
+    /// restart, once the checkpoint's front is in place.
+    void check_ignition_marked() const;
 
     /// The native engine's checkpoint (ERF_FireCheckpoint.cpp).
     void write_checkpoint(const std::string& checkpointname) const override;

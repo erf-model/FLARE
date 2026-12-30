@@ -912,11 +912,31 @@ void advance_farsite_front_cells(
                         {
                             const int nstep = amrex::max(std::abs(di), std::abs(dj));
                             bool blocked = false;
-                            for (int m = 1; m < nstep && !blocked; ++m) {
+                            // m = nstep is the source itself: only the corner
+                            // test below applies to the last hop.
+                            int ip = i, jp = j;
+                            for (int m = 1; m <= nstep && !blocked; ++m) {
                                 const int im = i + (2 * di * m + (di >= 0 ? nstep : -nstep)) / (2 * nstep);
                                 const int jm = j + (2 * dj * m + (dj >= 0 ? nstep : -nstep)) / (2 * nstep);
-                                if (nb(im, jm, k, 4) > 0.5_rt || !(nb(im, jm, k, 1) > 0.0_rt)) { blocked = true; }
-                                else { clock_path = amrex::min(clock_path, nb(im, jm, k, 3)); }
+                                if (m < nstep) {
+                                    if (nb(im, jm, k, 4) > 0.5_rt || !(nb(im, jm, k, 1) > 0.0_rt)) { blocked = true; }
+                                    else { clock_path = amrex::min(clock_path, nb(im, jm, k, 3)); }
+                                }
+                                // A diagonal hop passes between the two cells that
+                                // share a face with both of its ends. When neither
+                                // is open (burned, or burnable with a rate) the hop
+                                // crosses a barrier whose cells touch at corners
+                                // only: a fire line drawn obliquely to the grid,
+                                // which the quadrant paths and the level set do
+                                // not cross either.
+                                if (im != ip && jm != jp) {
+                                    const bool open_a = !(nb(im, jp, k, 4) > 0.5_rt)
+                                        && (nb(im, jp, k, 1) > 0.0_rt || nb(im, jp, k, 0) >= 0.0_rt);
+                                    const bool open_b = !(nb(ip, jm, k, 4) > 0.5_rt)
+                                        && (nb(ip, jm, k, 1) > 0.0_rt || nb(ip, jm, k, 0) >= 0.0_rt);
+                                    if (!open_a && !open_b) { blocked = true; }
+                                }
+                                ip = im; jp = jm;
                             }
                             if (blocked) { continue; }
                         }

@@ -87,7 +87,5 @@ erf.fire.use_wind_limit = true
 erf.fire.use_terrain_wind = false     # Flat domain
 
 # FARSITE parameters (Phase 3)
-erf.fire.farsite.phi_threshold = 0.0
 erf.fire.farsite.use_anderson_lw = 1
-erf.fire.farsite.gaussian_sigma = -1.0     # Single-cell stamping
 erf.fire.farsite.cfl_fire = 0.5

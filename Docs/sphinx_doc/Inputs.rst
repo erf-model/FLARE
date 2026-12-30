@@ -7103,8 +7103,9 @@ Propagation
 +================================================+============================================================+================================+========================+
 | **erf.fire.propagation_method**                | Front propagation scheme                                   | "farsite", "levelset"          | "farsite"              |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.farsite.phi_threshold**             | Legacy update: level-set value at or below which a cell    | Real                           | 0.1                    |
-|                                                | is a front cell                                            |                                |                        |
+| **erf.fire.farsite.phi_threshold**             | Legacy update: level-set value at or below which a cell    | Real >= 0                      | 0.1                    |
+|                                                | is a front cell. Ignored, with a warning, by the           |                                |                        |
+|                                                | front-cell update                                          |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.farsite.use_anderson_lw**           | Derive the ellipse coefficients from the Anderson length-  | 0, 1                           | 1                      |
 |                                                | to-width ratio                                             |                                |                        |
@@ -7112,7 +7113,9 @@ Propagation
 | **erf.fire.farsite.coeff_a**                   | Richards head coefficient when use_anderson_lw = 0 (the    | Real > 0                       | 0.5                    |
 |                                                | rectangle's head rate a R; with farsite.shape = ellipse    |                                |                        |
 |                                                | only the ratio (a + c) / (2 b) is read, as the length-to-  |                                |                        |
-|                                                | width ratio)                                               |                                |                        |
+|                                                | width ratio, and a + c >= 2 b is required). The run stops  |                                |                        |
+|                                                | if coeff_a, coeff_b or coeff_c is given with               |                                |                        |
+|                                                | use_anderson_lw = 1                                        |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.farsite.coeff_b**                   | Richards flank coefficient when use_anderson_lw = 0 (the   | Real > 0                       | 0.25                   |
 |                                                | rectangle's flank rate b R; ellipse: see coeff_a)          |                                |                        |
@@ -7122,19 +7125,23 @@ Propagation
 |                                                | the ratio, not c R)                                        |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.farsite.gaussian_sigma**            | Legacy update: stamp radius [m], < 0 single cell,          | Real                           | -1.0                   |
-|                                                | 0 automatic, > 0 fixed Gaussian                            |                                |                        |
+|                                                | 0 automatic, > 0 fixed Gaussian. Ignored, with a warning,  |                                |                        |
+|                                                | by the front-cell update                                   |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.farsite.cfl_fire**                  | CFL number of the FARSITE subcycle                         | Real > 0                       | 0.5                    |
+| **erf.fire.farsite.cfl_fire**                  | CFL number of the FARSITE subcycle, dt = cfl_fire h /      | 0 < Real <= 1                  | 0.5                    |
+|                                                | R_max; a front crosses at most one cell a substep          |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.farsite.front_update**              | Front update: "front_cell" burns the unburned cells next   | "front_cell", "legacy"         | "front_cell"           |
 |                                                | to the burned region at their Hopf-Lax arrival times;      |                                |                        |
 |                                                | "legacy" is the stamping used before 2026-09, which        |                                |                        |
 |                                                | ran about twice the rate of spread                         |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.farsite.shape**                     | Spread shape of the front-cell update: the Richards (1990) | "ellipse", "rectangle"         | "ellipse"              |
-|                                                | ellipse with Alexander's head-to-back ratio, or the        |                                |                        |
+| **erf.fire.farsite.shape**                     | Spread shape, read by both front updates: the Richards     | "ellipse", "rectangle"         | "ellipse"              |
+|                                                | (1990) ellipse with Alexander's head-to-back ratio, or the |                                |                        |
 |                                                | rectangle of the Richards coefficients read as a support   |                                |                        |
-|                                                | function (the shape before 2026-10, head/back ratio 5)     |                                |                        |
+|                                                | function (the shape before 2026-10, head/back ratio 5).    |                                |                        |
+|                                                | The results before 2026-09 need front_update = legacy with |                                |                        |
+|                                                | shape = rectangle                                          |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.levelset.cfl**                      | CFL number of the level-set subcycle, dt = cfl h / R_max.  | Real > 0                       | 0.4                    |
 |                                                | Start-up aborts when it makes the substep unstable with    |                                |                        |

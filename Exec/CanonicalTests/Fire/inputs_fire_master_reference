@@ -840,27 +840,30 @@ erf.fire.farsite.shape = "ellipse"
 # Unburned: phi > farsite_phi_threshold
 # Burned: phi < -threshold
 # Front: near-zero phi
-erf.fire.farsite.phi_threshold = 0.1
+# erf.fire.farsite.phi_threshold = 0.1
 
 # Use Anderson fuel L/W ratio to set FARSITE head/flank/backing ellipse coefficients
 # true: derive coeff_a/b/c from fuel model (default)
 # false: use explicit values below
 erf.fire.farsite.use_anderson_lw = 1
 
-# Explicit Richards coefficients (used only when use_anderson_lw = 0). With
+# Explicit Richards coefficients (read only with use_anderson_lw = 0; the run
+# stops if one is given with use_anderson_lw = 1, so they are commented out). With
 # farsite.shape = rectangle they are the head, flank and back rates a R, b R
 # and c R; with the ellipse (default) only their ratio (a + c) / (2 b) is read,
 # as the length-to-width ratio, and the back runs at R / HB of that ratio.
-erf.fire.farsite.coeff_a = 0.5   # Head fire coefficient (0 to 1)
-erf.fire.farsite.coeff_b = 0.25  # Flank fire coefficient
-erf.fire.farsite.coeff_c = 0.1   # Backing fire coefficient
+# With the ellipse a + c >= 2 b is required (a ratio of at least 1).
+# erf.fire.farsite.coeff_a = 0.5   # Head fire coefficient (> 0)
+# erf.fire.farsite.coeff_b = 0.25  # Flank fire coefficient (> 0)
+# erf.fire.farsite.coeff_c = 0.1   # Backing fire coefficient (> 0)
 
-# Gaussian stamping radius for fire front [m] (legacy update only)
+# Gaussian stamping radius for fire front [m] (legacy update only; a warning
+# is printed if given with front_update = front_cell)
 # < 0: single-cell stamp; 0: sigma = dx (automatic); > 0: fixed radius
-erf.fire.farsite.gaussian_sigma = -1.0
+# erf.fire.farsite.gaussian_sigma = -1.0
 
-# CFL number for fire advection (stability)
-# Typical: 0.3 to 0.6; smaller = more stable but slower
+# CFL number of the fire substep, cfl_fire h / R_max: > 0 and <= 1 (a front
+# crosses at most one cell a substep)
 erf.fire.farsite.cfl_fire = 0.5
 
 # ============================================================================

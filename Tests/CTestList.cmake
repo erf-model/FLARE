@@ -580,6 +580,17 @@ add_test_fire_abort(FireBadWindLimit_abort    FireRestart           inputs_level
     "erf.fire.wind_limit = \"rothermal\" is not one of" "erf.fire.wind_limit=rothermal")
 add_test_fire_abort(FireBadFarsiteShape_abort FireRestart           inputs_levelset_straight
     "erf.fire.farsite.shape = \"oval\" is not one of" "erf.fire.farsite.shape=oval")
+# FARSITE inputs that ran on with another meaning until 2026-12: coefficients given
+# with the Anderson ratio on (replaced), an ellipse narrower than a disc (run as a
+# disc), a substep above one cell (the rectangle's head ran at R / cfl_fire)
+add_test_fire_abort(FireFarsiteCoeffAnderson_abort FireRestart      inputs_farsite_straight
+    "erf.fire.farsite.coeff_b is read only with erf.fire.farsite.use_anderson_lw = 0" "erf.fire.farsite.coeff_b=0.3")
+add_test_fire_abort(FireFarsiteCoeffRatio_abort FireRestart         inputs_farsite_straight
+    "coeff_c must be >= 2 coeff_b with erf.fire.farsite.shape = ellipse" "erf.fire.farsite.use_anderson_lw=0 erf.fire.farsite.coeff_a=0.5 erf.fire.farsite.coeff_b=0.5 erf.fire.farsite.coeff_c=0.1")
+add_test_fire_abort(FireFarsiteCfl_abort      FireRestart           inputs_farsite_straight
+    "erf.fire.farsite.cfl_fire must be > 0 and <= 1" "erf.fire.farsite.cfl_fire=2.0")
+add_test_fire_abort(FireFarsiteAndersonFlag_abort FireRestart       inputs_farsite_straight
+    "erf.fire.farsite.use_anderson_lw must be 0 or 1" "erf.fire.farsite.use_anderson_lw=2")
 add_test_fire_abort(FireBadNetLoad_abort      FireRestart           inputs_levelset_straight
     "erf.fire.behave.net_load = \"average\" is not one of" "erf.fire.ros_model=behave erf.fire.behave.net_load=average")
 add_test_fire_abort(FireCheneyKeyNoModel_abort FireRestart          inputs_levelset_straight
@@ -690,6 +701,9 @@ add_test_fire_restart_abort(FireRestartMoreRanks_abort FireRestart inputs_levels
 # nine boxes over two ranks (a restart that dropped the flux injects no fire heat in
 # its first step)
 add_test_fire_script(FireRestart_coupled     FireRestart           run_coupled_restart.sh NRANKS 2)
+# the "no cells were marked" start-up test reads the restored front on a restart: a
+# restart whose input ignition lies outside the domain runs (it stopped until 2026-12)
+add_test_fire_script(FireRestart_ignition    FireRestart           run_restart_ignition.sh NRANKS 1)
 endif()
 # FBP: the C-2, O-1b and M-1 head rates at step 1 against the independent
 # fbp_reference.py to 1e-8, and the directional C-2 deck against the isotropic one
