@@ -714,16 +714,9 @@ void advance_farsite_front_cells(
         });
     }
 
-    // The distance clock: every cell accumulates its own R dt (to t1), so
-    // that the distance available to a direct source is the clock difference
-    // since the source burned (see the comment above).
-    for (MFIter mfi(disp_accum); mfi.isValid(); ++mfi) {
-        auto acc = disp_accum.array(mfi);
-        auto R   = R_mf.const_array(mfi);
-        ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
-            acc(i, j, k, 2) += amrex::max(R(i, j, k), 0.0_rt) * dt_fire;
-        });
-    }
+    // The clock common to the cells no source can reach yet (see the
+    // accumulation below): ahead of every cell's clock, so collective.
+    const Real clock_far = disp_accum.max(2) + amrex::max(R_mf.max(0), 0.0_rt) * dt_fire;
 
     // Arrival time and rate of spread with ghost cells: each update reads its
     // four neighbours, and with the ellipse the direct sources within r_src
@@ -737,7 +730,7 @@ void advance_farsite_front_cells(
     MultiFab::Copy(nbr, arrival_time, 0, 0, 1, 0);
     MultiFab::Copy(nbr, R_mf,         0, 1, 1, 0);
     MultiFab::Copy(nbr, disp_accum,   3, 2, 1, 0);   // the clock at burn of every burned cell
-    MultiFab::Copy(nbr, disp_accum,   2, 3, 1, 0);   // and its clock now
+    MultiFab::Copy(nbr, disp_accum,   2, 3, 1, 0);   // and its clock, replaced below once this substep is added
     if (use_mask) { MultiFab::Copy(nbr, *nonburnable, 0, 4, 1, 0); } else { nbr.setVal(0.0_rt, 4, 1, 0); }   // the mask, within the source stencil
     fire_fill_boundary(nbr, geom_fire);
 
@@ -771,6 +764,33 @@ void advance_farsite_front_cells(
     } else {
         near_f.setVal(0.0_rt);
     }
+
+    // The distance clock (to t1): a burned cell, and with the ellipse an
+    // unburned cell with a burned cell within the source stencil, accumulates
+    // its own R dt, so that the distance available to a direct source is the
+    // clock difference since the source burned (see the comment above). An
+    // unburned cell farther away holds the common clock clock_far instead:
+    // with its own R dt from the start of the run it fell behind a faster
+    // source by (R_S - R) times the run time before the source burned, and the
+    // direct sources stopped reaching slower fuel as the run aged (a fire lit
+    // six hours into a run in graded fuel burned a sixth fewer cells than the
+    // same fire lit at the start, until December 2026). The rectangle has no
+    // direct sources and keeps every cell's own clock.
+    for (MFIter mfi(disp_accum); mfi.isValid(); ++mfi) {
+        auto acc = disp_accum.array(mfi);
+        auto R   = R_mf.const_array(mfi);
+        auto at  = arrival_time.const_array(mfi);
+        auto nf  = near_f.const_array(mfi);
+        ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            if (!ellipse || at(i, j, k) >= 0.0_rt || nf(i, j, k) > 0.5_rt) {
+                acc(i, j, k, 2) += amrex::max(R(i, j, k), 0.0_rt) * dt_fire;
+            } else {
+                acc(i, j, k, 2) = clock_far;
+            }
+        });
+    }
+    MultiFab::Copy(nbr, disp_accum, 2, 3, 1, 0);   // the clock now, with this substep
+    fire_fill_boundary(nbr, geom_fire);
 
     for (MFIter mfi(arrival_time); mfi.isValid(); ++mfi) {
         auto nb  = nbr.const_array(mfi);

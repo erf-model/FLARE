@@ -149,6 +149,12 @@ Richards (1990) spread shape below. Each fire subcycle of length
    ellipse shape the distance a direct source can cover is bounded by the
    smallest distance clock of the cells on its path, so a cell that had no
    rate for a while holds back the sources that would reach across it.
+   An unburned cell with no burned cell within the nine-cell stencil holds a
+   clock common to all such cells rather than its own, so the distance a
+   source can cover does not depend on how long the run went on before the
+   fire arrived (with every cell on its own clock from the start of the run,
+   the direct sources stopped reaching fuel slower than the source as the run
+   aged; changed in December 2026).
    Until December 2026 such a cell was entered at
    the burned neighbour's rate. A cell with a small rate of its own is still
    entered at the larger rate of its burned neighbours.

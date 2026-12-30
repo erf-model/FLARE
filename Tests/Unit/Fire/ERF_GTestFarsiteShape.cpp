@@ -439,6 +439,73 @@ TEST(FarsiteShape, AFireLineBlocksTheDirectSources)
 }
 
 /**
+ * The same fire in the same graded fuel, lit at the start of the run and lit
+ * six hours into it, must burn the same cells at the same times after its
+ * ignition. Every cell accumulated its own R dt from the start of the run, so
+ * a cell slower than a direct source fell behind it by (R_S - R) times the
+ * run time before the source burned, and after six hours the direct sources
+ * no longer reached the slower fuel: the flank there fell back to the
+ * quadrant paths. A cell with no burned cell within the source stencil now
+ * holds a clock common to all such cells.
+ */
+TEST(FarsiteShape, TheRunTimeBeforeIgnitionDoesNotChangeTheFire)
+{
+    const int n = 40;
+    const Real h = 30.0_rt, dt = 10.0_rt;
+    int cells[2] = {0, 0};
+    MultiFab keep[2];
+    for (int late : {0, 1}) {
+        Box domain(IntVect(0, 0, 0), IntVect(n, n, 0));
+        BoxArray ba(domain);
+        ba.maxSize(IntVect(14, 14, 1));
+        DistributionMapping dm(ba);
+        Geometry geom(domain, RealBox(0.0, 0.0, 0.0, (n + 1) * h, (n + 1) * h, 1.0), CoordSys::cartesian, {false, false, false});
+        MultiFab phi(ba, dm, 1, 1), work(ba, dm, 2, 0), disp(ba, dm, 4, 0), at(ba, dm, 1, 0);
+        MultiFab vel(ba, dm, 2, 0), ros(ba, dm, 1, 0);
+        phi.setVal(1.0_rt); work.setVal(0.0_rt); disp.setVal(0.0_rt); disp.setVal(-1.0_rt, 3, 1); at.setVal(-1.0_rt);
+        vel.setVal(3.0_rt, 0, 1); vel.setVal(0.0_rt, 1, 1);
+        for (MFIter mfi(ros); mfi.isValid(); ++mfi) {
+            const Box& bx = mfi.validbox();
+            auto r = ros.array(mfi);
+            for (int j = bx.smallEnd(1); j <= bx.bigEnd(1); ++j) {
+                // a rate that doubles over 20 cells across the wind
+                const Real f = amrex::min(amrex::max((j - 10) / 20.0_rt, 0.0_rt), 1.0_rt);
+                for (int i = bx.smallEnd(0); i <= bx.bigEnd(0); ++i) { r(i, j, 0) = 0.15_rt * (1.0_rt + f); }
+            }
+        }
+        FarsiteParams fp;
+        int s = 0;
+        const int n_wait = late ? 2160 : 0;
+        for (; s < n_wait; ++s) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, dt, s * dt, fp); }
+        const Real t_ign = s * dt;
+        for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+            if (mfi.validbox().contains(IntVect(8, 20, 0))) { phi.array(mfi)(8, 20, 0) = -1.0_rt; at.array(mfi)(8, 20, 0) = t_ign; }
+        }
+        for (int m = 0; m < 250; ++m, ++s) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, dt, s * dt, fp); }
+        BoxArray one(domain);
+        keep[late].define(one, DistributionMapping(one), 1, 0);
+        keep[late].ParallelCopy(at, 0, 0, 1);
+        for (MFIter mfi(keep[late]); mfi.isValid(); ++mfi) {
+            auto a = keep[late].array(mfi);
+            for (int j = 0; j <= n; ++j) { for (int i = 0; i <= n; ++i) {
+                if (a(i, j, 0) >= 0.0_rt) { ++cells[late]; a(i, j, 0) -= t_ign; }
+            } }
+        }
+    }
+    EXPECT_GT(cells[0], 150) << "the fire spreads";
+    EXPECT_EQ(cells[1], cells[0]) << "the same cells burn when the fire is lit six hours into the run";
+    Real worst = 0.0_rt;
+    for (MFIter mfi(keep[0]); mfi.isValid(); ++mfi) {
+        auto a = keep[0].const_array(mfi);
+        auto b = keep[1].const_array(mfi);
+        for (int j = 0; j <= n; ++j) { for (int i = 0; i <= n; ++i) {
+            if (a(i, j, 0) >= 0.0_rt && b(i, j, 0) >= 0.0_rt) { worst = amrex::max(worst, std::abs(a(i, j, 0) - b(i, j, 0))); }
+        } }
+    }
+    EXPECT_LT(worst, 1.0_rt) << "and at the same times after the ignition";
+}
+
+/**
  * A fire line drawn obliquely to the grid: its cells touch at corners only.
  * The quadrant paths do not cross it (each needs a burned face neighbour),
  * but a direct source one diagonal cell away has no cell between it and the
