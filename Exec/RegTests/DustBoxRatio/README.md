@@ -12,8 +12,7 @@ for any box length, it sits on the same rank, and dust cell i lies in atmosphere
 cell i / C of that box.
 
 The fire module keeps its own rule (every box length must divide by
-`erf.fire.grid_ratio`, unless `erf.fire.region` gives the fire grid boxes of
-its own), so this case runs the dust module without the fire.
+`erf.fire.grid_ratio`), so this case runs the dust module without the fire.
 
 ## Files
 
@@ -24,7 +23,7 @@ its own), so this case runs the dust module without the fire.
 - `dust_suppression.asc`: a 4 x 4 suppression raster with 16 different values.
 - `dust_road_schedule.csv`: one haul road across the domain.
 - `dust_blast_schedule.csv`: two blasts whose discs cross box edges.
-- `run_dustboxratio.sh`: runs the deck four times (below) and the checks.
+- `run_dustboxratio.sh`: runs the deck six times (below) and the checks.
 - `check_dustboxratio.py`: the field and CSV checks. It reads plotfiles with
   `erf_plotfile.py` from ERF's `Exec/Tools` (CTest copies it into the test
   directory; copy it by hand otherwise). It needs no numpy.
@@ -52,6 +51,9 @@ nine boxes of 7, 7 and 6 cells a side.
    concentration and deposition each take more than one value over the grid.
 4. Every dust CSV and `.dat` file of the one-box run exists in the split run
    with the same rows and the same numbers (relative tolerance 1e-12).
+5. A restart of the split run from its checkpoint at step 20 ends with the dust
+   plotfile of the uninterrupted split run (relative tolerance 1e-14; measured
+   identical).
 
 Measured in December 2026 (double precision): the CSV files are identical, and
 the plotfiles differ by at most 2.6e-14 (relative, emission flux). The
@@ -59,11 +61,10 @@ atmosphere itself is not bit-identical between the two box layouts, and the
 friction velocity the dust module reads differs by 6e-15.
 
 Not exercised: the terrain slope and terrain wind of the dust module (the deck
-is flat), dust particles, a restart, and the fire coupling. With the fire on,
-the fire module's own box rule stops a run with such boxes, except with
-`erf.fire.region`: there the fire-dust coupling can now run on boxes the ratio
-does not divide. Its three transfers copy by cell index onto the dust boxes, so
-no box length enters, but no test runs that combination.
+is flat), dust particles, and the fire coupling. With the fire on,
+the fire module's own box rule stops a run with such boxes. (`erf.fire.region`,
+which lifts that rule, cannot be combined with the dust module: the run stops
+at start-up.)
 
 ## CTest
 

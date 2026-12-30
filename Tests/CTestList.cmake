@@ -712,7 +712,11 @@ execute_process(COMMAND ${ERF_RANS_PYTHON} -c "import numpy"
 if(_flare_rans_numpy_rc EQUAL 0)
   add_test_fire_script(FireFarsiteFrontUpdate_rates FarsiteFrontUpdate run_farsitefrontupdate.sh NRANKS 2)
 else()
-  message(STATUS "FireFarsiteFrontUpdate_rates not registered: ${ERF_RANS_PYTHON} has no numpy")
+  # listed as skipped, so its absence shows in the ctest summary
+  add_test(NAME FireFarsiteFrontUpdate_rates
+           COMMAND ${CMAKE_COMMAND} -E echo "skipped: ${ERF_RANS_PYTHON} has no numpy")
+  set_tests_properties(FireFarsiteFrontUpdate_rates PROPERTIES
+      LABELS "regression;fire" SKIP_REGULAR_EXPRESSION "skipped: ")
 endif()
 # the "no cells were marked" start-up test reads the restored front on a restart: a
 # restart whose input ignition lies outside the domain runs (it stopped until 2026-12)

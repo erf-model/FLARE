@@ -7,6 +7,8 @@
 #          6 cells a side, which neither 4 nor 5 divides
 #
 # and the two runs must give the same dust plotfile and the same dust CSV files.
+# The split run is then restarted from its step-20 checkpoint and must end with
+# the same dust plotfile.
 # Until 2026-12 the split run stopped at start-up ("Box sizes not divisible by
 # grid_ratio").
 #
@@ -35,7 +37,7 @@ for C in 4 5; do
     ( cd $one && "$EXE" inputs $common erf.dust.grid_ratio=$C "$@" > run.log 2>&1 ) \
         || { echo "  ratio $C: the one-box run failed: FAIL"; tail -20 $one/run.log; exit 1; }
     ( cd $split && ${MPIRUN:-mpirun -np 2} "$EXE" inputs $common erf.dust.grid_ratio=$C \
-          amr.max_grid_size_x=8 amr.max_grid_size_y=8 "$@" > run.log 2>&1 ) \
+          amr.max_grid_size_x=8 amr.max_grid_size_y=8 erf.check_int=20 erf.check_file=chk "$@" > run.log 2>&1 ) \
         || { echo "  ratio $C: the split run failed: FAIL"; tail -20 $split/run.log; ok=no; continue; }
 
     # 1. the split run really has boxes the ratio does not divide
@@ -74,6 +76,25 @@ EOF
 
     # 4. every dust CSV agrees number by number
     if $PY check_dustboxratio.py csv $one $split $C; then :; else ok=no; fi
+
+    # 5. a restart of the split run from its step-20 checkpoint ends with the dust
+    #    plotfile of the uninterrupted split run
+    rst=restart_$C
+    rm -rf $rst; mkdir -p $rst
+    for f in inputs input_sounding dust_suppression.asc dust_blast_schedule.csv dust_road_schedule.csv; do cp "$f" $rst/; done
+    if [ -d $split/chk00020 ]; then
+        cp -r $split/chk00020 $rst/
+        if ( cd $rst && ${MPIRUN:-mpirun -np 2} "$EXE" inputs $common erf.dust.grid_ratio=$C \
+                 amr.max_grid_size_x=8 amr.max_grid_size_y=8 erf.restart=chk00020 "$@" > run.log 2>&1 ) \
+           && grep -q "chk00020" $rst/run.log \
+           && "$FCOMPARE" -r 1.0e-14 --abs_tol 1.0e-18 $split/plt_dust_00040 $rst/plt_dust_00040 > fcompare_restart_$C.log 2>&1; then
+            echo "  ratio $C: restart from step 20 on the split boxes gives the same dust plotfile at step 40: PASS"
+        else
+            echo "  ratio $C: restart from step 20 on the split boxes: FAIL"; tail -20 $rst/run.log; tail -20 fcompare_restart_$C.log 2>/dev/null; ok=no
+        fi
+    else
+        echo "  ratio $C: the split run wrote no checkpoint at step 20: FAIL"; ok=no
+    fi
 done
 
 [ "$ok" = yes ] && { echo "  dust box ratio: all checks passed"; exit 0; }

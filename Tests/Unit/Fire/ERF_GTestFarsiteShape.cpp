@@ -584,6 +584,67 @@ TEST(FarsiteShape, SlowFuelBesideAFastStripBurnsAtItsOwnRate)
     EXPECT_EQ(early, 0) << "slow cells that burned more than one cell of slow travel (150 s) before the bound; the largest lead is " << worst << " s";
 }
 
+// Two fires in uniform fuel with no wind, the second lit 1500 s after the first and
+// 24 cells from it, far outside the first fire's neighbourhood. Every cell burns at
+// the earlier of the two exact arrival times, distance over rate from each ignition,
+// also where the two fronts meet and the cells take sources from both fires. (The
+// clock the second ignition starts from does not show here: with it left at zero, or
+// 3000 m too large, the times stay within the tolerance, since a source's distance
+// is bounded by its own integral since it burned.)
+TEST(FarsiteShape, ASecondFireLitFarFromTheFirstMeetsItOnTime)
+{
+    const int n = 60;
+    const Real h = 30.0_rt, dt = 10.0_rt, rate = 0.3_rt;
+    const int ia = 18, ib = 42, jc = 30, n_wait = 150;
+    Box domain(IntVect(0, 0, 0), IntVect(n, n, 0));
+    BoxArray ba(domain);
+    ba.maxSize(IntVect(21, 21, 1));
+    DistributionMapping dm(ba);
+    Geometry geom(domain, RealBox(0.0, 0.0, 0.0, (n + 1) * h, (n + 1) * h, 1.0), CoordSys::cartesian, {false, false, false});
+    MultiFab phi(ba, dm, 1, 1), work(ba, dm, 2, 0), disp(ba, dm, 4, 0), at(ba, dm, 1, 0);
+    MultiFab vel(ba, dm, 2, 0), ros(ba, dm, 1, 0);
+    phi.setVal(1.0_rt); work.setVal(0.0_rt); disp.setVal(0.0_rt); disp.setVal(-1.0_rt, 3, 1); at.setVal(-1.0_rt);
+    vel.setVal(0.0_rt); ros.setVal(rate);
+    FarsiteParams fp;
+    int s = 0;
+    for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+        if (mfi.validbox().contains(IntVect(ia, jc, 0))) { phi.array(mfi)(ia, jc, 0) = -1.0_rt; at.array(mfi)(ia, jc, 0) = 0.0_rt; }
+    }
+    for (; s < n_wait; ++s) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, dt, s * dt, fp); }
+    const Real t_b = s * dt;
+    int burned_b_site = 0;
+    for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+        if (mfi.validbox().contains(IntVect(ib, jc, 0))) {
+            if (at.const_array(mfi)(ib, jc, 0) >= 0.0_rt) { ++burned_b_site; }
+            phi.array(mfi)(ib, jc, 0) = -1.0_rt; at.array(mfi)(ib, jc, 0) = t_b;
+        }
+    }
+    ASSERT_EQ(burned_b_site, 0) << "the first fire has not reached the second ignition";
+    for (int m = 0; m < 150; ++m, ++s) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, dt, s * dt, fp); }
+    const Real t_end = s * dt;
+    int burned = 0, from_b = 0, missing = 0;
+    Real worst_early = 0.0_rt, worst_late = 0.0_rt;
+    for (MFIter mfi(at); mfi.isValid(); ++mfi) {
+        const Box& bx = mfi.validbox();
+        auto a = at.const_array(mfi);
+        for (int j = bx.smallEnd(1); j <= bx.bigEnd(1); ++j) { for (int i = bx.smallEnd(0); i <= bx.bigEnd(0); ++i) {
+            const Real ta = std::sqrt(Real((i - ia) * (i - ia) + (j - jc) * (j - jc))) * h / rate;
+            const Real tb = t_b + std::sqrt(Real((i - ib) * (i - ib) + (j - jc) * (j - jc))) * h / rate;
+            const Real exact = amrex::min(ta, tb);
+            if (a(i, j, 0) < 0.0_rt) { if (exact < t_end - 1.5_rt * h / rate) { ++missing; } continue; }
+            ++burned;
+            if (tb < ta) { ++from_b; }
+            worst_early = amrex::max(worst_early, exact - a(i, j, 0));
+            worst_late  = amrex::max(worst_late,  a(i, j, 0) - exact);
+        } }
+    }
+    EXPECT_GT(burned, 1500) << "both fires spread";
+    EXPECT_GT(from_b, 300) << "and the second reaches its own cells first";
+    EXPECT_EQ(missing, 0) << "no cell is left unburned more than 1.5 cells behind the exact front";
+    EXPECT_LT(worst_early, 0.75_rt * h / rate) << "no cell burns more than 0.75 cell (75 s) early";
+    EXPECT_LT(worst_late,  0.75_rt * h / rate) << "nor late";
+}
+
 // A fire grid on a refined level may cover part of the domain. The ghost cells of
 // its boxes that lie inside the domain and outside the region get no exchange and
 // no domain-face fill, so the update must not read what the allocator left there.
