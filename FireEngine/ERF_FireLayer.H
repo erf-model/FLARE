@@ -826,7 +826,7 @@ private:
     // from it. Fresh start: zero, where every scheme starts its accumulators.
     std::unique_ptr<amrex::MultiFab>         m_precip_accum_prev;
     bool                                     m_precip_prev_valid = true;
-    std::unique_ptr<amrex::MultiFab>         fire_fireline_intensity; // Byram fireline intensity h w0 R [kW/m]
+    std::unique_ptr<amrex::MultiFab>         fire_fireline_intensity; // Byram fireline intensity h w0 R, plus the canopy term in crowned cells [kW/m]
     std::unique_ptr<amrex::MultiFab>         fire_heat_release;       // h (w0 - w) R [kW/m], the intensity's pre-2026-10 form
     std::unique_ptr<amrex::MultiFab>         fire_fuel_load_initial;  // Initial fuel load per cell [kg/m2]
     std::unique_ptr<amrex::MultiFab>         fire_flame_length;       // Byram (1959) flame length [m]

@@ -1087,14 +1087,14 @@ erf.fire.crown.wind_10m_kmh = 0.0
 
 # Crown fire ROS model selection
 # Options:
-#   "cruz"           — Cruz et al. (2005) empirical wind/CBD/moisture regression
+#   "cruz"           — Cruz et al. (2005) regression on the 10 m wind, CBD and the 1-h dead moisture
 #   "rothermel1991"  — Rothermel (1991): R_crown = 3.34 × R_surface
 #   "van_wagner_proxy"— Van Wagner (1977) proxy: R = (3/CBD) × moisture_factor
 erf.fire.crown.ros_model = "cruz"
 
-# Use Van Wagner passive-to-active crown ROS blending
-# false: hard override (R_crown replaces R_surface when active)
-# true: smooth transition via crowning fraction CF = (I_B/I_o)^(2/3)
+# How the crown rate follows the surface intensity I_B
+# false: a cell that has crowned keeps the crown rate
+# true: the surface rate while I_B < I_o, the crown rate while I_B >= I_o
 erf.fire.crown.use_passive_blend = false
 
 # ============================================================================

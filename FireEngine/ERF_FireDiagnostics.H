@@ -9,6 +9,8 @@
 //   criterion could only trigger behind the front and the exposure peak
 //   recorded the burnout; that form is kept as the heat-release diagnostic
 //   fire_heat_release (compute_heat_release_kW_per_m).
+//   A crowned cell adds the canopy term h_crown w_canopy R_crown while its canopy
+//   burns (compute_crown_fireline_intensity_kW_per_m).
 //
 // Byram (1959) flame length:
 //   L [m] = 0.0775 * I_B^0.46    (I_B in kW/m), the SI form of
@@ -63,6 +65,49 @@ amrex::Real compute_fireline_intensity_kW_per_m(
     // I_B = h * w_avail * ros
     const amrex::Real I_B = h_fuel_kJ_per_kg * fuel_load_initial * ros;
     return amrex::max(amrex::Real(0.0), I_B);
+}
+
+/**
+ * @brief Canopy part of the Byram fireline intensity of a crowned cell [kW/m].
+ *
+ * I_canopy = h_crown * w_canopy * R_crown
+ *
+ * with R_crown the cell's active crown rate, the rate its canopy heat release
+ * uses (it is also the cell's rate of spread, except under
+ * erf.fire.crown.use_passive_blend in a crowned cell whose surface intensity
+ * has fallen below the criterion), and w_canopy the canopy load the crown
+ * fire consumes (the initial load,
+ * canopy bulk density times canopy depth), on every burned cell that has
+ * crowned and still has more than FIRE_BURNED_OUT_FRACTION of that load left:
+ * the same rule as the surface term, and the same cells that release crown
+ * heat. Byram's intensity is the heat of all fuel the front consumes per unit
+ * length of front and time, so the fireline intensity of a crowned cell is the
+ * surface term plus this one. Until December 2026 the canopy term was left
+ * out, although the rate in it was the crown rate: flame length, flame
+ * temperature and tilt, the exposure peak and the ember launch saw the
+ * surface fuel only.
+ *
+ * @param[in] phi                 Level-set field value (burned if < 0)
+ * @param[in] crown_ros           Active crown rate of spread [m/s]
+ * @param[in] crown_active        Crown activation flag (>= 0.5 crowned)
+ * @param[in] crown_load_initial  Initial canopy load [kg/m²]
+ * @param[in] crown_load_remain   Remaining canopy load [kg/m²]
+ * @param[in] h_crown_kJ_per_kg   Canopy heat content [kJ/kg]
+ * @return Canopy fireline intensity [kW/m], non-negative
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::Real compute_crown_fireline_intensity_kW_per_m(
+    amrex::Real phi,
+    amrex::Real crown_ros,
+    amrex::Real crown_active,
+    amrex::Real crown_load_initial,
+    amrex::Real crown_load_remain,
+    amrex::Real h_crown_kJ_per_kg) noexcept
+{
+    if (phi >= amrex::Real(0.0) || crown_active < amrex::Real(0.5)) return amrex::Real(0.0);
+    if (crown_load_initial <= amrex::Real(0.0) || crown_ros <= amrex::Real(0.0)) return amrex::Real(0.0);
+    if (crown_load_remain <= FIRE_BURNED_OUT_FRACTION * crown_load_initial) return amrex::Real(0.0);
+    return amrex::max(amrex::Real(0.0), h_crown_kJ_per_kg * crown_load_initial * crown_ros);
 }
 
 /**
@@ -242,6 +287,60 @@ inline void fill_fire_diagnostics(
                 L_arr(i, j, k) = L;
             });
         }
+    }
+}
+
+/**
+ * @brief Add the canopy term to the fireline intensity of crowned cells and
+ *        recompute their flame length from the total.
+ *
+ * Call after fill_fire_diagnostics() on the field every consumer reads; the
+ * surface intensity the crown criterion is tested against is a separate field
+ * and must not pass through here. A local operation: no ghost cell is read.
+ * The crown flag is set before the front moves, so a cell the front entered
+ * in this step gets its canopy term from the next step on, as it gets its
+ * crown heat release. The initial canopy load must be the one the run started
+ * with: a restart with another canopy depth or bulk density moves the 1 % rule.
+ *
+ * @param[in,out] fireline_intensity  Surface intensity on entry, surface plus canopy on return [kW/m]
+ * @param[in,out] flame_length        Byram flame length of the total where the canopy adds [m]
+ * @param[in]     fire_phi            Level-set field
+ * @param[in]     crown_ros           Active crown rate of spread [m/s]
+ * @param[in]     crown_active        Crown activation flag (>= 0.5 crowned)
+ * @param[in]     crown_load          Remaining canopy load [kg/m²]
+ * @param[in]     crown_load_initial_kg_m2  Initial canopy load [kg/m²]
+ * @param[in]     h_crown_kJ_per_kg   Canopy heat content [kJ/kg]
+ */
+inline void add_crown_fireline_intensity(
+    amrex::MultiFab& fireline_intensity,
+    amrex::MultiFab& flame_length,
+    const amrex::MultiFab& fire_phi,
+    const amrex::MultiFab& crown_ros,
+    const amrex::MultiFab& crown_active,
+    const amrex::MultiFab& crown_load,
+    amrex::Real crown_load_initial_kg_m2,
+    amrex::Real h_crown_kJ_per_kg)
+{
+    using namespace amrex;
+
+    for (MFIter mfi(fire_phi); mfi.isValid(); ++mfi) {
+        const Box& bx = mfi.validbox();
+        auto const phi_arr = fire_phi.const_array(mfi);
+        auto const ros_arr = crown_ros.const_array(mfi);
+        auto const act_arr = crown_active.const_array(mfi);
+        auto const cld_arr = crown_load.const_array(mfi);
+        auto I_B_arr = fireline_intensity.array(mfi);
+        auto L_arr   = flame_length.array(mfi);
+
+        ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            const Real I_c = compute_crown_fireline_intensity_kW_per_m(
+                phi_arr(i, j, k), ros_arr(i, j, k), act_arr(i, j, k),
+                crown_load_initial_kg_m2, cld_arr(i, j, k), h_crown_kJ_per_kg);
+            if (I_c > 0.0_rt) {
+                I_B_arr(i, j, k) += I_c;
+                L_arr(i, j, k) = compute_flame_length_m(I_B_arr(i, j, k));
+            }
+        });
     }
 }
 

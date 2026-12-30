@@ -345,7 +345,7 @@ struct FireParams
         amrex::Real   h_crown_BTU_lb  = 8000.0; ///< Canopy heat content [BTU/lb]
         amrex::Real   wind_10m_kmh    = 0.0;    ///< 10-m wind speed [km/h]; 0 = the reference wind brought to 10 m (fire_wind_ref_10m)
         std::string   ros_model       = "cruz"; ///< Crown ROS model: "cruz", "rothermel1991", "van_wagner_proxy"
-        bool          use_passive_blend = false; ///< Use Van Wagner passive-to-active ROS blend
+        bool          use_passive_blend = false; ///< Rate follows the current surface intensity (surface rate below I_0) instead of the crowned latch
     } crown;
 
     // Phase 9: Flame temperature diagnostic

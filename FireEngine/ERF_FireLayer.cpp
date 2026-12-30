@@ -1696,7 +1696,7 @@ void FireLayer::advance(const FireForcing& forcing)
     // Phase 8: Albini ember spotting
     // Apply stochastic spotting at the specified interval (fire steps).
     // The brands launch with the cell's own Byram intensity (h w0 R of its
-    // fuel), drift on the reference-height wind scaled to their height (or,
+    // fuel, plus the canopy term of a crowned cell), drift on the reference-height wind scaled to their height (or,
     // with spotting.drift_wind = frozen or frozen_uvw, on the 3D GUST wind
     // at their height), and land against the landing cell's own fuel.
     if (m_params.spotting.enable && fire_albini_data && fire_wind_ref) {
@@ -2199,8 +2199,8 @@ void FireLayer::compute_heat_flux_and_diagnostics(Real dt_fire_s)
     // cell's own fuel where the map gives one: the heat content always, and the
     // initial load under erf.fire.fuel_map.load_from_map, which is the load the
     // cell actually started with. These are not diagnostics only -- the
-    // intensity launches embers, sets the flame temperature and tilt, and is
-    // the surface intensity the crown criterion is tested against.
+    // intensity launches embers and sets the flame temperature and tilt (the
+    // crown criterion reads the surface intensity of apply_crown_fire_ros()).
     fill_fire_diagnostics(*fire_fireline_intensity, *fire_flame_length,
                           *fire_phi, *fire_ros, *fire_fuel_load,
                           m_fuel_load_initial_kg_m2, h_kJ_per_kg,
@@ -2210,6 +2210,19 @@ void FireLayer::compute_heat_flux_and_diagnostics(Real dt_fire_s)
                           m_params.fuel_map.load_from_map,
                           m_params.fuel_map.sb40_active(),
                           fire_heat_release.get());
+
+    // A crowned cell's front consumes the canopy as well: add h_crown w_canopy
+    // R_crown while the canopy burns (the cells and the rate of the crown heat
+    // release above), so the flame diagnostics, the exposure peak, the ember
+    // launch, the structure ignition rule and the suppression hold test see
+    // the crown fuel. The crown criterion reads its own surface intensity
+    // (m_crown_surface_intensity) and is not affected.
+    if (m_params.crown.enable && fire_crown_active && fire_crown_load && fire_crown_ros_active) {
+        add_crown_fireline_intensity(*fire_fireline_intensity, *fire_flame_length,
+                                     *fire_phi, *fire_crown_ros_active, *fire_crown_active, *fire_crown_load,
+                                     m_params.crown.canopy_bulk_den * m_params.crown.canopy_depth,
+                                     m_params.crown.h_crown_BTU_lb * 2.326_rt);
+    }
 
     const Real dead_load = fp.w_d1 + fp.w_d10 + fp.w_d100;
     Real M_f = m_params.moisture_1hr;
@@ -2270,7 +2283,9 @@ void FireLayer::apply_crown_fire_ros()
     const Real canopy_base_ht = crown.canopy_base_ht;
     const Real canopy_bulk_den = crown.canopy_bulk_den;
     const Real foliar_moisture = crown.foliar_moisture;
-    const Real default_moisture_10hr = m_params.moisture_10hr;
+    // Cruz's estimated fine fuel moisture is the fine dead (1-h) class, not the
+    // 10-h class read here until December 2026
+    const Real default_moisture_1hr = m_params.moisture_1hr;
     const Real I_B_crit = van_wagner_critical_intensity(canopy_base_ht, foliar_moisture);
     const Real fixed_u10_ms = (crown.wind_10m_kmh > 0.0_rt)
         ? crown.wind_10m_kmh / 3.6_rt
@@ -2323,7 +2338,7 @@ void FireLayer::apply_crown_fire_ros()
                 ? fixed_u10_ms
                 : std::sqrt(wind_arr(i, j, k, 0) * wind_arr(i, j, k, 0)
                           + wind_arr(i, j, k, 1) * wind_arr(i, j, k, 1));
-            const Real moisture_10hr = use_dynamic_mc ? mc_arr(i, j, k, 1) : default_moisture_10hr;
+            const Real moisture_1hr = use_dynamic_mc ? mc_arr(i, j, k, 0) : default_moisture_1hr;
 
             Real R_active = R_surface;
             if (crown_model_id == 1) {
@@ -2331,7 +2346,7 @@ void FireLayer::apply_crown_fire_ros()
             } else if (crown_model_id == 2) {
                 R_active = compute_van_wagner_proxy_ros(canopy_bulk_den, foliar_moisture);
             } else {
-                R_active = cruz_crown_ros(U10_ms, canopy_bulk_den, moisture_10hr);
+                R_active = cruz_crown_ros(U10_ms, canopy_bulk_den, moisture_1hr);
             }
             if (accel_front && crown_model_id != 1) {
                 R_active *= acc_arr(i, j, k, 2);

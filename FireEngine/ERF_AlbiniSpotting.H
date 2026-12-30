@@ -390,7 +390,7 @@ struct LaunchCell {
  * @param[in,out] phi              Fire level-set MultiFab (modified at landing sites)
  * @param[in,out] albini_data      4-component diagnostic MultiFab (comp 0-3)
  * @param[in]     wind_ref         2-component reference-height wind on the fire grid [m/s]
- * @param[in]     intensity        Byram fireline intensity [kW/m] (fill_fire_diagnostics)
+ * @param[in]     intensity        Byram fireline intensity [kW/m] (fill_fire_diagnostics, with the canopy term of crowned cells)
  * @param[in]     geom             Fire grid geometry
  * @param[in]     sp               Spotting parameters (FireParams::SpottingParams)
  * @param[in]     step             Current simulation step (for deterministic seeding)
