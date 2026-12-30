@@ -92,7 +92,7 @@ erf.terrain_file_name = "terrain_tubbs.txt"
 # ============================================================================
 erf.fixed_dt = 0.25
 stop_time = 300.0
-max_step = 1200
+max_step = 10000000
 
 erf.sum_interval = 400
 erf.v = 1

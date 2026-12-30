@@ -95,7 +95,7 @@ erf.terrain_file_name = "terrain_palisades.txt"
 
 # ============================================================ time and output
 stop_time = 11268.0               # 3.13 hours, the demo's run length
-max_step  = 60000
+max_step  = 10000000
 
 erf.sum_interval = 2000
 erf.v = 1

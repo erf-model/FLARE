@@ -24,3 +24,14 @@ results are under `Exec/RegTests/Fire*`.
 ## Notes
 - See each subdirectory README for case-specific purpose, expected results, and key parameters.
 - See `inputs_fire_master_reference` for module-level reference settings.
+- Run length: a deck that sets both `stop_time` and `max_step` is written to
+  end at its `stop_time`. Either it keeps its fixed step (`erf.fixed_dt` with
+  `erf.fixed_dt_cfl_limit = false`) and its `max_step` times that step reaches
+  `stop_time`, or its `max_step` is at least `stop_time` divided by 0.01 s
+  (`max_step = 10000000` in most decks), so `stop_time` ends the run for any
+  step down to 0.01 s. The second form is also used by decks whose
+  `erf.fixed_dt` ERF may lower (Marshall, Palisades, `UNR_WRF_Fire`, the master
+  reference). The CTest `FireDeckStepLimits` checks this. A deck that is meant
+  to end at its `max_step` says so in a comment holding the words "max_step
+  ends this run". Decks with `max_step` and no `stop_time` (`ABL_with_MRF`)
+  are not checked.

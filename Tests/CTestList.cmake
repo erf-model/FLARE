@@ -1161,6 +1161,23 @@ set_tests_properties(FireDustInputsDocs_SelfTest
     TIMEOUT 300
     PROCESSORS 1
     LABELS "docs;fire;unit")
+# Fire case decks reach their stop_time before their max_step. The step length is
+# known only at run time (erf.cfl, or an erf.fixed_dt that ERF lowers above the
+# Courant limit, erf-model/ERF#5301), so a max_step sized for one step length ends
+# the run early when the step changes: 78 of the 97 decks did, some at a seventh of
+# their stop_time. The checker reads the decks only (FILE = includes followed); a
+# deck keeps its fixed step and covers stop_time with it, or has a max_step that
+# stop_time undercuts for any step down to 0.01 s, or says in a comment that
+# max_step ends the run. Pure Python, no ERF run.
+add_test(FireDeckStepLimits ${ERF_RANS_PYTHON}
+    ${PROJECT_SOURCE_DIR}/Tests/check_fire_deck_step_limits.py ${PROJECT_SOURCE_DIR})
+add_test(FireDeckStepLimits_SelfTest ${ERF_RANS_PYTHON}
+    ${PROJECT_SOURCE_DIR}/Tests/check_fire_deck_step_limits.py --self-test)
+set_tests_properties(FireDeckStepLimits FireDeckStepLimits_SelfTest
+    PROPERTIES
+    TIMEOUT 120
+    PROCESSORS 1
+    LABELS "docs;fire;unit")
 # Exec/Tools/farsite_winds_convert.py (erf.fire.farsite_winds grids to VTK,
 # shapefile, KMZ, PDF, GeoPDF): a synthetic grid with known winds round-trips
 # through VTK always and through each other format whose library is installed.
