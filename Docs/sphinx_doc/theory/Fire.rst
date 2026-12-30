@@ -46,6 +46,9 @@ The complete list of inputs with defaults is in :ref:`sec:FireInputs`, and
 ``Exec/CanonicalTests/Fire/inputs_fire_master_reference`` carries every input
 with a comment as a reference deck.
 
+The fire codes FLARE takes methods from, and the statement on AI-assisted
+development, are in :ref:`sec:FireCredits`.
+
 .. toctree::
    :maxdepth: 1
 
@@ -63,6 +66,7 @@ with a comment as a reference deck.
    fire_acceleration
    fire_spotting_crown
    fire_output
+   fire_credits
 
 .. _sec:FireGrid:
 
