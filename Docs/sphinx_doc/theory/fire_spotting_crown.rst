@@ -27,7 +27,8 @@ same random draws on every rank whatever the decomposition:
 2. The Byram fireline intensity :math:`I_B` [kW/m] of each front cell is
    formed from the rate of spread, the fuel load and the heat content
    (:math:`h w_0 R` on every burning cell until its load is 1 % of the
-   initial, about :math:`4.6\,\tau` behind the front; the launch band of
+   initial, about :math:`4.6\,\tau` behind the front, plus the canopy term
+   of a crowned cell, see Crown fire below; the launch band of
    ``"burned"`` and the :cpp:`P_base` calibration moved with this in
    October 2026).
 3. Cells below :cpp:`erf.fire.spotting.I_B_min` (default 100 kW/m) launch
@@ -294,21 +295,35 @@ not crown. Once a cell has crowned it stays crowned.
 
   .. math::
 
-     R_{crown} = \frac{11.02}{60}\, U_{10}^{0.90}\, C_{BD}^{0.19}\, e^{-0.17\, M_{10}} \quad [\mathrm{m/s}],
+     R_{crown} = \frac{11.02}{60}\, U_{10}^{0.90}\, C_{BD}^{0.19}\, e^{-0.17\, M_{1}} \quad [\mathrm{m/s}],
 
   with :math:`U_{10}` the 10 m wind in km/h (the reference wind at
   :cpp:`erf.fire.wind_ref_ht` brought to 10 m with the neutral log profile of
   :cpp:`erf.fire.wind_sample_z0`, an open wind, not the WAF-reduced midflame
   wind; or fixed by :cpp:`erf.fire.crown.wind_10m_kmh` when positive; until
   November 2026 the 6.1 m wind was used as the 10 m wind, 11 % low) and
-  :math:`M_{10}` the 10-hour dead moisture in percent;
+  :math:`M_{1}` the fine dead (1-hour) fuel moisture in percent, Cruz's
+  estimated fine fuel moisture: :cpp:`erf.fire.moisture_1hr`, or the cell's
+  1-hour class with :cpp:`erf.fire.moisture_dynamic` (until December 2026 the
+  10-hour moisture was read, which lowered the rate by
+  :math:`e^{-0.17 (M_{10} - M_{1})}`, 0.71 for 8 % and 10 %);
 - ``"rothermel1991"``, :math:`R_{crown} = 3.34\, R_{surface}`;
 - ``"van_wagner_proxy"``, :math:`R_{crown} = (3 / C_{BD})\, f(M_{fol}) / 60`.
 
-With :cpp:`erf.fire.crown.use_passive_blend` the transition is continuous
-through the crowning fraction :math:`CF = \min\bigl((I_B/I_{crit})^{2/3}, 1\bigr)`,
-:math:`R = (1 - CF)\, R_{surface} + CF\, R_{crown}`; otherwise the crown rate
-replaces the surface rate in crowned cells. Crowned cells are burned, so
+By default the crown rate replaces the surface rate in crowned cells, which
+stay crowned. With :cpp:`erf.fire.crown.use_passive_blend` (the name is kept
+from the earlier form) the rate of a burned cell follows its current surface
+intensity instead: the surface rate where :math:`I_B < I_0` and the crown
+rate where :math:`I_B \ge I_0`. The option changes that rate only: a cell
+still counts as crowned once it has reached :math:`I_0`, and the rate carried
+into the band ahead, the crown heat release and the canopy term of the
+fireline intensity follow that flag. Until December 2026 this option used
+:math:`R = (1 - CF)\, R_{surface} + CF\, R_{crown}` with
+:math:`CF = \min\bigl((I_B/I_0)^{2/3}, 1\bigr)`, which raised the rate of a
+surface fire below the criterion (:math:`CF` = 0.63 at half of :math:`I_0`)
+while no crown heat was released there; the part at and above :math:`I_0` is
+unchanged. A gradual passive-to-active transition above :math:`I_0` is not
+modelled. Crowned cells are burned, so
 the rate is also carried into the unburned band ahead of them, every cell
 within :math:`2 + \lceil R_{max}\Delta t / \Delta x \rceil` cells taking
 the largest crown rate of its burned or already reached neighbours when
@@ -319,7 +334,8 @@ crown rate reached the front only on the FARSITE path and the isotropic
 level set; the directional path, the default, rebuilt the surface rate at
 every stage). The crown fraction burned of
 Scott and Reinhardt (2001), :math:`(R - R_{surface}) / (R_{crown} - R_{surface})`,
-is written as ``fire_crown_fraction_burned``.
+is written as ``fire_crown_fraction_burned``; with either setting of the
+option it is 0 or 1.
 
 **Heat release.** Crowned cells consume the canopy load
 :math:`C_{BD} \times` depth with the e-folding time
@@ -330,6 +346,35 @@ enters the atmosphere with the same exponential injection and e-folding
 depth as the surface flux. ``fire_crown_active`` and
 ``fire_crown_load`` are checkpointed so crowned cells stay crowned across a
 restart.
+
+**Fireline intensity.** Byram's intensity is the heat of all the fuel the
+front consumes, so a crowned cell adds the canopy to the surface fuel,
+
+.. math::
+
+   I_B = h\, w_0\, R + h_c\, w_c\, R_{crown} \quad [\mathrm{kW/m}],
+
+with :math:`h` and :math:`w_0` the heat content [kJ/kg] and initial load
+[kg/m²] of the surface fuel, :math:`R` the cell's rate of spread [m/s],
+:math:`h_c` the canopy heat content, :math:`w_c = C_{BD} \times` depth the
+initial canopy load and :math:`R_{crown}` the active crown rate, the rate the
+canopy heat release uses (in a crowned cell :math:`R = R_{crown}`, except
+under :cpp:`erf.fire.crown.use_passive_blend` once the surface intensity has
+fallen below :math:`I_0`). The canopy term is present while more than 1 % of
+the canopy load is left, the rule the surface term follows with its own
+load, and from the step after the front enters the cell.
+``fire_fireline_intensity``, the flame length, temperature and tilt, the
+exposure peak (also the ``peak_intensity_kWm`` column of the exposure file),
+the ember launch, the intensity rule of the structure ignition and the flame
+length the suppression hold test reads all take this total; the initiation
+criterion above reads the surface intensity alone, and
+``fire_heat_release`` stays the surface fuel's. Until December 2026 the
+canopy term was left out: at the defaults (:math:`w_c` = 2 kg/m²,
+:math:`h_c` = 18608 kJ/kg) it adds 37216 kW/m per m/s of spread. Byram's
+flame length and the ``byram_radiant`` flame temperature are fits to surface
+fires and have no upper limit in the code, and the lofting fits of Albini
+(1983) are for surface fuels, so in crowned cells these three are
+extrapolations.
 
 References
 ----------

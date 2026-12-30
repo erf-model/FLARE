@@ -12,12 +12,15 @@
 #
 # Configuration:
 #   - crown.ros_model = "van_wagner_proxy"; canopy properties unchanged.
-#   - use_passive_blend = true so passive crowning is blended rather than
-#     switching abruptly at the initiation threshold.
+#   - use_passive_blend = true so the rate follows the current surface
+#     intensity: the surface rate below the initiation threshold, the crown
+#     rate at or above it.
 #
 # Notes:
-#   - This case also covers the passive-blend branch, which the Cruz case
-#     leaves disabled.
+#   - This case also covers the use_passive_blend branch, which the Cruz case
+#     leaves disabled. Where the surface intensity stays below the initiation
+#     threshold the fire spreads at the surface rate (until December 2026 the
+#     option raised the rate there).
 geometry.prob_lo = 0.0 0.0 0.0
 geometry.prob_hi = 2000.0 2000.0 500.0
 amr.n_cell = 40 40 50

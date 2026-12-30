@@ -991,8 +991,9 @@ a per-cell :math:`w` was not a scaling error but a different fire: where the
 uniform model was the lighter of the two the difference clamped and the
 intensity came out exactly zero. This is not confined to the plot file —
 :cpp:`fire_fireline_intensity` launches the Albini embers, sets the flame
-temperature and the flame tilt, and is the surface intensity the crown
-criterion is tested against. With :cpp:`load_from_map` off every cell still
+temperature and the flame tilt, and its surface part is the intensity the crown
+criterion is tested against (a crowned cell adds its canopy, see
+:ref:`sec:FireSpottingCrown`). With :cpp:`load_from_map` off every cell still
 starts at the load of :cpp:`erf.fire.fuel_model_id`, which is then the
 correct initial load to difference against.
 

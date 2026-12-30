@@ -19,7 +19,7 @@
  *   2. Cruz et al. (2005) model for active crown fire rate of spread
  *   3. Rothermel (1991) crown ROS as multiple of surface ROS
  *   4. Van Wagner proxy model for crown ROS
- *   5. Van Wagner passive-to-active blending
+ *   5. The rate under use_passive_blend (surface rate below the critical intensity)
  *   6. Crown Fraction Burned (CFB) diagnostic
  *   7. The extension of the crown rate into the band the front can reach
  *      (extend_crown_ros_to_front), without which the level-set paths never
@@ -81,14 +81,19 @@ amrex::Real van_wagner_critical_intensity(amrex::Real C_BH, amrex::Real foliar_m
 /**
  * @brief Cruz et al. (2005) active crown fire rate of spread
  *
- * Formula: R [m/min] = 11.02 * U_10^0.9 * C_BD^0.19 * exp(-0.17 * MC10_pct)
+ * Formula: R [m/min] = 11.02 * U_10^0.9 * C_BD^0.19 * exp(-0.17 * EFFM)
  * Returns value in m/s (input formula is m/min, so divide by 60).
  *
- * Note: moisture_10hr is converted from fraction to percent for the formula.
+ * EFFM is Cruz's estimated fine fuel moisture in percent: the moisture of the
+ * fine dead surface fuel, which is the 1-h class here. Until December 2026 the
+ * caller passed the 10-h moisture, which lowered the rate by
+ * exp(-0.17 (M_10 - M_1)): 0.71 for 8 % and 10 %.
+ *
+ * Note: moisture_1hr is converted from fraction to percent for the formula.
  *
  * @param[in] U_10_ms       10-meter wind speed [m/s] (converted to km/h internally)
  * @param[in] C_BD          Canopy bulk density [kg/m³]
- * @param[in] moisture_10hr 10-hr dead fuel moisture [fraction, 0-1]
+ * @param[in] moisture_1hr  Fine dead (1-h) fuel moisture [fraction, 0-1]
  * @return Crown fire rate of spread [m/s], or 0 when U_10_ms <= 0
  *
  * Reference: Cruz, M.G., Alexander, M.E. & Wakimoto, R.H. (2005). Development
@@ -96,7 +101,7 @@ amrex::Real van_wagner_critical_intensity(amrex::Real C_BH, amrex::Real foliar_m
  *   forest stands. Canadian Journal of Forest Research, 35(7), 1626–1639.
  */
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::Real cruz_crown_ros(amrex::Real U_10_ms, amrex::Real C_BD, amrex::Real moisture_10hr) noexcept
+amrex::Real cruz_crown_ros(amrex::Real U_10_ms, amrex::Real C_BD, amrex::Real moisture_1hr) noexcept
 {
     // Zero or negative wind produces zero crown ROS
     if (U_10_ms <= 0.0) {
@@ -108,13 +113,13 @@ amrex::Real cruz_crown_ros(amrex::Real U_10_ms, amrex::Real C_BD, amrex::Real mo
     U_kmh = amrex::max(static_cast<amrex::Real>(U_kmh), static_cast<amrex::Real>(1.0));  // Minimum 1 km/h (model not calibrated at calm)
 
     // Convert moisture from fraction to percent
-    amrex::Real MC10_pct = moisture_10hr * 100.0;
+    amrex::Real EFFM_pct = moisture_1hr * 100.0;
 
     // Clamp inputs to valid ranges
     C_BD = amrex::max(static_cast<amrex::Real>(C_BD), static_cast<amrex::Real>(0.01));
-    MC10_pct = amrex::max(static_cast<amrex::Real>(MC10_pct), static_cast<amrex::Real>(0.0));
+    EFFM_pct = amrex::max(static_cast<amrex::Real>(EFFM_pct), static_cast<amrex::Real>(0.0));
 
-    // Cruz formula: R [m/min] = 11.02 * U^0.90 * CBD^0.19 * exp(-0.17 * MC10)
+    // Cruz formula: R [m/min] = 11.02 * U^0.90 * CBD^0.19 * exp(-0.17 * EFFM)
     constexpr amrex::Real A_COEFF  = 11.02;   // leading coefficient
     constexpr amrex::Real W_EXP    = 0.90;    // wind exponent
     constexpr amrex::Real CBD_EXP  = 0.19;    // CBD exponent
@@ -123,7 +128,7 @@ amrex::Real cruz_crown_ros(amrex::Real U_10_ms, amrex::Real C_BD, amrex::Real mo
     amrex::Real R_m_min = A_COEFF
                         * std::pow(U_kmh, W_EXP)
                         * std::pow(C_BD, CBD_EXP)
-                        * std::exp(-MC_COEFF * MC10_pct);
+                        * std::exp(-MC_COEFF * EFFM_pct);
 
     // Convert m/min to m/s
     amrex::Real R_m_s = R_m_min / 60.0;
@@ -181,17 +186,28 @@ amrex::Real compute_van_wagner_proxy_ros(amrex::Real C_BD, amrex::Real foliar_mo
 }
 
 /**
- * @brief Van Wagner (1977) passive-to-active crown fire blending
+ * @brief Rate of spread under erf.fire.crown.use_passive_blend
  *
- * A continuous crowning fraction CF blends between surface and active crown ROS:
- *   CF = min((I_B / I_o)^(2/3), 1.0)
- *   R_total = R_surface * (1 - CF) + R_crown_active * CF
+ * The surface rate below Van Wagner's (1977) critical intensity and the larger
+ * of the crown and surface rates at or above it:
+ *   R_total = R_surface                          for I_B <  I_o
+ *   R_total = max(R_crown_active, R_surface)     for I_B >= I_o
+ *
+ * Van Wagner's criterion allows no crowning below I_o, and the crown heat
+ * release starts only at I_o. Until December 2026 this function returned
+ * R_surface (1 - CF) + R_crown CF with CF = min((I_B / I_o)^(2/3), 1), which is
+ * above the surface rate for every I_B > 0 (CF = 0.63 at half of I_o) and
+ * equal to the crown rate from I_o on. The part above I_o is unchanged. The
+ * option changes the rate of the burned cell only: the crowned flag still
+ * latches at I_o, and the crown rate carried into the band ahead
+ * (extend_crown_ros_to_front), the crown heat release and the canopy term of
+ * the fireline intensity follow that flag, as they did before.
  *
  * @param[in] R_surface_ms       Surface fire ROS [m/s]
  * @param[in] R_crown_active_ms  Active crown fire ROS [m/s]
- * @param[in] I_B_kwm            Byram fireline intensity [kW/m]
+ * @param[in] I_B_kwm            Surface Byram fireline intensity [kW/m]
  * @param[in] I_o_kwm            Van Wagner critical surface intensity [kW/m]
- * @return Blended ROS [m/s]
+ * @return ROS [m/s]
  *
  * Reference: Van Wagner, C.E. (1977). Conditions for the start and spread of
  *   crown fire. Canadian Journal of Forest Research, 7(1), 23–34.
@@ -203,13 +219,11 @@ amrex::Real compute_van_wagner_passive_blend(
     amrex::Real I_B_kwm,
     amrex::Real I_o_kwm) noexcept
 {
-    // floored threshold inside the division: a no-canopy cell has I_o = 0
-    // and the early return does not stop the optimiser evaluating I_B/0
-    amrex::Real ratio = amrex::max(static_cast<amrex::Real>(I_B_kwm / amrex::max(I_o_kwm, amrex::Real(1.0e-6))), static_cast<amrex::Real>(0.0));
-    if (I_o_kwm < 1.0e-6 || I_B_kwm <= 0.0) return R_surface_ms;
-
-    amrex::Real CF = amrex::min(std::pow(ratio, 2.0 / 3.0), 1.0);
-    return R_surface_ms * (1.0 - CF) + amrex::max(R_crown_active_ms, R_surface_ms) * CF;
+    // no canopy (I_o = 0), no fire, or a surface fire below the criterion
+    if (I_o_kwm < amrex::Real(1.0e-6) || I_B_kwm <= amrex::Real(0.0) || I_B_kwm < I_o_kwm) {
+        return R_surface_ms;
+    }
+    return amrex::max(R_crown_active_ms, R_surface_ms);
 }
 
 /**

@@ -1037,6 +1037,12 @@ add_test_fire_script(FireReactionVelocityFormula FireReactionVelocityFormula run
 # sampled height with the neutral log profile; FBP and the WAF read the sampled
 # wind as their own height's until November 2026
 add_test_fire_script(FireWindHeights          FireFbp               run_wind_heights.sh NRANKS 1)
+# the crown fire inputs of the fire layer: the Cruz rate with the fine dead (1-h)
+# moisture (the 10-h moisture until December 2026), the canopy in the fireline
+# intensity of a crowned cell (left out until then), and crown.use_passive_blend
+# leaving a surface fire below the critical intensity at its surface rate (raised
+# until then)
+add_test_fire_script(FireCrownInputs          FireCrownInputs       run_crown_inputs.sh NRANKS 1)
 endif()
 add_test(FireReactionVelocityFormula_SelfTest ${ERF_RANS_PYTHON}
     ${PROJECT_SOURCE_DIR}/Exec/RegTests/FireReactionVelocityFormula/check_regtest.py --self-test)

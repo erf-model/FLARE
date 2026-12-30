@@ -7413,8 +7413,10 @@ Crown fire
 | **erf.fire.crown.ros_model**                   | Active crown rate-of-spread model                          | "cruz", "rothermel1991",       | "cruz"                 |
 |                                                |                                                            | "van_wagner_proxy"             |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.crown.use_passive_blend**           | Blend surface and crown rates through the crowning         | Boolean                        | false                  |
-|                                                | fraction                                                   |                                |                        |
+| **erf.fire.crown.use_passive_blend**           | The rate of a burned cell follows its current surface      | Boolean                        | false                  |
+|                                                | intensity: surface rate below the critical intensity,      |                                |                        |
+|                                                | crown rate at or above it (the name is kept from the       |                                |                        |
+|                                                | earlier form). false: a crowned cell keeps the crown rate  |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 
 

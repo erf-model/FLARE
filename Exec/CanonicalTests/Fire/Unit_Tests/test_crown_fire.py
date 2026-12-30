@@ -17,12 +17,13 @@ def van_wagner_critical_intensity(cbh, foliar_moisture):
     return base ** 1.5
 
 
-def cruz_crown_ros(u10_ms, cbd, moisture_10hr):
+def cruz_crown_ros(u10_ms, cbd, moisture_1hr):
+    # Cruz et al. (2005): the moisture is the fine dead (1-h) fuel moisture
     if u10_ms <= 0.0:
         return 0.0
     u_kmh = max(u10_ms * 3.6, 1.0)
-    mc10_pct = max(moisture_10hr * 100.0, 0.0)
-    r_m_min = 11.02 * (u_kmh ** 0.90) * (max(cbd, 0.01) ** 0.19) * math.exp(-0.17 * mc10_pct)
+    effm_pct = max(moisture_1hr * 100.0, 0.0)
+    r_m_min = 11.02 * (u_kmh ** 0.90) * (max(cbd, 0.01) ** 0.19) * math.exp(-0.17 * effm_pct)
     return max(r_m_min / 60.0, 0.0)
 
 
@@ -31,10 +32,10 @@ def compute_rothermel_1991_crown_ros(r_surface):
 
 
 def compute_van_wagner_passive_blend(r_surface, r_active, i_b, i_o):
-    if i_o < 1.0e-6 or i_b <= 0.0:
+    # surface rate below the critical intensity, crown rate at or above it
+    if i_o < 1.0e-6 or i_b <= 0.0 or i_b < i_o:
         return r_surface
-    cf = min(max(i_b / i_o, 0.0) ** (2.0 / 3.0), 1.0)
-    return r_surface * (1.0 - cf) + max(r_active, r_surface) * cf
+    return max(r_active, r_surface)
 
 
 def compute_crown_fraction_burned(r_total, r_surface, r_active):
@@ -102,8 +103,9 @@ def test_van_wagner_reference_value():
 
 
 def test_cruz_formula():
-    ros = cruz_crown_ros(30.0 / 3.6, 0.2, 0.10) * 60.0
-    assert 15.0 < ros < 45.0, f"expected 15-45 m/min, got {ros}"
+    # 11.02 * 30^0.9 * 0.2^0.19 * exp(-0.17 * 8) = 44.48 m/min
+    ros = cruz_crown_ros(30.0 / 3.6, 0.2, 0.08) * 60.0
+    assert abs(ros - 44.48) < 0.01, f"expected 44.48 m/min, got {ros}"
     print("✓ test_cruz_formula PASSED")
 
 
@@ -149,9 +151,9 @@ def test_rothermel1991_crown_ros():
 
 def test_passive_blend_at_threshold():
     at_threshold = compute_van_wagner_passive_blend(0.0, 1.0, 10.0, 10.0)
-    half_threshold = compute_van_wagner_passive_blend(0.0, 1.0, 5.0, 10.0)
-    assert abs(at_threshold - 1.0) < 1.0e-12, f"expected CF=1.0, got {at_threshold}"
-    assert 0.60 < half_threshold < 0.66, f"expected CF≈0.63, got {half_threshold}"
+    half_threshold = compute_van_wagner_passive_blend(0.2, 1.0, 5.0, 10.0)
+    assert abs(at_threshold - 1.0) < 1.0e-12, f"expected the crown rate, got {at_threshold}"
+    assert half_threshold == 0.2, f"expected the surface rate below I_0, got {half_threshold}"
     print("✓ test_passive_blend_at_threshold PASSED")
 
 

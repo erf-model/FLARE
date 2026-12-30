@@ -16,8 +16,10 @@ elsewhere:
   :math:`h` the heat content [kJ/kg], :math:`w_0` the fuel load the front
   consumes [kg/m²] (the cell's initial load) and :math:`R` the rate of
   spread, on burning cells; it is zero once the cell's remaining load falls
-  below 1 % of :math:`w_0` (burned out). It drives ember lofting, crown-fire
-  initiation and the flame diagnostics below. :math:`w_0` is the whole
+  below 1 % of :math:`w_0` (burned out). A crowned cell adds the canopy term
+  :math:`h_c\, w_c\, R_{crown}` while its canopy burns
+  (:ref:`sec:FireSpottingCrown`). It drives ember lofting and the flame
+  diagnostics below; crown-fire initiation reads the surface part. :math:`w_0` is the whole
   load, dead and live, so on heavy fuels the intensity is above Byram's
   :math:`I_R t_r R / 60` of the flaming front alone (BehavePlus): for
   Anderson 10 the 100-h class is 0.23 lb/ft² of the 0.55 lb/ft² load, so

@@ -237,7 +237,7 @@ The principal state and diagnostic fields, all cell-centred on the fire grid:
      - Sensible and latent surface flux [W/m²]
    * - ``fire_fireline_intensity``, ``fire_heat_release``, ``fire_flame_length``, ``fire_flame_temp``, ``fire_flame_tilt``
      - 1 each
-     - Byram intensity :math:`h w_0 R` [kW/m], heat release :math:`h (w_0 - w) R` [kW/m], Byram flame length [m], flame temperature [K], tilt [deg] (with ``erf.fire.compute_flame_tilt``)
+     - Byram intensity :math:`h w_0 R` [kW/m] (plus the canopy term :math:`h_c w_c R` in crowned cells), heat release :math:`h (w_0 - w) R` [kW/m], Byram flame length [m], flame temperature [K], tilt [deg] (with ``erf.fire.compute_flame_tilt``)
    * - ``fire_ros_weight``, ``fire_structure_height``
      - 1 each
      - Hybrid model weight and sampled building height, present with the hybrid model or structures
@@ -390,7 +390,7 @@ Where each feature is exercised:
    * - Startup acceleration
      - canonical ``Fire_Behavior/Acceleration``; ``Unit_Tests/test_fire_acceleration.py``
    * - Ember spotting, crown fire
-     - canonical ``Fire_Behavior/Spotting``, ``Fire_Behavior/Crown_Fire``; ``Unit_Tests/test_albini_spotting.py``, ``test_crown_fire.py``
+     - canonical ``Fire_Behavior/Spotting``, ``Fire_Behavior/Crown_Fire``; ``FireCrownInputs``; gtests ``CrownFire``, ``CrownFront``; ``Unit_Tests/test_albini_spotting.py``, ``test_crown_fire.py``
    * - Coupling modes, heat injection, smoke tracer
      - canonical ``Fire_Atmosphere_Coupling``; ``FirePrescribed``
    * - Additive source mode, open-fraction heat placement, fire heat with immersed-forcing buildings

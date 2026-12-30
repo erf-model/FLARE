@@ -274,7 +274,7 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
     add("Crown fire", "crown.enable", on_off(fp.crown.enable));
     if (fp.crown.enable) {
         add("  crown rate of spread", "crown.ros_model", fp.crown.ros_model);
-        add("  passive-to-active blend", "crown.use_passive_blend", on_off(fp.crown.use_passive_blend));
+        add("  rate follows the surface intensity", "crown.use_passive_blend", on_off(fp.crown.use_passive_blend));
         add("  crown 10 m wind [km/h]", "crown.wind_10m_kmh",
             fp.crown.wind_10m_kmh > 0.0 ? real_str(fp.crown.wind_10m_kmh) : std::string("0 (from the model wind)"));
     }
