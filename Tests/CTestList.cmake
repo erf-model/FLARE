@@ -609,6 +609,15 @@ add_test_fire_abort(FireSpotNoThermalFit_abort FireRestart          inputs_spott
     "has no Albini .1983. Table 4 thermal fit" "erf.fire.fuel_model_id=8")
 add_test_fire_abort(FireSpotSb40NoThermal_abort FireRestart         inputs_spotting_straight
     "erf.fire.spotting.fuel_system = .40. needs erf.fire.spotting.thermal_fuel_model" "erf.fire.fuel_map.fuel_set=scott_burgan40 erf.fire.fuel_model_id=102")
+# erf.fire.spotting.launch_rate: its range, the launch set it needs, and P_base beside it
+add_test_fire_abort(FireSpotLaunchRateRange_abort FireRestart       inputs_spotting_straight
+    "erf.fire.spotting.launch_rate must be >= 0 and finite" "erf.fire.spotting.launch_rate=-0.001")
+add_test_fire_abort(FireSpotLaunchRateBand_abort FireRestart        inputs_spotting_straight
+    "erf.fire.spotting.launch_rate > 0 needs erf.fire.spotting.launch_from = front and erf.fire.spotting.front_band = 1" "erf.fire.spotting.launch_rate=0.001")
+add_test_fire_abort(FireSpotLaunchRateBurned_abort FireRestart      inputs_spotting_straight
+    "erf.fire.spotting.launch_rate > 0 needs erf.fire.spotting.launch_from = front and erf.fire.spotting.front_band = 1" "erf.fire.spotting.launch_rate=0.001 erf.fire.spotting.front_band=1 erf.fire.spotting.launch_from=burned")
+add_test_fire_abort(FireSpotLaunchRatePBase_abort FireRestart       inputs_spotting_straight
+    "erf.fire.spotting.P_base is not used with erf.fire.spotting.launch_rate > 0" "erf.fire.spotting.launch_rate=0.001 erf.fire.spotting.front_band=1")
 add_test_fire_abort(FireSpotStructureNoThermal_abort FireStructureIgnition inputs_on
     "erf.fire.structures.ignition.enable with spotting needs erf.fire.spotting.thermal_fuel_model" "erf.fire.spotting.thermal_fuel_model=0")
 add_test_fire_abort(FireSpotMapNoThermalFit_abort FireExposure  inputs_noib_spotting
@@ -1043,6 +1052,10 @@ add_test_fire_script(FireWindHeights          FireFbp               run_wind_hei
 # leaving a surface fire below the critical intensity at its surface rate (raised
 # until then)
 add_test_fire_script(FireCrownInputs          FireCrownInputs       run_crown_inputs.sh NRANKS 1)
+# Spotting: the brand count of erf.fire.spotting.launch_rate follows the fireline
+# length and the time (not the step, as with P_base), and a spot fire with a
+# radius below the cell burns its landing cell
+add_test_fire_script(FireSpotLaunch           FireSpotLaunch        run_spot_launch.sh)
 endif()
 add_test(FireReactionVelocityFormula_SelfTest ${ERF_RANS_PYTHON}
     ${PROJECT_SOURCE_DIR}/Exec/RegTests/FireReactionVelocityFormula/check_regtest.py --self-test)

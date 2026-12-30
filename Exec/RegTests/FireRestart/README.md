@@ -57,7 +57,7 @@ constant molecular diffusion and no LES, a 100 m ignition disc. Three rows:
   seed is the fixed seed plus the fire step, so the row also checks that the
   fire step counter is restored from the checkpoint; before that the
   restarted run drew different brands.
-- `crown`: the `farsite` row with crown fire and the canonical canopy;
+- `crown`: the `farsite` row with crown fire and a canopy base at 0.5 m;
   `FireCrownActive` and `FireCrownLoad` carry the crown state.
 - `coupled`: Rothermel on the level-set path with lagged heat coupling, so
   the fire heats the atmosphere and the flux buffer that the first restarted
@@ -90,14 +90,24 @@ have the corrected dead-fuel SAV weighting in the moisture of extinction (120 / 
 crowns in 200 s because Van Wagner's critical intensity carries its 3/2 power
 (1883 kW/m at the deck's canopy, against 114 before; 148 cells before).
 
+The `spotting` and `crown` rows were re-measured on 2026-12-29 (one rank).
+`spotting`: a landing now always ignites the cell it falls in; the deck's
+default `spot_radius` of 10 m is less than half the 25 m cell, so landings
+far from a cell centre stamped nothing before (135 cells on the same code
+with the earlier stamp). `crown`: the decks' canopy base height is 0.5 m
+(critical intensity 59.6 kW/m), so the fire crowns (102 crowned cells at
+200 s) and the row carries a live crown state through the restart; with the
+5 m base it stayed a surface fire (74 cells, 0.250 m/s). The other rows are
+as measured on 2026-09-14.
+
 | row | straight cells | straight ROS (m/s) | restarted cells | restarted ROS (m/s) | match |
 |---|---|---|---|---|---|
 | `farsite` | 68 | 0.250 | 68 | 0.250 | yes |
 | `levelset` | 122 | 0.482 | 122 | 0.482 | yes |
 | `coupled` | 74 | 0.250 | 74 | 0.250 | yes |
 | `exposure` | 112 | 0.482 | 112 | 0.482 | yes |
-| `spotting` | 246 | 0.482 | 246 | 0.482 | yes |
-| `crown` | 74 | 0.250 | 74 | 0.250 | yes |
+| `spotting` | 163 | 0.482 | 163 | 0.482 | yes |
+| `crown` | 102 | 0.334 | 102 | 0.334 | yes |
 | `dust` | 74 | 0.250 | 74 | 0.250 | yes |
 
 ## What this suite found

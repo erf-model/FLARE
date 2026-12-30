@@ -18,7 +18,10 @@ from 0.32 to 0.33 ha without a decrease over the 4431 rows of
 `fire_stats_phase9_*.csv` (7 of 7 checks). The two decks give the same
 numbers: at this surface rate the crown-initiation criterion is never met,
 so the canopy of the crown deck never takes part; the case checks that the
-crown module leaves a surface fire untouched, not a transition.
+crown module leaves a surface fire untouched, not a transition. The same
+holds for `inputs_fire_phase9_crown_rothermel1991` and
+`inputs_fire_phase9_crown_van_wagner_proxy` (not re-measured here). A fire
+that crowns is in `Exec/RegTests/FireCrownInputs`.
 
 ## Key Parameters
 | Parameter | Value | Description |

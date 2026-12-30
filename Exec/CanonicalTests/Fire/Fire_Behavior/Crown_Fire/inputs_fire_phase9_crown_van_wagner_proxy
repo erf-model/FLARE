@@ -5,10 +5,10 @@
 # wind, so it produces a near-uniform crown rate wherever crowning is active.
 #
 # Expected result:
-#   - Crowning initiates on the same criterion as the other two crown cases.
-#   - Where crowning is active the spread rate is close to spatially uniform,
-#     in contrast to the Cruz (wind-driven) and Rothermel 1991 (surface-driven)
-#     correlations.
+#   - The same surface fire as inputs_fire_phase9_surface_only: with this fuel
+#     and wind the surface intensity stays below Van Wagner's critical
+#     intensity (1883 kW/m at this canopy), so no cell crowns. For a fire that
+#     crowns see Exec/RegTests/FireCrownInputs.
 #
 # Configuration:
 #   - crown.ros_model = "van_wagner_proxy"; canopy properties unchanged.
@@ -17,10 +17,10 @@
 #     rate at or above it.
 #
 # Notes:
-#   - This case also covers the use_passive_blend branch, which the Cruz case
-#     leaves disabled. Where the surface intensity stays below the initiation
-#     threshold the fire spreads at the surface rate (until December 2026 the
-#     option raised the rate there).
+#   - This case sets use_passive_blend, which the Cruz case leaves off. The
+#     surface intensity stays below the initiation threshold, so the fire
+#     spreads at the surface rate (until December 2026 the option raised the
+#     rate there).
 geometry.prob_lo = 0.0 0.0 0.0
 geometry.prob_hi = 2000.0 2000.0 500.0
 amr.n_cell = 40 40 50
@@ -92,7 +92,6 @@ erf.fire.crown.canopy_bulk_den = 0.20
 erf.fire.crown.canopy_depth = 10.0
 erf.fire.crown.foliar_moisture = 1.00
 erf.fire.crown.h_crown_BTU_lb = 8000.0
-erf.fire.crown.wind_10m_kmh = 30.0
 erf.fire.crown.ros_model = "van_wagner_proxy"
 erf.fire.crown.use_passive_blend = true
 erf.fire.crown.enable = true

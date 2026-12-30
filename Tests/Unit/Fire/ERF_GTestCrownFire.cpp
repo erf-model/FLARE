@@ -97,6 +97,31 @@ TEST(CrownFire, CruzRateAtThePaperEquation)
     EXPECT_EQ(cruz_crown_ros(0.0_rt, 0.2_rt, 0.08_rt), 0.0_rt) << "no wind, no crown spread";
 }
 
+TEST(CrownFire, CriticalIntensityCarriesTheThreeHalvesPower)
+{
+    // Van Wagner (1977): I_0 = (0.010 CBH (460 + 25.9 FMC))^1.5 kW/m, FMC in
+    // percent. CBH 5 m, 100 %: (0.05 x 3050)^1.5 = 152.5^1.5 = 1883.236;
+    // CBH 0.5 m: 15.25^1.5 = 59.553; CBH 5 m, 150 %: (0.05 x 4345)^1.5 = 3202.2
+    EXPECT_NEAR(van_wagner_critical_intensity(5.0_rt, 1.0_rt), 1883.236, 1.0e-2);
+    EXPECT_NEAR(van_wagner_critical_intensity(0.5_rt, 1.0_rt), 59.553, 1.0e-3);
+    EXPECT_NEAR(van_wagner_critical_intensity(5.0_rt, 1.5_rt), std::pow(217.25, 1.5), 1.0e-2);
+}
+
+TEST(CrownFire, TheOtherTwoRatesAtTheirStatedForms)
+{
+    // rothermel1991: 3.34 times the surface rate
+    EXPECT_NEAR(compute_rothermel_1991_crown_ros(0.25_rt), 0.835, 1.0e-6);
+    EXPECT_EQ(compute_rothermel_1991_crown_ros(0.0_rt), 0.0_rt);
+    // van_wagner_proxy: (3 / CBD) f / 60 m/s, f = 1 - (FMC - 100)/200 in [0.3, 1].
+    // CBD 0.2, 100 %: 15 m/min = 0.25 m/s; 150 %: f = 0.75, 0.1875 m/s;
+    // 300 %: f held at 0.3, 0.075 m/s; 50 %: f held at 1, 0.25 m/s; CBD 0.05: 1 m/s
+    EXPECT_NEAR(compute_van_wagner_proxy_ros(0.2_rt, 1.0_rt), 0.25, 1.0e-6);
+    EXPECT_NEAR(compute_van_wagner_proxy_ros(0.2_rt, 1.5_rt), 0.1875, 1.0e-6);
+    EXPECT_NEAR(compute_van_wagner_proxy_ros(0.2_rt, 3.0_rt), 0.075, 1.0e-6);
+    EXPECT_NEAR(compute_van_wagner_proxy_ros(0.2_rt, 0.5_rt), 0.25, 1.0e-6);
+    EXPECT_NEAR(compute_van_wagner_proxy_ros(0.05_rt, 1.0_rt), 1.0, 1.0e-5);
+}
+
 TEST(CrownFire, BelowTheCriticalIntensityTheRateIsTheSurfaceRate)
 {
     const Real Rs = 0.2_rt, Rc = 1.0_rt, I0 = 1883.0_rt;

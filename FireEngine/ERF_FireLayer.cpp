@@ -294,7 +294,9 @@ void FireLayer::initialize(const ERF& erf,
         if (m_params.fire_debug) {
             amrex::Print() << "[FIRE DEBUG] Albini spotting enabled: "
                            << "I_B_min=" << m_params.spotting.I_B_min << " kW/m, "
-                           << "P_base=" << m_params.spotting.P_base << "\n";
+                           << (m_params.spotting.launch_rate > 0.0_rt ? "launch_rate=" : "P_base=")
+                           << (m_params.spotting.launch_rate > 0.0_rt ? m_params.spotting.launch_rate
+                                                                      : m_params.spotting.P_base) << "\n";
         }
     }
 
@@ -1726,7 +1728,8 @@ void FireLayer::advance(const FireForcing& forcing)
                 m_struct_ign ? m_struct_ign->launch_intensity() : nullptr,
                 m_frozen_drift.get(),
                 nullptr, nullptr,
-                m_z0_fire ? m_z0_fire.get() : nullptr);   // the column z0 (wind_sample_z0_source)
+                m_z0_fire ? m_z0_fire.get() : nullptr,    // the column z0 (wind_sample_z0_source)
+                dt * static_cast<amrex::Real>(m_params.spotting.spotting_interval));   // the time one pass stands for
 
             // A spot landing lowers phi below zero directly, outside the
             // substep loop that stamps arrival time, so spot-ignited cells kept

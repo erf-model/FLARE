@@ -112,7 +112,7 @@ wind brought to 10 m (2026-11). At 3-3.5 MW/m this gives brands that land
 `noib_spotting` lands 34 brands in 240 s, 5 of them on footprints;
 `noib_spotting_front` lands 10, 3 on footprints. The spot fires bring the
 arrivals forward: box 2 is reached at 13 s against 28 s without spotting,
-and box 1 at 75 s against 107 s. The spot cells have their fuel capped at
-5 % of the initial load. The table above was re-measured on 2026-11-08
+and box 1 at 75 s against 107 s. A landing removes no fuel (since October
+2026). The table above was re-measured on 2026-11-08
 with 2 ranks; the `noib` and `ib` rows, which have no spotting, were
 not re-run.

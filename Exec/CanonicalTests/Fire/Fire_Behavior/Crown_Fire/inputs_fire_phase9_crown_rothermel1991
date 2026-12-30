@@ -6,19 +6,14 @@
 # and takes no wind or canopy bulk density argument.
 #
 # Expected result:
-#   - Crowning initiates at the same cells as the Cruz case, since the Van
-#     Wagner initiation criterion is unchanged.
-#   - The active crown spread rate differs from Cruz, and being surface-driven
-#     it tracks changes in surface ROS more closely.
-#   - Crown-enhanced spread reaches the fire front: the enhancement is applied
-#     before propagation, so the perimeter differs from the surface-only case.
+#   - The same surface fire as inputs_fire_phase9_surface_only: with this fuel
+#     and wind the surface intensity stays below Van Wagner's critical
+#     intensity (1883 kW/m at this canopy), so no cell crowns. The deck checks
+#     that the option leaves a surface fire untouched. For a fire that crowns
+#     see Exec/RegTests/FireCrownInputs.
 #
 # Configuration:
 #   - crown.ros_model = "rothermel1991"; canopy properties unchanged.
-#
-# Notes:
-#   - Compare perimeter and fireline intensity against inputs_fire_phase9_crown
-#     and inputs_fire_phase9_surface_only.
 geometry.prob_lo = 0.0 0.0 0.0
 geometry.prob_hi = 2000.0 2000.0 500.0
 amr.n_cell = 40 40 50
@@ -90,7 +85,6 @@ erf.fire.crown.canopy_bulk_den = 0.20
 erf.fire.crown.canopy_depth = 10.0
 erf.fire.crown.foliar_moisture = 1.00
 erf.fire.crown.h_crown_BTU_lb = 8000.0
-erf.fire.crown.wind_10m_kmh = 30.0
 erf.fire.crown.ros_model = "rothermel1991"
 erf.fire.crown.use_passive_blend = false
 erf.fire.crown.enable = true

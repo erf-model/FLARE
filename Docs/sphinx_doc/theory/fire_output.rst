@@ -162,7 +162,9 @@ max_spot_dist_m, edge_band_cells, edge_contact_time_s, precip_max_mm_hr``.
 Burned area and perimeter come from the arrival-time field, the head rate is
 the maximum rate of spread over burning cells, and the axes are those of the
 burned region's bounding ellipse. The spotting columns are zero unless
-spotting is on. The last two are the boundary guard of
+spotting is on; ``spot_fires_this_step`` is the number of cells flagged by
+the last spotting pass, so with :cpp:`erf.fire.spotting.spotting_interval`
+above 1 the same cells are counted on every step until the next pass. The last two are the boundary guard of
 :ref:`sec:FireGridEdge`: the number of burning cells within
 :cpp:`erf.fire.boundary_guard_cells` of a non-periodic edge of the fire grid
 on this step, and the time the fire first entered that band, :math:`-1`

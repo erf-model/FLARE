@@ -83,7 +83,54 @@ same random draws on every rank whatever the decomposition:
    :math:`I = 17.5\,U^3`); it has no wind dependence and gave 154 m at
    example 1, five times the paper's height.
 4. A brand is launched with probability :cpp:`erf.fire.spotting.P_base` per
-   front cell per application (default 0.01).
+   launch cell per pass (default 0.01), the same for every cell at or above
+   :cpp:`I_B_min`: the intensity sets how high a brand is lofted, not how
+   often one leaves. The number of brands then follows the number of launch
+   cells and of passes, so it doubles when the fire cell or the time step is
+   halved, and :cpp:`P_base` has to be set again for each grid and step.
+
+   :cpp:`erf.fire.spotting.launch_rate` :math:`\lambda` (brands per metre of
+   fireline per second; default 0, off) removes that dependence. It needs
+   :cpp:`launch_from = "front"` with :cpp:`front_band = 1`, so the launch set
+   is the one row of burned cells, at or above :cpp:`I_B_min`, that touch an
+   unburned cell (a backing or flanking front below the threshold launches
+   nothing and is not in the length). Each of them stands for a length of
+   fireline
+
+   .. math::
+
+      \Delta s = \frac{\Delta x\, \Delta y}{\Delta x\, |n_x| + \Delta y\, |n_y|}
+
+   where :math:`(n_x, n_y)` is the unit normal of the front at the cell, taken
+   from the burned and unburned cells of its 3 by 3 neighbourhood
+   (:math:`\Delta s = \Delta y` for a front along :math:`y`, and
+   :math:`h/\sqrt{2}` on a diagonal of square cells, where two rows of cells
+   line the front). The cell launches a brand in a pass with probability
+
+   .. math::
+
+      P = 1 - \exp(-\lambda\, \Delta s\, \Delta t_{pass}), \qquad
+      \Delta t_{pass} = \Delta t \times \texttt{spotting\_interval}
+
+   with :math:`\Delta t` the fire step of the pass (with a time step that
+   changes from step to step this is not exactly the time since the last
+   pass),
+   the chance of at least one event of a Poisson process of rate
+   :math:`\lambda`. Two brands from one cell in one pass would fly the same
+   path, so one is launched; with :math:`\lambda\,\Delta s\,\Delta t_{pass}`
+   small the expected count is :math:`\lambda` times the fireline length
+   times the elapsed time (within 1 % for
+   :math:`\lambda\,\Delta s\,\Delta t_{pass}` below 0.02 and 5 % below 0.1).
+   The summed :math:`\Delta s` is 0 to 3 % above the length of straight
+   fronts on square cells and within 2 % for circles more than 20 cells in
+   radius; it is about 3 % low for a circle 10 cells in radius and 9 to 14 %
+   low at 4 cells. On cells with a 2 to 1 aspect ratio it is up to 11 % high
+   for straight fronts. Two cases still follow the cell size: a burning
+   structure stands for the length of one cell per footprint cell, and a spot
+   fire one cell wide stands for one cell length until it grows.
+   :math:`\lambda` is an input to calibrate, as :cpp:`P_base` is; no published
+   value is built in. :cpp:`P_base` is not read with a launch rate, and giving
+   both stops the run.
 5. The brand falls at :cpp:`erf.fire.spotting.terminal_velocity` (default
    0.5 m/s) while drifting with the wind at its height: the reference wind
    at the height it was sampled (:cpp:`erf.fire.wind_ref_ht`, or 6.096 m for
@@ -238,6 +285,15 @@ same random draws on every rank whatever the decomposition:
    stamped negative into :math:`\phi` at the landing point, in the
    convention of the propagation path: normalised by the radius on the
    FARSITE path, as a signed distance in metres on the level-set path. The
+   cell the brand lands in is always stamped: when the radius does not reach
+   its centre (a radius below half the cell diagonal can miss it) the cell
+   takes :math:`-\min(\Delta x, \Delta y)/2`, or that over the radius and
+   not below :math:`-1` on the FARSITE path. Until December 2026 such a
+   landing changed nothing and was still counted as a spot fire. A spot one
+   cell wide burns its cell but starts to spread only after several
+   cell-crossing times :math:`h/R`, and on fine cells far ahead of the front
+   the level set's artificial viscosity can lift it back above zero; a radius
+   of a few cells avoids both. The
    landing removes no fuel: the spot burns its cells' load like any other
    burning cell (until October 2026 it stripped 95 % of the load from every
    cell of the disc, losing its heat). A brand that lands on a non-burnable
@@ -256,10 +312,18 @@ same random draws on every rank whatever the decomposition:
 :cpp:`erf.fire.spotting.random_seed` fixes the draws for reproducibility;
 zero seeds from the clock. The four-component diagnostic field
 ``fire_albini_data`` records, per cell, the lofting height at source cells,
-the number of brands launched, the maximum landing distance reached from
+the number of brands from the cell whose landing was accepted in the last
+pass (the landing cell is burnable and holds at least
+:cpp:`reentry_fuel_thresh` of its load; it may already be burning; brands
+that left the domain or were not caught are not in the count), the maximum landing distance reached from
 that cell, and a flag marking cells that received a spot ignition; the
-statistics CSV adds the number of spot fires per step and the largest
-landing distance. The spotting sources and landings are on the fire grid
+statistics CSV adds the number of cells flagged per step and the largest
+landing distance. With :cpp:`erf.fire.fire_debug` every pass with a launch
+cell prints one ``[FIRE SPOTTING]`` line: the launch cells, the brands
+launched, those lost (out of the domain or still aloft), those moved back to
+the fuel's largest distance, those not caught, those rejected at the landing
+cell, and the landings accepted (until December 2026 the last of these was
+printed as ``launched``). The spotting sources and landings are on the fire grid
 and use the fire-grid wind, so brands do not see the three-dimensional
 plume; the terrain reader supplies the ground under the trajectory.
 
@@ -307,8 +371,20 @@ not crown. Once a cell has crowned it stays crowned.
   1-hour class with :cpp:`erf.fire.moisture_dynamic` (until December 2026 the
   10-hour moisture was read, which lowered the rate by
   :math:`e^{-0.17 (M_{10} - M_{1})}`, 0.71 for 8 % and 10 %);
-- ``"rothermel1991"``, :math:`R_{crown} = 3.34\, R_{surface}`;
-- ``"van_wagner_proxy"``, :math:`R_{crown} = (3 / C_{BD})\, f(M_{fol}) / 60`.
+- ``"rothermel1991"``, :math:`R_{crown} = 3.34\, R_{surface}`, with
+  :math:`R_{surface}` the cell's own surface rate, whatever its fuel model
+  and wind;
+- ``"van_wagner_proxy"``, :math:`R_{crown} = (3 / C_{BD})\, f(M_{fol}) / 60`,
+  with :math:`f = 1 - (M_{fol} - 100)/200` held to [0.3, 1]. This rate takes
+  no wind and rises as the canopy thins (0.25 m/s at 0.2 kg/m\ :sup:`3`,
+  1 m/s at 0.05); it is a rough stand-in, not a prediction.
+
+Only the Cruz rate reads :cpp:`erf.fire.crown.wind_10m_kmh`; with the other
+two the key is ignored and a warning is printed. The surface intensity
+compared with :math:`I_0` is :math:`h\, w_0\, R` with :math:`w_0` the whole
+initial surface load of the cell (all dead and live classes), not only the
+fuel burned in the flaming front, so heavy fuel models reach :math:`I_0` at a
+lower rate of spread than they would with the flaming-front load.
 
 By default the crown rate replaces the surface rate in crowned cells, which
 stay crowned. With :cpp:`erf.fire.crown.use_passive_blend` (the name is kept

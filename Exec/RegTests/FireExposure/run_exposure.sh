@@ -29,7 +29,7 @@ for v in $VARIANTS; do
         rm -f "$csv"
         ${MPIRUN:-} "$EXE" "inputs_${v}" "$@" > "$log" 2>&1 || echo "$v exited with $?"
     fi
-    landed=$(grep -o 'launched=[0-9]*' "$log" 2>/dev/null | awk -F= '{s+=$2} END {print s+0}')
+    landed=$(grep -o 'accepted=[0-9]*' "$log" 2>/dev/null | awk -F= '{s+=$2} END {print s+0}')
     # Last row per structure id (column 2).
     tail -n +2 "$csv" | awk -F, '{last[$2]=$0} END {for (k in last) print last[k]}' | sort -t, -k2,2n |
     while IFS=, read -r t id x y h foot wall wf t0 t1 res pk hlm hlx emb; do
