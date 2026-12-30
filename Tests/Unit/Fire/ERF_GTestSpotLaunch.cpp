@@ -332,3 +332,47 @@ TEST(SpotLaunch, TheCountsOfAPassAddUp)
     EXPECT_EQ(e.capped, 40) << "2 m/s from a 55 m loft drifts past 200 m";
     EXPECT_EQ(e.accepted, 40);
 }
+
+TEST(SpotLaunch, TheLandingFiltersRejectMaskedAndConsumedCells)
+{
+    // 40 brands, all caught, land 200 m downwind (the FM1 cap, as above).
+    //  - on a non-burnable mask every landing is rejected, counted in
+    //    ember_landings, and no cell burns;
+    //  - on fuel burned down to 2 % of its load (reentry_fuel_thresh is 5 %)
+    //    every landing is rejected;
+    //  - on full fuel every landing is accepted.
+    FireParams::SpottingParams sp = Front::rate_params(0.0_rt);
+    sp.P_base = 1.0; sp.P_catch = 1.0;
+    auto run = [&] (Real mask, Real load, AlbiniSpotCounts& c, Real& embers, Long& burned_more) {
+        Front k(40, 20, [] (Real x, Real) { return x - 30.3_rt; });
+        k.intensity.setVal(6500.0_rt);
+        MultiFab msk(k.ba, k.dm, 1, 0), fuel(k.ba, k.dm, 1, 0), emb(k.ba, k.dm, 1, 0);
+        msk.setVal(mask); fuel.setVal(load); emb.setVal(0.0_rt);
+        const Long before = burned_cells(k.phi);
+        compute_albini_spotting(k.phi, k.data, k.wind, k.intensity, k.geom, sp, 1,
+                                &fuel, nullptr, 0.5_rt, nullptr, "13", 1, Z_REF, Z0,
+                                false, nullptr, &msk, &emb, true, nullptr, nullptr,
+                                nullptr, nullptr, nullptr, 0.0_rt, &c);
+        embers = emb.sum(0);
+        burned_more = burned_cells(k.phi) - before;
+    };
+    AlbiniSpotCounts c; Real embers = 0.0_rt; Long more = 0;
+
+    run(1.0_rt, 0.5_rt, c, embers, more);
+    EXPECT_EQ(c.launched, 40);
+    EXPECT_EQ(c.rejected, 40) << "non-burnable landing cells";
+    EXPECT_EQ(c.accepted, 0);
+    EXPECT_EQ(embers, 40.0_rt) << "each dropped brand is counted where it landed";
+    EXPECT_EQ(more, 0) << "a masked cell is not stamped";
+
+    run(0.0_rt, 0.01_rt, c, embers, more);
+    EXPECT_EQ(c.rejected, 40) << "2 % of the load is below reentry_fuel_thresh";
+    EXPECT_EQ(c.accepted, 0);
+    EXPECT_EQ(embers, 0.0_rt);
+    EXPECT_EQ(more, 0);
+
+    run(0.0_rt, 0.5_rt, c, embers, more);
+    EXPECT_EQ(c.rejected, 0);
+    EXPECT_EQ(c.accepted, 40);
+    EXPECT_GT(more, 0);
+}

@@ -256,8 +256,10 @@ TEST_F(FarsiteSpreadTest, PlanarFrontAdvancesRt)
  *
  *   - The planar case of test 3, with R = 0 in every burned cell (as after
  *     burnout) and 0.1 m/s in unburned cells: the arrival times are unchanged
- *   - The reverse, R = 0.1 m/s only in burned cells (the crown-fire rate is set
- *     there only): the burned side carries the front at the same rate
+ *   - The reverse, R = 0.1 m/s in burned cells and a fifth of it in unburned
+ *     ones (the crown-fire rate is set in burned cells): the burned side
+ *     carries the front at its rate. The unburned cells need a rate of their
+ *     own: one with none is not entered (AZeroRateStripStopsTheFront...)
  */
 TEST_F(FarsiteSpreadTest, NoStallWhenBurnedCellsLoseTheirRate)
 {
@@ -290,7 +292,7 @@ TEST_F(FarsiteSpreadTest, NoStallWhenBurnedCellsLoseTheirRate)
             const Box& bx = mfi.validbox();
             for (int j = bx.smallEnd()[1]; j <= bx.bigEnd()[1]; ++j)
                 for (int i = bx.smallEnd()[0]; i <= bx.bigEnd()[0]; ++i)
-                    r(i, j, 0) = (a(i, j, 0) >= 0.0_rt) ? 0.1_rt : 0.0_rt;
+                    r(i, j, 0) = (a(i, j, 0) >= 0.0_rt) ? 0.1_rt : 0.02_rt;
         }
     };
     run(fp, 10.0_rt, 350.0_rt, only_behind);

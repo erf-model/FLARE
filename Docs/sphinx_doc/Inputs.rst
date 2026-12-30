@@ -7370,7 +7370,8 @@ Spotting
 | **erf.fire.spotting.launch_from**              | Cells that may launch a brand: every burned cell, or only  | "burned", "front"              | "burned"               |
 |                                                | those with unburned fuel within front_band cells           |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.spotting.front_band**               | Band width for launch_from = front [fire cells]            | Integer >= 1                   | 2                      |
+| **erf.fire.spotting.front_band**               | Band width for launch_from = front [fire cells]; the run   | Integer >= 1                   | 2                      |
+|                                                | stops if it is given with launch_from = burned             |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.spotting.spot_radius**              | Ignition disc radius at the landing point [m]. The cell    | Real > 0                       | 10.0                   |
 |                                                | the brand lands in burns whatever the radius               |                                |                        |
@@ -7384,7 +7385,8 @@ Spotting
 | **erf.fire.spotting.spotting_interval**        | Apply spotting every N fire steps (one per atmospheric     | Integer > 0                    | 1                      |
 |                                                | step)                                                      |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.spotting.fuel_system**              | Fuel system of the maximum-distance table                  | "13", "40"                     | "13"                   |
+| **erf.fire.spotting.fuel_system**              | Fuel system of the maximum-distance table (caps set in     | "13", "40"                     | "13" ("40" with a      |
+|                                                | this code, not published values)                           |                                | Scott and Burgan map)  |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.spotting.thermal_fuel_model**       | Anderson model whose Albini (1983) Table 4 thermal fit the | 0, or 1-7, 9-13                | 0                      |
 |                                                | lofting height uses for launch cells whose own code has    |                                |                        |

@@ -615,7 +615,9 @@ add_test_fire_abort(FireSpotLaunchRateRange_abort FireRestart       inputs_spott
 add_test_fire_abort(FireSpotLaunchRateBand_abort FireRestart        inputs_spotting_straight
     "erf.fire.spotting.launch_rate > 0 needs erf.fire.spotting.launch_from = front and erf.fire.spotting.front_band = 1" "erf.fire.spotting.launch_rate=0.001")
 add_test_fire_abort(FireSpotLaunchRateBurned_abort FireRestart      inputs_spotting_straight
-    "erf.fire.spotting.launch_rate > 0 needs erf.fire.spotting.launch_from = front and erf.fire.spotting.front_band = 1" "erf.fire.spotting.launch_rate=0.001 erf.fire.spotting.front_band=1 erf.fire.spotting.launch_from=burned")
+    "erf.fire.spotting.launch_rate > 0 needs erf.fire.spotting.launch_from = front and erf.fire.spotting.front_band = 1" "erf.fire.spotting.launch_rate=0.001 erf.fire.spotting.launch_from=burned")
+add_test_fire_abort(FireSpotFrontBandBurned_abort FireRestart       inputs_spotting_straight
+    "erf.fire.spotting.front_band is read only with erf.fire.spotting.launch_from = front" "erf.fire.spotting.front_band=3 erf.fire.spotting.launch_from=burned")
 add_test_fire_abort(FireSpotLaunchRatePBase_abort FireRestart       inputs_spotting_straight
     "erf.fire.spotting.P_base is not used with erf.fire.spotting.launch_rate > 0" "erf.fire.spotting.launch_rate=0.001 erf.fire.spotting.front_band=1")
 add_test_fire_abort(FireSpotStructureNoThermal_abort FireStructureIgnition inputs_on

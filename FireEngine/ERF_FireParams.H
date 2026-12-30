@@ -316,7 +316,7 @@ struct FireParams
         amrex::Real       reentry_fuel_thresh = 0.05;    ///< Minimum residual fuel fraction for re-entry,
                                                        ///< as a fraction of the cell's initial load
         int               random_seed         = 0;       ///< 0 = time-based seed, >0 = fixed seed
-        int               spotting_interval   = 1;       ///< Apply spotting every N fire subcycles
+        int               spotting_interval   = 1;       ///< Apply spotting every N fire steps (one per atmospheric step)
         std::string       fuel_system         = "13";    ///< "13" (FBFM13) or "40" (Scott-Burgan 40)
         // Which burned cells may launch a brand. "burned" (default, legacy):
         // every cell behind the front, so the brand count scales with the
@@ -1374,6 +1374,10 @@ struct FireParams
            amrex::Abort("erf.fire.spotting.launch_from must be \"burned\" or \"front\"");
        }
        if (sp.front_band < 1) { amrex::Abort("erf.fire.spotting.front_band must be >= 1"); }
+       if (sp.enable && sp.launch_from != "front" && pp.contains("spotting.front_band")) {
+           amrex::Abort("erf.fire.spotting.front_band is read only with erf.fire.spotting.launch_from = front; "
+                        "remove it or set launch_from = front");
+       }
        pp.query("spotting.P_catch",             sp.P_catch);
        pp.query("spotting.reentry_fuel_thresh", sp.reentry_fuel_thresh);
        pp.query("spotting.random_seed",         sp.random_seed);
