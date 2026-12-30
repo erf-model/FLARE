@@ -712,7 +712,11 @@ execute_process(COMMAND ${ERF_RANS_PYTHON} -c "import numpy"
 if(_flare_rans_numpy_rc EQUAL 0)
   add_test_fire_script(FireFarsiteFrontUpdate_rates FarsiteFrontUpdate run_farsitefrontupdate.sh NRANKS 2)
 else()
-  message(STATUS "FireFarsiteFrontUpdate_rates not registered: ${ERF_RANS_PYTHON} has no numpy")
+  # listed as skipped, so its absence shows in the ctest summary
+  add_test(NAME FireFarsiteFrontUpdate_rates
+           COMMAND ${CMAKE_COMMAND} -E echo "skipped: ${ERF_RANS_PYTHON} has no numpy")
+  set_tests_properties(FireFarsiteFrontUpdate_rates PROPERTIES
+      LABELS "regression;fire" SKIP_REGULAR_EXPRESSION "skipped: ")
 endif()
 # the "no cells were marked" start-up test reads the restored front on a restart: a
 # restart whose input ignition lies outside the domain runs (it stopped until 2026-12)
@@ -1184,6 +1188,15 @@ add_test_fire_script(FireRestart_dust_rows  FireRestart           run_dust_rows.
 # until October 2026, so the ParallelCopy, average_down, box-edge and reduction
 # paths had no coverage)
 add_test_fire_script(FireDustCoupling_parity FireDustCoupling     run_dust_parity.sh NRANKS 2)
+# the dust module alone on atmosphere boxes its grid ratio does not divide (7 + 7 + 6
+# cells a side, ratios 4 and 5, two ranks) against one box on one rank: the same dust
+# plotfile and dust CSV files. Until 2026-12 such boxes stopped the run at start-up
+# (DustBoxRatio_abort); each dust box is its atmosphere box refined by the ratio, so
+# the rule was not needed.
+# (double precision: the atmosphere of the two box layouts differs by rounding)
+if(NOT ERF_PRECISION STREQUAL "SINGLE")
+add_test_fire_script(DustBoxRatio            DustBoxRatio          run_dustboxratio.sh NRANKS 2)
+endif()
 endif()
 # dust inputs the kernels cannot use stop at start-up
 # a dust start-up warning is printed once: DustLayer's copy of the dust inputs used
@@ -1194,10 +1207,6 @@ set_tests_properties(DustWarningOnce PROPERTIES
     FAIL_REGULAR_EXPRESSION "threshold_A_coeff is read only.*threshold_A_coeff is read only")
 add_test_fire_abort(DustBadBins_abort         FireRestart           inputs_dust_straight
     "erf.dust.n_size_bins must be >= 1" "erf.dust.n_size_bins=0")
-# the same chop on the dust grid, with the fire off so the dust check is the one reached
-add_test_fire_abort(DustBoxRatio_abort        FireRestart           inputs_dust_straight
-    "DUST. Box sizes not divisible by grid_ratio: box 0 of level 0 is 7 x 7 cells.*Set amr.blocking_factor_x"
-    "erf.fire.enable=false amr.max_grid_size_x=8 amr.max_grid_size_y=8")
 add_test_fire_abort(DustZrefMismatch_abort    FireRestart           inputs_dust_straight
     "must equal erf.most.zref" "erf.most.zref=12.0")
 # October 2026 audit: a missing road file used to hang every rank but the IO rank in

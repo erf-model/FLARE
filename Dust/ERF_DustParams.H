@@ -49,9 +49,10 @@ struct DustParams {
                                                  ///<   grid_ratio = 1 places one dust cell per
                                                  ///<   atmospheric cell. Values > 1 subdivide each
                                                  ///<   atmospheric cell into grid_ratio^2 dust cells.
-                                                 ///<   All atmospheric box x,y sizes must be divisible
-                                                 ///<   by grid_ratio. Set erf.dust.grid_ratio to match
-                                                 ///<   the desired surface resolution.
+                                                 ///<   Any atmospheric box length works: each dust box
+                                                 ///<   is its atmospheric box refined by grid_ratio.
+                                                 ///<   Set erf.dust.grid_ratio to match the desired
+                                                 ///<   surface resolution.
     amrex::Real particle_density    = 2650.0;  ///< Particle density of the saltating grains [kg/m^3] (the
                                                  ///<   threshold u*_t); quartz default. The bins settle by their
                                                  ///<   aerodynamic diameter, as unit-density spheres.

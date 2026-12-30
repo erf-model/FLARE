@@ -1,0 +1,4 @@
+# time_s  cx  cy  radius  mass_kg_m2  mineral_type  priority
+# Both discs cross box edges of the 7 + 7 + 6 layout (x, y = 700 m and 1400 m).
+4.0   700.0  1400.0  250.0  0.05  0  5
+12.0  1400.0   650.0  250.0  0.05  0  5

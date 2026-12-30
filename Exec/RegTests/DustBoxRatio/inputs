@@ -1,0 +1,71 @@
+# DustBoxRatio: the dust model alone (no fire) on a 20 x 20 x 30 atmosphere,
+# 100 m cells, periodic in x and y, an 8.5 m/s wind from the west-south-west.
+# run_dustboxratio.sh sets the boxes, the rank count and erf.dust.grid_ratio.
+# The suppression raster, the haul road and the two blasts make every dust
+# field vary in x and y and cross the box edges of the 7 + 7 + 6 layout.
+
+geometry.prob_lo = 0.0 0.0 0.0
+geometry.prob_hi = 2000.0 2000.0 600.0
+amr.n_cell = 20 20 30
+geometry.is_periodic = 1 1 0
+amr.max_level = 0
+amr.max_grid_size = 20
+amr.max_grid_size_z = 30    # the dust module forbids a decomposition in z
+amr.blocking_factor = 1     # lets AMReX cut 20 cells into 7 + 7 + 6
+
+zlo.type = "surface_layer"
+zhi.type = "SlipWall"
+erf.most.z0 = 0.1
+erf.most.zref = 10.0
+erf.most.surf_temp = 300.0
+erf.most.surf_heating_rate = 0.0
+
+erf.molec_diff_type = "ConstantAlpha"
+erf.les_type = "None"
+erf.use_gravity = true
+erf.use_coriolis = false
+erf.theta_ref = 300.0
+
+erf.init_type = "input_sounding"
+erf.input_sounding_file = "input_sounding"
+erf.sounding_type = Ideal
+
+erf.fixed_dt = 0.5
+erf.fixed_dt_cfl_limit = false
+max_step = 40
+erf.v = 0
+amr.v = 0
+erf.sum_interval = -1
+erf.plot_int_1 = -1
+erf.check_int = -1
+
+erf.fire.enable = false
+erf.transport_scalar = true
+
+erf.dust.enable = true
+erf.dust.grid_ratio = 4
+erf.dust.zref = 10.0                     # first cell centre of the 20 m cells
+erf.dust.silt_fraction = 0.20
+erf.dust.crust_index = 0.5
+erf.dust.z0_dust = 0.01
+erf.dust.suppression_file = "dust_suppression.asc"
+erf.dust.supp_tau_base_s = 300.0
+erf.dust.blast_schedule_file = "dust_blast_schedule.csv"
+erf.dust.blast_reactivity = 2.0
+erf.dust.road_schedule_file = "dust_road_schedule.csv"
+erf.dust.atm_feedback = 1.0
+erf.dust.bin_diameters = 7.0e-6 2.5e-6 50.0e-6
+erf.dust.deposition_E0 = 3.0e-3
+erf.dust.loading_feedback_coeff = 1.0e5
+erf.dust.cm_fractions = 0.002
+erf.dust.msha_shift_duration_s = 10.0
+erf.dust.msha_receptor_names = "r1"
+erf.dust.msha_receptor_x = 1450.0
+erf.dust.msha_receptor_y = 700.0
+erf.dust.site_names = "pit"
+erf.dust.site_x_lo = 400.0
+erf.dust.site_y_lo = 600.0
+erf.dust.site_x_hi = 1500.0
+erf.dust.site_y_hi = 1600.0
+erf.dust.dust_plot_int = 40
+erf.dust.dust_plot_prefix = "plt_dust_"

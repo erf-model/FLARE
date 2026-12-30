@@ -36,9 +36,10 @@ p("model", "The dust model, by the name it registers with ERF's dust coupling; "
   "FLARE's is flare, the default even when further models are compiled in "
   "(ERF_DUST_MODEL_DIRS)", "String", "flare")
 p("dust_debug", "Print per-step dust diagnostics to stdout", "Boolean", "false")
-p("grid_ratio", "Dust grid refinement factor in x and y; every atmosphere box "
-  "length must divide by it, and it must equal erf.fire.grid_ratio when the "
-  "fire coupling is on", "Integer > 0", "1")
+p("grid_ratio", "Dust grid refinement factor in x and y; it must equal "
+  "erf.fire.grid_ratio when the fire coupling is on. The dust module accepts "
+  "any atmosphere box length; the fire module has its own rule for box "
+  "lengths", "Integer > 0", "1")
 p("n_size_bins", "Number of particle size bins; each bin is one component of "
   "the emission flux", "Integer 1-8", "3")
 p("bin_diameters", "Per-bin aerodynamic diameter of the emitted dust [m], one "
@@ -363,6 +364,7 @@ erf.theta_ref   = 300.0
 erf.abl_geo_wind = 15.0 0.0 0.0
 
 erf.fixed_dt = 0.5
+erf.fixed_dt_cfl_limit = true   # default: a fixed dt above Courant number min(erf.cfl, 0.8) is lowered to it (erf-model/ERF#5301); false keeps erf.fixed_dt
 max_step     = 20
 erf.check_int = -1
 erf.plot_int_1  = 10

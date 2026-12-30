@@ -514,8 +514,203 @@ TEST(FarsiteShape, TheRunTimeBeforeIgnitionDoesNotChangeTheFire)
                 if (a(i, j, 0) >= 0.0_rt && b(i, j, 0) >= 0.0_rt) { worst = amrex::max(worst, std::abs(a(i, j, 0) - b(i, j, 0))); }
             } }
         }
-        EXPECT_LT(worst, 0.01_rt) << "run " << run << ": at the same times after the ignition";
+        // in single precision the late run's times, near 24000 s, resolve to about 0.002 s a step
+        const Real tol_clock = (sizeof(Real) == 8) ? 0.01_rt : 0.5_rt;
+        EXPECT_LT(worst, tol_clock) << "run " << run << ": at the same times after the ignition";
     }
+}
+
+// A three-cell strip of fast fuel (1 m/s) crosses slow fuel (0.2 m/s), with no wind.
+// The fire is lit in the slow fuel 7.5 cells from the strip. Whatever path the fire
+// takes to a slow cell, it crosses slow fuel over at least the distance from the
+// ignition to the strip plus the distance from the strip to the cell, unless it goes
+// straight through the slow fuel; and it cannot run along the strip faster than the
+// fast rate. No cell may burn more than one cell of slow travel before that
+// bound. With the far-cell clock of 2026-12 (a cell that enters the neighbourhood of
+// the fire starts from the largest clock of the burned cells there) the slow cells
+// beside the strip burned at the strip's rate.
+TEST(FarsiteShape, SlowFuelBesideAFastStripBurnsAtItsOwnRate)
+{
+    const int n = 60;
+    const Real h = 30.0_rt, dt = 10.0_rt;
+    const Real r_slow = 0.2_rt, r_fast = 1.0_rt;
+    const int j_lo = 30, j_hi = 32, i_ign = 10, j_ign = 22;
+    Box domain(IntVect(0, 0, 0), IntVect(n, n, 0));
+    BoxArray ba(domain);
+    ba.maxSize(IntVect(21, 21, 1));
+    DistributionMapping dm(ba);
+    Geometry geom(domain, RealBox(0.0, 0.0, 0.0, (n + 1) * h, (n + 1) * h, 1.0), CoordSys::cartesian, {false, false, false});
+    MultiFab phi(ba, dm, 1, 1), work(ba, dm, 2, 0), disp(ba, dm, 4, 0), at(ba, dm, 1, 0);
+    MultiFab vel(ba, dm, 2, 0), ros(ba, dm, 1, 0);
+    phi.setVal(1.0_rt); work.setVal(0.0_rt); disp.setVal(0.0_rt); disp.setVal(-1.0_rt, 3, 1); at.setVal(-1.0_rt);
+    vel.setVal(0.0_rt);
+    for (MFIter mfi(ros); mfi.isValid(); ++mfi) {
+        const Box& bx = mfi.validbox();
+        auto r = ros.array(mfi);
+        for (int j = bx.smallEnd(1); j <= bx.bigEnd(1); ++j) { for (int i = bx.smallEnd(0); i <= bx.bigEnd(0); ++i) {
+            r(i, j, 0) = (j >= j_lo && j <= j_hi) ? r_fast : r_slow;
+        } }
+        if (bx.contains(IntVect(i_ign, j_ign, 0))) { phi.array(mfi)(i_ign, j_ign, 0) = -1.0_rt; at.array(mfi)(i_ign, j_ign, 0) = 0.0_rt; }
+    }
+    FarsiteParams fp;
+    for (int s = 0; s < 200; ++s) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, dt, s * dt, fp); }
+    const Real a_ign = (j_lo - j_ign) - 0.5_rt;   // cells of slow fuel from the ignition to the strip
+    int burned_slow = 0, early = 0, strip_burned = 0;
+    Real worst = 0.0_rt;
+    for (MFIter mfi(at); mfi.isValid(); ++mfi) {
+        const Box& bx = mfi.validbox();
+        auto a = at.const_array(mfi);
+        for (int j = bx.smallEnd(1); j <= bx.bigEnd(1); ++j) { for (int i = bx.smallEnd(0); i <= bx.bigEnd(0); ++i) {
+            if (a(i, j, 0) < 0.0_rt) { continue; }
+            if (j >= j_lo && j <= j_hi) { ++strip_burned; continue; }
+            ++burned_slow;
+            const Real d = (j < j_lo) ? (j_lo - j) - 0.5_rt : (j - j_hi) - 0.5_rt;
+            const Real direct = std::sqrt(Real((i - i_ign) * (i - i_ign) + (j - j_ign) * (j - j_ign))) * h / r_slow;
+            // the fastest path by the strip leaves and enters it obliquely (Snell): the
+            // along-strip distance at the fast rate plus the slow crossing at the
+            // critical angle; it is never below the two simple bounds
+            const Real snell = std::abs(i - i_ign) * h / r_fast
+                             + (a_ign + d) * h * std::sqrt(1.0_rt / (r_slow * r_slow) - 1.0_rt / (r_fast * r_fast));
+            const Real by_strip = amrex::max(snell, amrex::max((a_ign + d) * h / r_slow, std::abs(i - i_ign) * h / r_fast));
+            // a cell on the far side cannot be reached straight through the slow fuel
+            const Real bound = (j > j_hi) ? by_strip : amrex::min(direct, by_strip);
+            const Real lead = bound - a(i, j, 0);
+            worst = amrex::max(worst, lead);
+            if (lead > h / r_slow) { ++early; }
+        } }
+    }
+    EXPECT_GT(strip_burned, 60) << "the fire reaches the strip and runs along it";
+    EXPECT_GT(burned_slow, 300) << "and burns the slow fuel on both sides";
+    EXPECT_EQ(early, 0) << "slow cells that burned more than one cell of slow travel (150 s) before the bound; the largest lead is " << worst << " s";
+}
+
+// Two fires in uniform fuel with no wind, the second lit 1500 s after the first and
+// 24 cells from it, far outside the first fire's neighbourhood. Every cell burns at
+// the earlier of the two exact arrival times, distance over rate from each ignition,
+// also where the two fronts meet and the cells take sources from both fires. (The
+// clock the second ignition starts from does not show here: with it left at zero, or
+// 3000 m too large, the times stay within the tolerance, since a source's distance
+// is bounded by its own integral since it burned.)
+TEST(FarsiteShape, ASecondFireLitFarFromTheFirstMeetsItOnTime)
+{
+    const int n = 60;
+    const Real h = 30.0_rt, dt = 10.0_rt, rate = 0.3_rt;
+    const int ia = 18, ib = 42, jc = 30, n_wait = 150;
+    Box domain(IntVect(0, 0, 0), IntVect(n, n, 0));
+    BoxArray ba(domain);
+    ba.maxSize(IntVect(21, 21, 1));
+    DistributionMapping dm(ba);
+    Geometry geom(domain, RealBox(0.0, 0.0, 0.0, (n + 1) * h, (n + 1) * h, 1.0), CoordSys::cartesian, {false, false, false});
+    MultiFab phi(ba, dm, 1, 1), work(ba, dm, 2, 0), disp(ba, dm, 4, 0), at(ba, dm, 1, 0);
+    MultiFab vel(ba, dm, 2, 0), ros(ba, dm, 1, 0);
+    phi.setVal(1.0_rt); work.setVal(0.0_rt); disp.setVal(0.0_rt); disp.setVal(-1.0_rt, 3, 1); at.setVal(-1.0_rt);
+    vel.setVal(0.0_rt); ros.setVal(rate);
+    FarsiteParams fp;
+    int s = 0;
+    for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+        if (mfi.validbox().contains(IntVect(ia, jc, 0))) { phi.array(mfi)(ia, jc, 0) = -1.0_rt; at.array(mfi)(ia, jc, 0) = 0.0_rt; }
+    }
+    for (; s < n_wait; ++s) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, dt, s * dt, fp); }
+    const Real t_b = s * dt;
+    int burned_b_site = 0;
+    for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+        if (mfi.validbox().contains(IntVect(ib, jc, 0))) {
+            if (at.const_array(mfi)(ib, jc, 0) >= 0.0_rt) { ++burned_b_site; }
+            phi.array(mfi)(ib, jc, 0) = -1.0_rt; at.array(mfi)(ib, jc, 0) = t_b;
+        }
+    }
+    ASSERT_EQ(burned_b_site, 0) << "the first fire has not reached the second ignition";
+    for (int m = 0; m < 150; ++m, ++s) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, dt, s * dt, fp); }
+    const Real t_end = s * dt;
+    int burned = 0, from_b = 0, missing = 0;
+    Real worst_early = 0.0_rt, worst_late = 0.0_rt;
+    for (MFIter mfi(at); mfi.isValid(); ++mfi) {
+        const Box& bx = mfi.validbox();
+        auto a = at.const_array(mfi);
+        for (int j = bx.smallEnd(1); j <= bx.bigEnd(1); ++j) { for (int i = bx.smallEnd(0); i <= bx.bigEnd(0); ++i) {
+            const Real ta = std::sqrt(Real((i - ia) * (i - ia) + (j - jc) * (j - jc))) * h / rate;
+            const Real tb = t_b + std::sqrt(Real((i - ib) * (i - ib) + (j - jc) * (j - jc))) * h / rate;
+            const Real exact = amrex::min(ta, tb);
+            if (a(i, j, 0) < 0.0_rt) { if (exact < t_end - 1.5_rt * h / rate) { ++missing; } continue; }
+            ++burned;
+            if (tb < ta) { ++from_b; }
+            worst_early = amrex::max(worst_early, exact - a(i, j, 0));
+            worst_late  = amrex::max(worst_late,  a(i, j, 0) - exact);
+        } }
+    }
+    EXPECT_GT(burned, 1500) << "both fires spread";
+    EXPECT_GT(from_b, 300) << "and the second reaches its own cells first";
+    EXPECT_EQ(missing, 0) << "no cell is left unburned more than 1.5 cells behind the exact front";
+    EXPECT_LT(worst_early, 0.75_rt * h / rate) << "no cell burns more than 0.75 cell (75 s) early";
+    EXPECT_LT(worst_late,  0.75_rt * h / rate) << "nor late";
+}
+
+// A fire grid on a refined level may cover part of the domain. The ghost cells of
+// its boxes that lie inside the domain and outside the region get no exchange and
+// no domain-face fill, so the update must not read what the allocator left there.
+// Until 2026-12 the copy the update reads its neighbours from left them unset: with
+// newly allocated memory filled with a positive number they read as burned cells,
+// and the edge of the region lit at the first step.
+TEST(FarsiteShape, GhostCellsOutsideAPartialRegionAreUnburned)
+{
+    const int n = 60;
+    const Real h = 30.0_rt, dt = 10.0_rt;
+    int cells[2] = {0, 0};
+    int edge_cells[2] = {0, 0};
+    MultiFab keep[2];
+    const Box domain(IntVect(0, 0, 0), IntVect(n, n, 0));
+    const Box region(IntVect(15, 15, 0), IntVect(44, 44, 0));
+    const bool do_initval_was = FArrayBox::get_do_initval();
+    const Real initval_was = FArrayBox::get_initval();
+    const bool init_snan_was = amrex::InitSNaN();
+    for (int run : {0, 1}) {
+        // run 1: every newly allocated value is 5, which reads as a cell burned at 5 s.
+        // A signalling-NaN fill (the test builds' default) takes precedence over the
+        // value and hides the defect (NaN >= 0 is false), so it is off for this run.
+        FArrayBox::set_do_initval(run == 1);
+        if (run == 1) { FArrayBox::set_initval(5.0_rt); amrex::SetInitSNaN(false); }
+        BoxArray ba(region);
+        ba.maxSize(IntVect(15, 15, 1));
+        DistributionMapping dm(ba);
+        Geometry geom(domain, RealBox(0.0, 0.0, 0.0, (n + 1) * h, (n + 1) * h, 1.0), CoordSys::cartesian, {false, false, false});
+        MultiFab phi(ba, dm, 1, 1), work(ba, dm, 2, 0), disp(ba, dm, 4, 0), at(ba, dm, 1, 0);
+        MultiFab vel(ba, dm, 2, 0), ros(ba, dm, 1, 0);
+        phi.setVal(1.0_rt); work.setVal(0.0_rt); disp.setVal(0.0_rt); disp.setVal(-1.0_rt, 3, 1); at.setVal(-1.0_rt);
+        vel.setVal(3.0_rt, 0, 1); vel.setVal(0.0_rt, 1, 1); ros.setVal(0.15_rt);
+        for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+            if (mfi.validbox().contains(IntVect(30, 30, 0))) { phi.array(mfi)(30, 30, 0) = -1.0_rt; at.array(mfi)(30, 30, 0) = 0.0_rt; }
+        }
+        FarsiteParams fp;
+        for (int s = 0; s < 150; ++s) { advance_fire_subcycle(phi, work, disp, at, vel, ros, geom, dt, s * dt, fp); }
+        BoxArray one(region);
+        keep[run].define(one, DistributionMapping(one), 1, 0);
+        keep[run].ParallelCopy(at, 0, 0, 1);
+        for (MFIter mfi(keep[run]); mfi.isValid(); ++mfi) {
+            auto a = keep[run].const_array(mfi);
+            for (int j = region.smallEnd(1); j <= region.bigEnd(1); ++j) { for (int i = region.smallEnd(0); i <= region.bigEnd(0); ++i) {
+                if (a(i, j, 0) >= 0.0_rt) {
+                    ++cells[run];
+                    if (i == region.smallEnd(0) || i == region.bigEnd(0) || j == region.smallEnd(1) || j == region.bigEnd(1)) { ++edge_cells[run]; }
+                }
+            } }
+        }
+    }
+    FArrayBox::set_do_initval(do_initval_was);
+    FArrayBox::set_initval(initval_was);
+    amrex::SetInitSNaN(init_snan_was);
+    EXPECT_GT(cells[0], 20) << "the fire spreads";
+    EXPECT_EQ(edge_cells[0], 0) << "and has not reached the edge of the region in 1500 s";
+    EXPECT_EQ(edge_cells[1], 0) << "no cell at the edge of the region is lit from a ghost cell";
+    EXPECT_EQ(cells[1], cells[0]) << "the same cells burn whatever the allocator leaves in new memory";
+    Real worst = 0.0_rt;
+    for (MFIter mfi(keep[0]); mfi.isValid(); ++mfi) {
+        auto a = keep[0].const_array(mfi);
+        auto b = keep[1].const_array(mfi);
+        for (int j = region.smallEnd(1); j <= region.bigEnd(1); ++j) { for (int i = region.smallEnd(0); i <= region.bigEnd(0); ++i) {
+            if (a(i, j, 0) >= 0.0_rt && b(i, j, 0) >= 0.0_rt) { worst = amrex::max(worst, std::abs(a(i, j, 0) - b(i, j, 0))); }
+        } }
+    }
+    EXPECT_EQ(worst, 0.0_rt) << "at the same times";
 }
 
 /**

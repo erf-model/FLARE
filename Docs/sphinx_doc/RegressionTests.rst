@@ -1032,8 +1032,8 @@ Rayleigh damping of theta, which it would discard), ``FireEngineUnknown_abort``
 (an ``erf.fire.engine`` that is not an engine), ``FireRestartRegridLevel0_abort``
 and ``FireRestartMoreRanks_abort`` (a fire restart that re-makes the level-0
 grids, which tripped a grid-ratio or VisMF assertion part-way through),
-``FireBoxRatio_abort``, ``FireBoxRatio5_abort`` and ``DustBoxRatio_abort``
-(boxes whose x,y lengths the grid ratio does not divide: 20 cells with
+``FireBoxRatio_abort`` and ``FireBoxRatio5_abort``
+(boxes whose x,y lengths the fire grid ratio does not divide: 20 cells with
 ``amr.max_grid_size = 8`` chop into 7 + 7 + 6; the advice is a blocking factor
 for the ratio 4 and a ``max_grid_size`` for 5, which no AMReX blocking factor
 can be a multiple of),
@@ -1095,10 +1095,17 @@ input ignition lies outside the domain runs from the checkpoint's front.
 ranks: with ``erf.fire.plot_vars`` the fire plotfile must hold the named fields
 only, in the order given, with the values of the full plotfile, and an unknown
 or repeated name must stop the run at start-up.
-``FireFarsiteFrontUpdate_rates`` (registered when the test interpreter has
-numpy) runs ``run_farsitefrontupdate.sh``, which
+``FireFarsiteFrontUpdate_rates`` (reported as skipped when the test interpreter
+has no numpy) runs ``run_farsitefrontupdate.sh``, which
 requires the head, back and flank rates of the front-cell update to match the
 Richards rates of the ellipse and of the rectangle.
+``DustBoxRatio`` (MPI builds, not Windows) runs ``run_dustboxratio.sh``: the
+dust module alone, with ``erf.dust.grid_ratio`` 4 and 5, on one box and one
+rank against nine boxes of 7, 7 and 6 atmosphere cells a side on two ranks.
+Neither ratio divides those lengths. The two runs must give the same dust
+plotfile and the same dust CSV files, and a restart of the split run from its
+step-20 checkpoint must end with the same dust plotfile. Until December 2026
+the dust module stopped such a run at start-up (``DustBoxRatio_abort``).
 
 ``FirePrecipSource`` (MPI builds, not Windows) runs ``run_precip.sh`` on one
 rank: six 40-step runs of a passive grass fire under Kessler rain from a cold

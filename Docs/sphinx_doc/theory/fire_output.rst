@@ -54,7 +54,9 @@ a single-level AMReX plotfile on the fire grid, whose domain is the region
 the fire grid covers (the refined region when the fire runs on a finer level),
 with a small JSON sidecar giving the grid ratio, the atmospheric level of the
 fire grid and the variable count. Variables appear in this fixed
-order; the optional blocks are present only when their feature is on:
+order by default, and the optional blocks are present only when their feature
+is on. ``erf.fire.plot_vars`` lists the fields to write instead, by the names
+of this table and in the order given; the sidecar then holds the count written:
 
 .. list-table::
    :widths: 30 12 58

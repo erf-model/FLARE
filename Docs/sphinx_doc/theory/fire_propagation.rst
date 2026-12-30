@@ -124,7 +124,10 @@ Richards (1990) spread shape below. Each fire subcycle of length
    cell early by up to a fraction of one fire substep under a rising rate,
    bounded and not accumulating); where the source's and the
    cell's rates differ the distance is bounded by the source's own integral
-   since it burned, which a path through the slower fuel cannot beat. The
+   since it burned, which a path through the slower fuel cannot beat; where
+   the path or the cell is slower now than the source, that integral is scaled
+   by the ratio of the slowest current rate on the path to the source's
+   current rate, so that slow fuel beside fast fuel burns at its own rate. The
    FARSITE path keeps the ellipse aligned with the wind; with the FBP model
    the head rate is that of the vector sum of the wind and the
    slope-equivalent wind, but the shape is not rotated toward it. If :math:`T`
@@ -151,7 +154,7 @@ Richards (1990) spread shape below. Each fire subcycle of length
    ellipse shape the distance a direct source can cover is bounded by the
    smallest distance clock of the cells on its path, so a cell that had no
    rate for a while holds back the sources that would reach across it.
-   An unburned cell with no burned cell within the nine-cell stencil has no
+   An unburned cell with no burned cell within nine cells in x and y has no
    clock; when the fire first comes that near, it starts from the largest
    clock of the burned cells in its stencil. The distance a source can cover
    then does not depend on how long the run went on before the fire arrived,

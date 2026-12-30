@@ -30,6 +30,10 @@ def main():
     hf, df = ep.read_fields(full, names)
     hs = ep._read_header(sel)
     check(len(hf["names"]) > len(names), "the full plotfile holds more fields (%d) than the selection (%d)" % (len(hf["names"]), len(names)))
+    # the default content of this deck: 20 base fields and the two live-fuel moistures
+    check(len(hf["names"]) == 22 and hf["names"][0] == "fire_phi" and hf["names"][-2:] == ["fire_fuel_mc_lh", "fire_fuel_mc_lw"],
+          "the full plotfile holds 22 fields, fire_phi first and the live-fuel moistures last (%d, %s ... %s)"
+          % (len(hf["names"]), hf["names"][0], hf["names"][-1]))
     check(hs["names"] == names, "the selected plotfile holds %s (wanted %s)" % (hs["names"], names))
     with open(os.path.join(sel, "FireMetadata.json")) as fh:
         meta = json.load(fh)
