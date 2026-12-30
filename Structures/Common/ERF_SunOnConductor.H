@@ -15,6 +15,10 @@
  * (erf.rad_cons_lat, erf.rad_cons_lon), with the declination and the formula for the cosine of the zenith
  * angle that ERF's radiation models use (ERF_OrbCosZenith.H), so the sun is where those models have it by default; a run that sets
  * erf.rad_orbital_* or erf.fixed_solar_zenith_angle is refused.
+ * With <prefix>solar_model = erf_radiation that clear-sky flux is scaled, node by node, by a clear-sky index:
+ * the shortwave down ERF's radiation model has at the node (StructureStep::radiation, on a horizontal
+ * surface, clouds included) over the clear sky's flux on a horizontal surface, never above 1. The beam keeps
+ * its direction; ERF's clouds and aerosols dim it.
  * The grid's x axis is taken as east and its y axis as north.
  *
  * The conductor model (Conductors/ERF_LineThermal.H) and the ratings along a route
@@ -24,11 +28,17 @@
 #include <array>
 #include <iosfwd>
 #include <string>
+#include <vector>
+
+#include <AMReX_REAL.H>
+
+namespace amrex { class MultiFab; class Geometry; }
+struct StructureRadiation;
 
 namespace erf_conductors {
 
 /** Where the sun's flux on a conductor comes from: <prefix>solar_model. */
-enum class SolarModel { Constant, ClearSky };
+enum class SolarModel { Constant, ClearSky, ErfRadiation };
 
 /** The air's clarity for the clear-sky flux: <prefix>solar_atmosphere (IEEE Std 738-2012 Table 3). */
 enum class SolarAtmosphere { Clear, Industrial };
@@ -97,12 +107,15 @@ public:
 
     /**
      * The clear sky by date: start_epoch [s] is the UTC epoch time of model time 0, elevation [m] the lines'
-     * above sea level.
+     * above sea level. With model = ErfRadiation the flux is scaled by the clear-sky index of each node.
      */
-    SolarSource (double start_epoch, double latitude_deg, double longitude_deg, SolarAtmosphere atmosphere, double elevation);
+    SolarSource (double start_epoch, double latitude_deg, double longitude_deg, SolarAtmosphere atmosphere, double elevation,
+                 SolarModel model = SolarModel::ClearSky);
 
     /**
-     * Read <prefix>solar_model (constant or clear_sky; prefix as "conductors.thermal."). With clear_sky it
+     * Read <prefix>solar_model (constant, clear_sky or erf_radiation; prefix as "conductors.thermal."). With
+     * erf_radiation it needs all that clear_sky needs and erf.radiation_model = TwoStream or RRTMGP, the models
+     * that hand over their fluxes (with TwoStream, erf.radiation.sw_enabled must not be false). With clear_sky it
      * also reads <prefix>solar_atmosphere (clear or industrial), start_datetime ("YYYY-MM-DD HH:MM[:SS]",
      * UTC), erf.rad_cons_lat and erf.rad_cons_lon, and aborts, naming the key, when one is missing or out of
      * range, when <prefix>solar_flux is set (the model works the flux out), and with constant when
@@ -113,7 +126,34 @@ public:
      */
     static SolarSource read (const std::string& prefix, double elevation);
 
-    bool follows_sun () const { return m_model == SolarModel::ClearSky; }
+    /** The sun is placed by the date: clear_sky and erf_radiation. */
+    bool follows_sun () const { return m_model != SolarModel::Constant; }
+
+    /** The clear sky's flux is scaled by ERF's shortwave: erf_radiation. */
+    bool scaled_by_erf () const { return m_model == SolarModel::ErfRadiation; }
+
+    /**
+     * The clear-sky index for a shortwave down on a horizontal surface [W/m^2] under the given sun:
+     * sw_down / (beam(sun) cos(zenith)), and 1 where that is above 1 or the clear sky has no flux on a
+     * horizontal surface (a sun at or below the horizon, where the beam is zero as well). Aborts when sw_down
+     * is negative or not finite. Only with follows_sun().
+     */
+    double clear_sky_index (double sw_down, const SunDirection& sun) const;
+
+    /**
+     * The clear-sky index at each of n points (pos: 3 n coordinates [m]) at a model time [s]. The shortwave
+     * down is sampled from ERF's fluxes as a cell value is (bilinear in the horizontal, linear in the height);
+     * a cell holds the flux through its lower face, so the value is that of half a cell below the point. A
+     * point beyond the outermost cell centres takes the value at those centres: across a side that is not
+     * periodic, and in the height on a mesh of uniform layers; over terrain the sampler extrapolates in the
+     * height and the value stops at zero. The
+     * sun is that of `time`, the start of the model's step, the nearest the model has to the radiation call
+     * that computed the fluxes (the step before). Every entry is 1 when the model is not erf_radiation or
+     * ERF has no fluxes yet (radiation == nullptr: the first step of a run or of a restart). The same on
+     * every rank; collective.
+     */
+    std::vector<double> clear_sky_indices (const StructureRadiation* radiation, const amrex::MultiFab* z_phys_nd,
+                                           const amrex::Geometry& geom, const std::vector<amrex::Real>& pos, double time) const;
 
     /** The sun's direction at a model time [s]; only with follows_sun(). */
     SunDirection direction (double time) const;
@@ -127,14 +167,18 @@ public:
      */
     double on_conductor (double solar_flux, double time, const std::array<double,3>& axis) const;
 
-    /** The same with the direction already found (one direction serves every node of a step). */
-    double on_conductor (double solar_flux, const SunDirection& sun, const std::array<double,3>& axis) const;
+    /**
+     * The same with the direction already found (one direction serves every node of a step), times the
+     * node's clear-sky index (clear_sky_index(); 1 for the clear sky itself). The constant model ignores the index.
+     */
+    double on_conductor (double solar_flux, const SunDirection& sun, const std::array<double,3>& axis, double index = 1.0) const;
 
     /** One line for the start-up print. */
     std::string describe () const;
 
     /**
-     * The line a checkpoint keeps of this setting: "solar constant", or "solar clear_sky <epoch of time 0>".
+     * The line a checkpoint keeps of this setting: "solar constant", or "solar clear_sky <epoch of time 0>"
+     * (erf_radiation in place of clear_sky for that model).
      * A restart must find the same model and the same start of the run (check_restart()).
      */
     std::string restart_record () const;

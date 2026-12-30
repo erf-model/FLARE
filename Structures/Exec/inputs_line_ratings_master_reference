@@ -22,9 +22,14 @@ line_ratings.anchor_level = -1                                # The level whose 
 line_ratings.diagnostics_dir = line_ratings                   # Directory of line_rating.dat and line_limit.dat. String. Default:
                                                               #   line_ratings
 line_ratings.solar_flux = 900.0                               # The sun's flux normal to the conductor (W/m^2), with solar_model =
-                                                              #   constant; it cannot be set with solar_model = clear_sky. Real in
+                                                              #   constant; it cannot be set with solar_model = clear_sky or
+                                                              #   erf_radiation. Real in
                                                               #   [0, 1500]. Default: 0
-line_ratings.solar_model = constant                           # constant or clear_sky. clear_sky: at each point IEEE Std 738-2012's
+line_ratings.solar_model = constant                           # constant, clear_sky or erf_radiation. erf_radiation: the clear_sky
+                                                              #   flux times a clear-sky index, the shortwave down of ERF's radiation
+                                                              #   model at the point over the clear sky's flux on a horizontal surface,
+                                                              #   at most 1; it needs all that clear_sky needs and erf.radiation_model =
+                                                              #   TwoStream or RRTMGP. clear_sky: at each point IEEE Std 738-2012's
                                                               #   flux for the sun's altitude, the atmosphere below and the elevation,
                                                               #   times the sine of the angle between the sun's beam and the
                                                               #   conductor, 0 while the sun is below the horizon; needs
@@ -33,7 +38,7 @@ line_ratings.solar_model = constant                           # constant or clea
                                                               #   the model and start_datetime: with another the run stops.
                                                               #   Default: constant
 #line_ratings.solar_atmosphere = clear                        # clear or industrial (IEEE Std 738-2012 Table 3); only with solar_model =
-                                                              #   clear_sky. Default: clear
+                                                              #   clear_sky or erf_radiation. Default: clear
 line_ratings.elevation = 300.0                                # The lines' elevation above sea level (m), for the air's density in the
                                                               #   forced convection and the clear sky's flux. Real in [-500, 9000]. Default: 0
 line_ratings.radiative_fraction = 0.3                         # The fraction of the fire's heat release that it radiates. Real in (0,

@@ -105,15 +105,17 @@ public:
     /** Every output_int-th step, starting with the first: rate the spans in the state given and append to the logs. Collective. */
     void advance (int lev, double time, const amrex::MultiFab& U, const amrex::MultiFab& V, const amrex::MultiFab& W,
                   const amrex::MultiFab& cons, const amrex::MultiFab* z_phys_nd, const amrex::Geometry& geom,
-                  const StructureFire* fire);
+                  const StructureFire* fire, const StructureRadiation* radiation = nullptr);
 
     /**
      * Every span's rating in the state given, in the route's order, the same on every rank. Collective.
-     * `time` is the model time [s], which places the sun with line_ratings.solar_model = clear_sky.
+     * `time` is the model time [s], which places the sun with line_ratings.solar_model = clear_sky or
+     * erf_radiation; with erf_radiation the flux is scaled by each point's clear-sky index from `radiation`
+     * (ERF's fluxes, StructureStep::radiation; nullptr: every index is 1).
      */
     std::vector<SpanResult> rate (int lev, const amrex::MultiFab& U, const amrex::MultiFab& V, const amrex::MultiFab& W,
                                   const amrex::MultiFab& cons, const amrex::MultiFab* z_phys_nd, const amrex::Geometry& geom,
-                                  const StructureFire* fire, double time) const;
+                                  const StructureFire* fire, double time, const StructureRadiation* radiation = nullptr) const;
 
     const std::vector<RouteLine>& lines () const { return m_lines; }
     /** 3 coordinates per point [m], line after line; two spans share the point of the support between them. */

@@ -389,6 +389,27 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
         set_tests_properties(${_cs_name} PROPERTIES LABELS "regression;conductors" TIMEOUT 600 PROCESSORS 2
                              ATTACHED_FILES_ON_FAIL "${_cs_dir}/run.log")
       endforeach()
+      # The same span with the sun's flux scaled by ERF's radiation (conductors.thermal.solar_model = erf_radiation):
+      # the noon of 21 December under a grey haze of the two-stream model. check_erf_radiation.py (README.md in the
+      # case folder) bounds the logged flux by S0 exp(-n tau / mu0) for the layers above the span, and by the clear
+      # sky's on the first step, where the model has no fluxes yet. With a thin haze the index is 1 and every row is
+      # the clear sky's; a restart from step 5 takes the clear sky's flux on its first step and the haze's after it
+      set(_er_src ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_ErfRadiation)
+      set(_er_check "\"${Python3_EXECUTABLE}\" -I ${_er_src}/check_erf_radiation.py --deck Conductors_ErfRadiation.i")
+      set(_er_run "${_cs_mpi} ${_cs_exe} Conductors_ErfRadiation.i amrex.call_addr2line=0")
+      foreach(_er_case "Conductors_ErfRadiation|${_er_run} > run.log 2>&1 && ${_er_check}"
+                       "Conductors_ErfRadiationThinHaze|${_er_run} erf.radiation.tau_per_layer=0.001 > run.log 2>&1 && ${_er_check} --tau 0.001 --mode clear"
+                       "Conductors_ErfRadiationRestart|${_er_run} max_step=5 erf.check_file=chk erf.check_int=5 > run.log 2>&1 && ${_er_run} erf.restart=chk00005 erf.check_file=rst/chk > restart.log 2>&1 && ${_er_check} --clear-times 0.5 3.0")
+        string(REPLACE "|" ";" _er_parts "${_er_case}")
+        list(GET _er_parts 0 _er_name)
+        list(GET _er_parts 1 _er_cmd)
+        set(_er_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/${_er_name})
+        file(MAKE_DIRECTORY ${_er_dir})
+        file(COPY ${_er_src}/Conductors_ErfRadiation.i DESTINATION ${_er_dir})
+        add_test(NAME ${_er_name} COMMAND sh -c "rm -rf conductors S1* chk0* rst && ${_er_cmd}" WORKING_DIRECTORY ${_er_dir})
+        set_tests_properties(${_er_name} PROPERTIES LABELS "regression;conductors" TIMEOUT 600 PROCESSORS 2
+                             ATTACHED_FILES_ON_FAIL "${_er_dir}/run.log;${_er_dir}/restart.log")
+      endforeach()
     endif()
   endif()
   # The thermal model's start-up checks: an unknown model, a missing conductor property, a value out of range,
@@ -406,8 +427,12 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
       "conductors.thermal_model=ieee738 conductors.thermal.surroundings_rate=-1 conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
   # The sun's flux: an unknown solar_model, and the clear sky by date without a start date
   add_test_abort(Conductors_Thermal_SolarModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
-      Conductors_PrescribedWind.i "conductors.thermal.solar_model must be constant or clear_sky, got 'clouds'"
+      Conductors_PrescribedWind.i "conductors.thermal.solar_model must be constant, clear_sky or erf_radiation, got 'clouds'"
       "conductors.thermal_model=ieee738 conductors.thermal.solar_model=clouds conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
+  # erf_radiation without a radiation model that hands its fluxes over (the deck of the case, with the model taken out)
+  add_test_abort(Conductors_Thermal_ErfRadiationNeedsModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_ErfRadiation
+      Conductors_ErfRadiation.i "erf.radiation_model must be TwoStream or RRTMGP, got 'none' .needed by conductors.thermal.solar_model = erf_radiation."
+      "erf.radiation_model=None")
   add_test_abort(Conductors_Thermal_ClearSkyNeedsDateAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
       Conductors_PrescribedWind.i "start_datetime must be given as .* .needed by conductors.thermal.solar_model = clear_sky."
       "conductors.thermal_model=ieee738 conductors.thermal.solar_model=clear_sky conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
@@ -920,6 +945,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                        Conductors_Thermal_UnknownModelAbort Conductors_Thermal_MissingPropertyAbort
                        Conductors_Thermal_RangeAbort Conductors_Thermal_SurroundingsRateAbort
                        Conductors_Thermal_SolarModelAbort Conductors_Thermal_ClearSkyNeedsDateAbort
+                       Conductors_Thermal_ErfRadiationNeedsModelAbort
                        Conductors_Thermal_ClearSkyElevationAbort
                        Conductors_Thermal_TowersNeedModelAbort
                        Conductors_Rating_NeedsModelAbort Conductors_Rating_RangeAbort

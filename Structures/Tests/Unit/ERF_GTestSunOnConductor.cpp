@@ -28,6 +28,13 @@
 //     erf.rad_cons_lon, in range, an elevation in [-500, 4000] m, and refuses solar_flux, erf.rad_orbital_* and
 //     erf.fixed_solar_zenith_angle; solar_atmosphere needs clear_sky; each missing or bad value
 //     is refused by its name; a good set places the sun at start_datetime plus the model time.
+// TheClearSkyIndexScalesTheFlux: solar_model = erf_radiation. The index is the shortwave down over the clear sky's flux
+//     on a horizontal surface, 1 above that and with the sun down; a negative or non-finite shortwave is refused; the
+//     flux on a conductor is the clear sky's times the index; the restart record names the model, and a checkpoint of
+//     clear_sky is refused; the model needs erf.radiation_model = TwoStream or RRTMGP.
+// TheIndexIsSampledFromErfsFluxes: clear_sky_indices() on a mesh of two boxes: the shortwave-down component is read
+//     (the others hold other values), bilinear in the horizontal and linear in the height between cell centres; every
+//     index is 1 without fluxes and with the clear-sky model.
 
 #include <array>
 #include <algorithm>
@@ -38,7 +45,10 @@
 
 #include <gtest/gtest.h>
 
+#include <AMReX_MultiFab.H>
 #include <AMReX_ParmParse.H>
+
+#include <ERF_StructureModel.H>
 
 #include "ERF_GTestThrowOnAbort.H"
 #include "ERF_SunOnConductor.H"
@@ -64,6 +74,17 @@ void clear_inputs ()
     amrex::ParmParse("sun_test").remove("solar_model");
     amrex::ParmParse("sun_test").remove("solar_atmosphere");
     amrex::ParmParse("sun_test").remove("solar_flux");
+    amrex::ParmParse("erf").remove("radiation_model");
+    amrex::ParmParse("erf.radiation").remove("sw_enabled");
+}
+
+/** Sets component comp of every cell of the layer k, ghost cells included, to value. */
+void set_layer (amrex::MultiFab& mf, int k, int comp, amrex::Real value)
+{
+    amrex::Box layer = amrex::grow(mf.boxArray().minimalBox(), mf.nGrowVect());
+    layer.setSmall(2, k);
+    layer.setBig(2, k);
+    mf.setVal(value, layer, comp, 1, mf.nGrowVect());
 }
 
 double altitude_deg (const SunDirection& s) { return std::asin(s.cos_zenith()) / deg; }
@@ -312,7 +333,7 @@ TEST(SunOnConductor, TheSolarInputsAreReadAndChecked)
     pt.remove("solar_atmosphere");
     pt.remove("solar_model");
     pt.add("solar_model", std::string("clouds"));
-    EXPECT_NE(message().find("sun_test.solar_model must be constant or clear_sky, got 'clouds'"), std::string::npos);
+    EXPECT_NE(message().find("sun_test.solar_model must be constant, clear_sky or erf_radiation, got 'clouds'"), std::string::npos);
     pt.remove("solar_model");
     pt.add("solar_model", std::string("clear_sky"));
     EXPECT_NE(message().find("sun_test.solar_flux cannot be set with sun_test.solar_model = clear_sky"), std::string::npos) << message();
@@ -376,4 +397,171 @@ TEST(SunOnConductor, TheSolarInputsAreReadAndChecked)
     pg.add("start_datetime", std::string("2026-06-21 11:59:30"));
     EXPECT_EQ(read().direction(30.0).cos_zenith(), want.cos_zenith());
     clear_inputs();
+}
+
+TEST(SunOnConductor, TheClearSkyIndexScalesTheFlux)
+{
+    // the noon of 21 June at 40 N: the sun 73.44 degrees up
+    const SolarSource clear(june_noon, 40.0, 0.0, SolarAtmosphere::Clear, 1500.0);
+    const SolarSource erf(june_noon, 40.0, 0.0, SolarAtmosphere::Clear, 1500.0, SolarModel::ErfRadiation);
+    EXPECT_TRUE(erf.follows_sun());
+    EXPECT_TRUE(erf.scaled_by_erf());
+    EXPECT_FALSE(clear.scaled_by_erf());
+    EXPECT_FALSE(SolarSource().scaled_by_erf());
+    const SunDirection noon = erf.direction(0.0);
+    const double horizontal = erf.beam(noon) * noon.cos_zenith();
+    // IEEE 738's 1025.9 W/m^2 at 73.44 degrees, times 1.14727 at 1500 m, times sin(73.44 deg)
+    EXPECT_NEAR(horizontal, 1025.9 * 1.14727 * std::sin(73.44 * deg), 1.0);
+    EXPECT_NEAR(erf.clear_sky_index(0.5 * horizontal, noon), 0.5, 1e-14);
+    EXPECT_NEAR(erf.clear_sky_index(400.0, noon), 400.0 / horizontal, 1e-14);
+    EXPECT_EQ(erf.clear_sky_index(0.0, noon), 0.0);
+    EXPECT_EQ(erf.clear_sky_index(horizontal, noon), 1.0);
+    // ERF's sky can be clearer than the standard's: the index stops at 1
+    EXPECT_EQ(erf.clear_sky_index(1.3 * horizontal, noon), 1.0);
+    // the sun on the horizon and below it: no clear-sky flux to scale
+    SunDirection set;
+    set.toward = {{1.0, 0.0, 0.0}};
+    EXPECT_EQ(erf.clear_sky_index(5.0, set), 1.0);
+    set.toward = {{std::cos(-5.0 * deg), 0.0, std::sin(-5.0 * deg)}};
+    EXPECT_EQ(erf.clear_sky_index(0.0, set), 1.0);
+    for (const double bad : {-1.0e-3, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        const std::string msg = erf_gtest::abort_message([&] { erf.clear_sky_index(bad, noon); });
+        EXPECT_NE(msg.find("solar_model = erf_radiation: ERF's shortwave down at a conductor is"), std::string::npos) << bad << ": " << msg;
+    }
+    // the flux on a conductor is the clear sky's times the index; the constant model has no index
+    const std::array<double,3> east{{1.0, 0.0, 0.0}};
+    const double full = clear.on_conductor(0.0, noon, east);
+    EXPECT_GT(full, 1100.0);
+    EXPECT_EQ(erf.on_conductor(0.0, noon, east), full);
+    EXPECT_EQ(erf.on_conductor(0.0, noon, east, 1.0), full);
+    EXPECT_NEAR(erf.on_conductor(0.0, noon, east, 0.4), 0.4 * full, 1e-12);
+    EXPECT_EQ(erf.on_conductor(0.0, noon, east, 0.0), 0.0);
+    EXPECT_EQ(SolarSource().on_conductor(812.5, noon, east, 0.4), 812.5);
+    EXPECT_NE(erf.describe().find("scaled at each node by ERF's shortwave down"), std::string::npos) << erf.describe();
+    EXPECT_EQ(clear.describe().find("scaled"), std::string::npos) << clear.describe();
+
+    // the checkpoint names the model: a clear-sky run does not continue as an erf_radiation run, nor the other way
+    EXPECT_EQ(erf.restart_record(), "solar erf_radiation 1782043200");
+    auto check = [] (const SolarSource& s, const std::string& record) {
+        return erf_gtest::abort_message([&] { std::istringstream in(record); s.check_restart(in, "sun_test.", "chk/thermal"); });
+    };
+    EXPECT_EQ(check(erf, erf.restart_record()), "");
+    std::string msg = check(erf, clear.restart_record());
+    EXPECT_NE(msg.find("sun_test.solar_model = erf_radiation, but the checkpoint 'chk/thermal' was written with clear_sky"), std::string::npos) << msg;
+    msg = check(clear, erf.restart_record());
+    EXPECT_NE(msg.find("sun_test.solar_model = clear_sky, but the checkpoint 'chk/thermal' was written with erf_radiation"), std::string::npos) << msg;
+    msg = check(SolarSource(june_noon + 3600.0, 40.0, 0.0, SolarAtmosphere::Clear, 0.0, SolarModel::ErfRadiation), erf.restart_record());
+    EXPECT_NE(msg.find("which places the sun for sun_test.solar_model = erf_radiation"), std::string::npos) << msg;
+    EXPECT_NE(check(erf, "solar erf_radiation").find("malformed checkpoint"), std::string::npos);
+
+    // the inputs: all that clear_sky needs, and a radiation model that hands its fluxes over
+    clear_inputs();
+    amrex::ParmParse pt("sun_test"), pe("erf");
+    pt.add("solar_model", std::string("ERF_Radiation"));
+    amrex::ParmParse().add("start_datetime", std::string("2026-06-21 12:00"));
+    pe.add("rad_cons_lat", 40.0);
+    pe.add("rad_cons_lon", 0.0);
+    auto message = [] { return erf_gtest::abort_message([] { SolarSource::read("sun_test.", 1500.0); }); };
+    EXPECT_NE(message().find("erf.radiation_model must be TwoStream or RRTMGP, got 'none' (needed by sun_test.solar_model = erf_radiation)"),
+              std::string::npos) << message();
+    pe.add("radiation_model", std::string("Simple"));
+    EXPECT_NE(message().find("erf.radiation_model must be TwoStream or RRTMGP, got 'simple'"), std::string::npos) << message();
+    pe.remove("radiation_model");
+    pt.add("solar_flux", 900.0);
+    EXPECT_NE(message().find("sun_test.solar_flux cannot be set with sun_test.solar_model = erf_radiation"), std::string::npos) << message();
+    pt.remove("solar_flux");
+    pe.add("fixed_solar_zenith_angle", 0.5);
+    EXPECT_NE(message().find("erf.fixed_solar_zenith_angle is not followed by sun_test.solar_model = erf_radiation"), std::string::npos) << message();
+    pe.remove("fixed_solar_zenith_angle");
+    // the two-stream model without its shortwave has no sun to hand over
+    pe.add("radiation_model", std::string("TwoStream"));
+    amrex::ParmParse("erf.radiation").add("sw_enabled", false);
+    EXPECT_NE(message().find("erf.radiation.sw_enabled must be true (needed by sun_test.solar_model = erf_radiation)"), std::string::npos) << message();
+    amrex::ParmParse("erf.radiation").remove("sw_enabled");
+    amrex::ParmParse("erf.radiation").add("sw_enabled", true);
+    EXPECT_EQ(message(), "");
+    amrex::ParmParse("erf.radiation").remove("sw_enabled");
+    pe.remove("radiation_model");
+    for (const char* model : {"TwoStream", "rrtmgp"}) {
+        pe.add("radiation_model", std::string(model));
+        EXPECT_EQ(message(), "") << model;
+        const SolarSource s = SolarSource::read("sun_test.", 1500.0);
+        EXPECT_TRUE(s.scaled_by_erf()) << model;
+        EXPECT_EQ(s.restart_record(), "solar erf_radiation 1782043200");
+        pe.remove("radiation_model");
+    }
+    // clear_sky does not ask for a radiation model
+    pt.remove("solar_model");
+    pt.add("solar_model", std::string("clear_sky"));
+    EXPECT_EQ(message(), "");
+    clear_inputs();
+}
+
+TEST(SunOnConductor, TheIndexIsSampledFromErfsFluxes)
+{
+    // 8 x 8 x 8 cells of 100 x 100 x 25 m in two boxes; the fluxes as ERF holds them: four components, one ghost cell
+    const amrex::Box dom(amrex::IntVect(0, 0, 0), amrex::IntVect(7, 7, 7));
+    amrex::Geometry geom;
+    geom.define(dom, amrex::RealBox({0.0, 0.0, 0.0}, {800.0, 800.0, 200.0}), 0, {1, 1, 0});
+    amrex::BoxArray ba(dom);
+    ba.maxSize(amrex::IntVect(4, 8, 8));
+    amrex::MultiFab fluxes(ba, amrex::DistributionMapping(ba), StructureRadiation::num_comp, 1);
+    fluxes.setVal(amrex::Real(-7.0));
+    const SolarSource erf(june_noon, 40.0, 0.0, SolarAtmosphere::Clear, 0.0, SolarModel::ErfRadiation);
+    const double horizontal = erf.beam(erf.direction(0.0)) * erf.direction(0.0).cos_zenith();
+    // the shortwave down falls by 40 W/m^2 per layer toward the ground; the other components hold values that would
+    // give another index (an index above 1, or an abort)
+    for (int k = -1; k <= 8; ++k) {
+        set_layer(fluxes, k, StructureRadiation::sw_down, static_cast<amrex::Real>(300.0 + 40.0 * k));
+        set_layer(fluxes, k, StructureRadiation::sw_up, amrex::Real(5000.0));
+        set_layer(fluxes, k, StructureRadiation::lw_down, amrex::Real(4000.0));
+        set_layer(fluxes, k, StructureRadiation::lw_up, amrex::Real(-3.0));
+    }
+    const StructureRadiation view{fluxes};
+    // at a cell centre (k = 2: 62.5 m), midway between two centres (75 m), a quarter of the way (93.75 m), in the other box
+    const std::vector<amrex::Real> pos{150.0, 250.0, 62.5,   250.0, 450.0, 75.0,   650.0, 350.0, 93.75,   400.0, 400.0, 187.5};
+    const std::vector<double> index = erf.clear_sky_indices(&view, nullptr, geom, pos, 0.0);
+    ASSERT_EQ(index.size(), 4u);
+    const double tol = (sizeof(amrex::Real) == 4) ? 1e-6 : 1e-13;
+    EXPECT_NEAR(index[0], 380.0 / horizontal, tol);
+    EXPECT_NEAR(index[1], 400.0 / horizontal, tol);
+    EXPECT_NEAR(index[2], 430.0 / horizontal, tol);
+    EXPECT_NEAR(index[3], 580.0 / horizontal, tol);
+    for (const double x : index) { EXPECT_GT(x, 0.3); EXPECT_LT(x, 0.7); }
+    // the sun of the time given: six hours later it is lower and the same shortwave is a larger part of the clear sky's
+    const std::vector<double> evening = erf.clear_sky_indices(&view, nullptr, geom, pos, 21600.0);
+    const double low = erf.beam(erf.direction(21600.0)) * erf.direction(21600.0).cos_zenith();
+    ASSERT_GT(low, 0.0);
+    EXPECT_LT(low, 0.3 * horizontal);
+    EXPECT_NEAR(evening[0], std::min(1.0, 380.0 / low), tol);
+    EXPECT_EQ(evening[3], 1.0);
+    // without fluxes (the first step of a run or of a restart) and with the clear-sky model every index is 1
+    for (const double x : erf.clear_sky_indices(nullptr, nullptr, geom, pos, 0.0)) { EXPECT_EQ(x, 1.0); }
+    const SolarSource clear(june_noon, 40.0, 0.0, SolarAtmosphere::Clear, 0.0);
+    for (const double x : clear.clear_sky_indices(&view, nullptr, geom, pos, 0.0)) { EXPECT_EQ(x, 1.0); }
+    EXPECT_EQ(SolarSource().clear_sky_indices(&view, nullptr, geom, pos, 0.0).size(), 4u);
+    // below the lowest cell centre (12.5 m) and above the highest (187.5 m) the value is that of the centre: an
+    // extrapolation would give 284 and 588 W/m^2 here, and less than nothing under a thick layer
+    const std::vector<double> ends = erf.clear_sky_indices(&view, nullptr, geom, {150.0, 250.0, 2.5,   150.0, 250.0, 195.0}, 0.0);
+    EXPECT_NEAR(ends[0], 300.0 / horizontal, tol);
+    EXPECT_NEAR(ends[1], 580.0 / horizontal, tol);
+
+    // a domain that is not periodic: the ghost cells outside it hold nothing (0 here). A point within half a cell
+    // of a side takes the value at the outermost centres, not a mean with the ghost cells
+    amrex::Geometry walls;
+    walls.define(dom, amrex::RealBox({0.0, 0.0, 0.0}, {800.0, 800.0, 200.0}), 0, {0, 0, 0});
+    amrex::MultiFab inside(ba, amrex::DistributionMapping(ba), StructureRadiation::num_comp, 1);
+    inside.setVal(amrex::Real(0.0));
+    inside.setVal(amrex::Real(450.0), dom, StructureRadiation::sw_down, 1, amrex::IntVect(1));
+    const StructureRadiation walled{inside};
+    const std::vector<double> edge = erf.clear_sky_indices(&walled, nullptr, walls, {10.0, 250.0, 62.5,   795.0, 790.0, 62.5,   400.0, 3.0, 5.0}, 0.0);
+    for (const double x : edge) { EXPECT_NEAR(x, 450.0 / horizontal, tol); }
+
+    // a thick layer at the ground: the cell values are not negative, and neither is the index
+    set_layer(fluxes, 0, StructureRadiation::sw_down, amrex::Real(1.0));
+    EXPECT_NEAR(erf.clear_sky_indices(&view, nullptr, geom, {150.0, 250.0, 2.5}, 0.0)[0], 1.0 / horizontal, tol);
+    // a shortwave that is not finite is refused where it is read
+    set_layer(fluxes, 2, StructureRadiation::sw_down, std::numeric_limits<amrex::Real>::quiet_NaN());
+    EXPECT_NE(erf_gtest::abort_message([&] { erf.clear_sky_indices(&view, nullptr, geom, pos, 0.0); })
+              .find("ERF's shortwave down at a conductor is"), std::string::npos);
 }

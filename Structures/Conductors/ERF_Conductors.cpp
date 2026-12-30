@@ -2739,7 +2739,7 @@ void
 Conductors::advance (int lev, double time, double dt,
                      const MultiFab& U, const MultiFab& V, const MultiFab& W,
                      const MultiFab* z_phys_nd, const MultiFab* detJ_cc, const Geometry& geom,
-                     const MultiFab* cons, const StructureFire* fire)
+                     const MultiFab* cons, const StructureFire* fire, const StructureRadiation* radiation)
 {
     if (lev != m_anchor) { return; }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(dt > 0.0 && std::isfinite(dt) && std::isfinite(time),
@@ -2918,7 +2918,7 @@ Conductors::advance (int lev, double time, double dt,
     // the conductors' temperatures over the step, and the spans' lengths at them, before the lines step
     if (m_thermal) {
         const bool fresh = !m_thermal->started();
-        step_thermal(time, dt, wind, cons, U, z_phys_nd, geom, fire, write);
+        step_thermal(time, dt, wind, cons, U, z_phys_nd, geom, fire, radiation, write);
         if (fresh) { report_first_length_change(time + dt); }
     }
     for (std::size_t line = 0; line < m_lines.size(); ++line) {
@@ -3123,7 +3123,7 @@ Conductors::report_first_length_change (double first_check) const
 void
 Conductors::step_thermal (double time, double dt, const std::vector<std::vector<Real>>& wind, const MultiFab* cons,
                           const MultiFab& U, const MultiFab* z_phys_nd, const Geometry& geom, const StructureFire* fire,
-                          bool write_row)
+                          const StructureRadiation* radiation, bool write_row)
 {
     if (cons == nullptr) {
         Abort("conductors.thermal_model = ieee738 needs the conserved state (rho, rho theta): the air's temperature at the nodes");
@@ -3188,7 +3188,21 @@ Conductors::step_thermal (double time, double dt, const std::vector<std::vector<
     const std::vector<erf_conductors::FireSource>& src = on.sources;
     const double r_min2 = on.r_min2;
     const std::array<double,2>& period = on.period;
-    m_thermal->advance(time, dt, m_lines, wind, T_air, src, r_min2, period, write_row);
+    // conductors.thermal.solar_model = erf_radiation: each node's clear-sky index from ERF's shortwave down (1 without fluxes)
+    std::vector<std::vector<double>> sun_index;
+    if (m_thermal->sun().scaled_by_erf()) {
+        const std::vector<Real> at_nodes(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(3 * line_values));
+        const std::vector<double> index = m_thermal->sun().clear_sky_indices(radiation, z_phys_nd, geom, at_nodes, time);
+        sun_index.resize(m_lines.size());
+        std::size_t q = 0;
+        for (std::size_t i = 0; i < m_lines.size(); ++i) {
+            const std::size_t nn = m_lines[i]->num_nodes();
+            sun_index[i].assign(index.begin() + static_cast<std::ptrdiff_t>(q), index.begin() + static_cast<std::ptrdiff_t>(q + nn));
+            q += nn;
+        }
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(q == line_values, "Conductors::step_thermal: one clear-sky index per line node");
+    }
+    m_thermal->advance(time, dt, m_lines, wind, T_air, src, r_min2, period, write_row, sun_index);
     if (!m_tower_thermal) { return; }
     // each member's air temperature and the fire's irradiance on it: the Gauss means over its three points
     const auto& gw = erf_conductors::gauss_weights();
