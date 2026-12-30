@@ -48,13 +48,15 @@ erf.grid_stretching_ratio = 1.1
 # ATMOSPHERE
 # ============================================================================
 erf.anelastic = 0                 # fully compressible
-# The terrain-aware limits ERF reports at start-up are 0.47 s advective and
-# 0.20 s acoustic (35 m/s over 10 m cells on 0.48 slopes); 0.3 s keeps the
-# slow step at CFL 0.63 and the acoustic substepping is chosen automatically
-# (4 substeps). Before the sounding's surface pressure was corrected to hPa
-# (2026-09-11) the atmosphere started at 1064 K, the acoustic limit read 0.11 s
-# and the automatic choice was 8 substeps.
-erf.fixed_dt = 0.3
+# The terrain-aware limits ERF reports at start-up, at Courant number one, are
+# 0.63 s advective and 0.26 s acoustic. ERF lowers a fixed step above Courant
+# number 0.8 (0.209 s here; erf-model/ERF#5301), so the deck steps at 0.2 s, and
+# the counts below are in steps of 0.2 s. The level set still reinitialises
+# every 5 of its substeps, so more often in time than at 0.3 s. The acoustic
+# substepping is chosen automatically. Before the sounding's surface pressure
+# was corrected to hPa (2026-09-11) the atmosphere started at 1064 K, the
+# acoustic limit read 0.11 s and the automatic choice was 8 substeps.
+erf.fixed_dt = 0.2
 
 zlo.type = "surface_layer"
 zhi.type = "SlipWall"
@@ -93,9 +95,9 @@ erf.terrain_file_name = "terrain_marshall.txt"
 # TIME STEPPING AND OUTPUT
 # ============================================================================
 stop_time = 1800.0                # 30 min: a short demonstration of the spread
-max_step  = 6000
+max_step  = 9000                  # 1800 s in steps of 0.2 s
 
-erf.sum_interval = 2000
+erf.sum_interval = 3000
 erf.v = 1
 amr.v = 1
 
@@ -107,11 +109,11 @@ erf.check_int  = -1
 # plot_vars, set here before 2026-09-10, were read by nothing, so no atmosphere
 # plotfile was written; u, v and w are not ERF plot variable names.)
 erf.plot_file_1 = plt3d_marshall
-erf.plot_int_1  = 2000            # every 10 min
+erf.plot_int_1  = 3000            # every 10 min
 erf.plot_vars_1 = theta x_velocity y_velocity z_velocity z_phys
 
 erf.fire.plot_file = plt_fire_
-erf.fire.plot_int  = 100          # one animation frame every 30 s
+erf.fire.plot_int  = 150          # one animation frame every 30 s
 
 # ============================================================================
 # FIRE MODULE
@@ -150,13 +152,13 @@ erf.fire.waf_formula = "andrews"
 erf.fire.use_wind_limit = true
 erf.fire.use_terrain_wind = false     # the terrain flow is resolved
 
-# Spotting every 60 s (200 steps of 0.3 s) at a low launch probability. The
-# interval is in steps, and with the 20-step, P_base 0.01 setting of the
+# Spotting every 60 s (300 steps of 0.2 s) at a low launch probability. The
+# interval is in steps, and with the 20-step (0.3 s), P_base 0.01 setting of the
 # smaller cases a brand landed 200 m downwind every 6 s and became a source at
 # once, so the chain of spot fires ran at 12 m/s; the event itself advanced at
 # about 0.5 m/s on average, with the front here at 0.3 to 0.6 m/s.
 erf.fire.spotting.enable = true
-erf.fire.spotting.spotting_interval = 200
+erf.fire.spotting.spotting_interval = 300
 erf.fire.spotting.P_base = 0.002
 erf.fire.spotting.random_seed = 20211230
 erf.fire.spotting.terminal_velocity = 1.5

@@ -32,6 +32,7 @@ erf.init_type = "uniform"
 erf.theta_ref = 300.0
 
 erf.fixed_dt = 1.0
+erf.fixed_dt_cfl_limit = false   # keep erf.fixed_dt: max_step assumes it, and the air is at rest (erf-model/ERF#5301)
 stop_time = 900.0
 max_step = 1000
 
