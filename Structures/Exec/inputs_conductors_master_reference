@@ -139,8 +139,13 @@ conductors.thermal.elevation = 0.0         # Real in [-500, 9000] (m). The lines
                                                 #   the air's density and the clear sky's flux. Default: 0
 conductors.thermal.solar_flux = 0.0        # Real in [0, 1500] (W/m^2). The sun's flux normal to the conductors,
                                                 #   at every node and time, with solar_model = constant. It cannot
-                                                #   be set with solar_model = clear_sky. Default: 0
-conductors.thermal.solar_model = constant  # constant or clear_sky. constant: solar_flux. clear_sky: at each
+                                                #   be set with solar_model = clear_sky or erf_radiation. Default: 0
+conductors.thermal.solar_model = constant  # constant, clear_sky or erf_radiation. constant: solar_flux.
+                                                #   erf_radiation: the clear_sky flux times a clear-sky index, the
+                                                #   shortwave down of ERF's radiation model at the node over the
+                                                #   clear sky's flux on a horizontal surface, at most 1; it needs
+                                                #   all that clear_sky needs and erf.radiation_model = TwoStream or
+                                                #   RRTMGP. clear_sky: at each
                                                 #   node IEEE Std 738-2012's flux for the sun's altitude, the
                                                 #   atmosphere below and the elevation above, times the sine of the
                                                 #   angle between the sun's beam and the conductor, 0 while the sun
@@ -150,7 +155,7 @@ conductors.thermal.solar_model = constant  # constant or clear_sky. constant: so
                                                 #   x east and y north. A restart keeps the model and
                                                 #   start_datetime: with another the run stops. Default: constant
 #conductors.thermal.solar_atmosphere = clear # clear or industrial (IEEE Std 738-2012 Table 3); only with
-                                                #   solar_model = clear_sky. Default: clear
+                                                #   solar_model = clear_sky or erf_radiation. Default: clear
 conductors.thermal.surroundings_rate = 5.0 # Real in [0, 3600] (K/h). The fastest the surroundings the conductors
                                                 #   (and the heated tower members) radiate to follow the air
                                                 #   temperature at each node or member. They start at the first

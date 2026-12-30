@@ -184,8 +184,11 @@ double LineThermal::span_temperature (std::size_t i, int k) const
 
 void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<ConductorLine>>& lines,
                            const std::vector<std::vector<Real>>& wind, const std::vector<std::vector<double>>& T_air,
-                           const std::vector<FireSource>& sources, double r_min2, const std::array<double,2>& period, bool write_row)
+                           const std::vector<FireSource>& sources, double r_min2, const std::array<double,2>& period, bool write_row,
+                           const std::vector<std::vector<double>>& sun_index)
 {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(sun_index.empty() || sun_index.size() == lines.size(),
+                                     "LineThermal::advance: one set of clear-sky indices per line, or none");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(lines.size() == m_p.size() && wind.size() == lines.size() && T_air.size() == lines.size(),
                                      "LineThermal::advance: one set of data per line");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(dt > 0.0 && std::isfinite(dt), "LineThermal::advance: dt must be positive and finite");
@@ -214,6 +217,8 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
         const unsigned nn = line.num_nodes();
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(T_air[i].size() == nn && wind[i].size() >= 3 * static_cast<std::size_t>(nn),
                                          "LineThermal::advance: the air temperature and wind need every node");
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(sun_index.empty() || sun_index[i].size() == nn,
+                                         "LineThermal::advance: the clear-sky indices need every node");
         const std::vector<Real> pos = line.node_positions();
         if (fresh) {
             m_T[i].assign(T_air[i].begin(), T_air[i].end());
@@ -248,7 +253,8 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
                 }
                 const std::string where = "line " + m_names[i] + ", node " + std::to_string(node);
                 // the sun's flux normal to the conductor here: solar_flux, or the clear sky's part across the node's axis
-                const double Es = m_sun.on_conductor(m_s.solar_flux, sun, {{t[3*m], t[3*m+1], t[3*m+2]}});
+                const double Es = m_sun.on_conductor(m_s.solar_flux, sun, {{t[3*m], t[3*m+1], t[3*m+2]}},
+                                                     sun_index.empty() ? 1.0 : sun_index[i][node]);
                 const ThermalSettings sn = with_solar_flux(m_s, Es);
                 if (fresh) {
                     m_T[i][node] = steady_temperature(p, sn, Ta, V, phi, 0.0, where);

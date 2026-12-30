@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import fragility_fit
 
 CONDUCTOR_COLUMNS = ["t", "line", "span", "Tm", "Tx", "node", "Ta", "w", "wd", "E", "Ex", "strain", "Tr"]
-SUN_COLUMN = "Es"         # the sun's flux at the hottest node: a last column, only with conductors.thermal.solar_model = clear_sky
+SUN_COLUMN = "Es"         # the sun's flux at the hottest node: a last column, with conductors.thermal.solar_model = clear_sky or erf_radiation
 OUTPUT = ("fire_stats.csv", "plt_fire_*", "conductors")        # what a run writes that these tools read
 
 
@@ -80,7 +80,7 @@ def ignitions(run):
 
 def conductor_log(run, meta):
     """conductor_temperature.dat as a structured array. Its spans must be the ones of lines_meta.json. The last time is
-    left out when the log ends before its last span. A run with conductors.thermal.solar_model = clear_sky writes one
+    left out when the log ends before its last span. A run with conductors.thermal.solar_model = clear_sky or erf_radiation writes one
     more column, the sun's flux, which is read as "Es"."""
     fn = os.path.join(run, "conductors", "conductor_temperature.dat")
     r = rows(fn)                    # every row as wide as the first

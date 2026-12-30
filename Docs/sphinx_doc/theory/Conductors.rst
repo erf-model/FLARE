@@ -3815,7 +3815,7 @@ What this setting leaves out:
   key also turns on ERF's own use of the date.
 * ``solar_model`` and ``start_datetime`` stay the same across a restart. The
   checkpoint holds the model and the start of the run, and a restart with
-  another model (the logs' rows would change width) or another start (the sun
+  another model (the logs' rows or the sun's flux would change) or another start (the sun
   would move) stops and names the key. A checkpoint written before the record
   existed is not checked. ``erf.rad_cons_lat``, ``erf.rad_cons_lon``,
   ``solar_atmosphere`` and the elevation are not in the checkpoint: a restart
@@ -3823,6 +3823,104 @@ What this setting leaves out:
   sets the air density of the convection).
 * ``solar_flux`` is not used, and the run stops when it is set.
 * The heated tower members have no solar term with either setting.
+
+**ERF's clouds.** With ``solar_model = erf_radiation`` the clear sky's flux is
+scaled at each node by a clear-sky index :math:`k_c`,
+
+.. math::
+   :label: lt-sun-index
+
+   E_{s,n} = k_{c,n} \, K_e \, Q_s(H_c) \sqrt{1 - (\hat{\mathbf s} \cdot \hat{\mathbf t}_n)^2} ,
+   \qquad
+   k_{c,n} = \min\left( 1 ,\; \frac{S^\downarrow_n}{K_e \, Q_s(H_c) \, \hat s_z} \right) ,
+
+where :math:`S^\downarrow_n` is the shortwave down of ERF's radiation model at
+the node, on a horizontal surface (``StructureStep::radiation``, with
+``erf.radiation_model = TwoStream`` or ``RRTMGP``), and
+:math:`K_e Q_s \hat s_z` is the clear sky's flux on a horizontal surface.
+
+**Why an index.** ERF keeps the whole shortwave on a horizontal surface, the
+sun's beam and the sky's light together, and no separate beam. The index says
+how much of the clear sky's light the clouds and the aerosols of ERF let
+through; the standard's flux keeps the direction of the beam and its part
+across the conductor. Dividing ERF's flux by :math:`\hat s_z` instead would
+grow without bound toward sunrise and sunset. Under a clear sky ERF's flux
+can exceed the standard's, which is a fit for a sea-level atmosphere; the
+index stops at 1, so the flux is never above the clear-sky setting's:
+:math:`E_{s,n}` is the smaller of the clear sky's flux and
+:math:`S^\downarrow_n / \hat s_z`, times the sine. Where the index is below
+1 the standard's flux, and with it ``solar_atmosphere`` and the elevation
+factor, drop out of the product.
+
+What this setting adds to the limits above:
+
+* **The sun below the clear sky's horizon.** The index is 1 where the clear
+  sky has no flux on a horizontal surface; the flux is 0 there as with
+  ``clear_sky``.
+* **A clear sky in ERF can give an index below 1.** The standard's flux is
+  a fit, and ERF's clear-sky shortwave on a horizontal surface can be below
+  its horizontal part: by roughly 5 to 10 % with a high sun at 1500 m in two
+  simple clear-sky formulas, and by more with a radiation set-up that absorbs
+  much, such as a large grey optical depth of the two-stream model. The
+  conductor then receives less sun than with ``clear_sky``, runs cooler and
+  rates higher. A rating study compares the two settings under a clear sky
+  first.
+* **Thin cloud under a low sun.** The standard's flux times :math:`\hat s_z`
+  leaves out the sky's diffuse light, which ERF's shortwave includes. With a
+  low sun ERF's clear-sky flux is well above it, and the index stays at 1 until
+  a cloud has taken that excess: about a quarter of the shortwave with the sun
+  20° up, and about half at 10°. The conductor is then heated as under a clear
+  sky.
+* **A step's delay.** ERF's radiation call follows the model's step, so the
+  fluxes are those of the step before. On the first step of a run, of a
+  restart and of a level a regrid created there are none, and the index is 1:
+  that step takes the clear sky's flux. The fluxes are not in ERF's
+  checkpoint, so a restarted run differs from the uninterrupted one on that
+  step.
+* **The first temperatures.** A fresh run starts each node at its steady
+  temperature with the first step's flux, which is the clear sky's. Under a
+  cloud the conductors start too warm and cool over their thermal time
+  constant, some minutes to a quarter of an hour, not over one step.
+* **Radiation that does not run every step.** With RRTMGP and
+  ``erf.rad_freq_in_steps`` above 1 the fluxes are held between its calls
+  while the clear sky's flux in the index follows the sun, and the index is 1
+  from a restart to RRTMGP's next call. With a call every 10 min the index is
+  off by about 2 % with the sun 60° up and 10 % at 20°; in the first degrees
+  after sunrise it can be several times too small, and before sunset it is
+  too large and stops at 1.
+* **The sun of the index.** In the conductor model the index is formed with
+  the sun at the start of the step and the flux it scales with the sun at the
+  end of the step. The ratings along a route use the row's time for both.
+* **Half a cell.** A cell of ERF holds the flux through its lower face, and the
+  model reads it as the cell's value (bilinear in the horizontal, linear in the
+  height between cell centres). The value is that of half a cell below the
+  node: a little less shortwave, a lower index and a higher rating. In clear
+  air the difference is under 0.5 % for 25 m cells and under 2 % for 100 m
+  cells; inside a cloud it is large.
+* **Beyond the outermost cell centres** a node takes the value at those
+  centres: within half a cell of a side of the domain that is not periodic,
+  and below the lowest and above the highest centre on a mesh of uniform
+  layers. Over terrain the value is extrapolated in the height and stops at
+  zero.
+* **Light the ground reflects** is not added, as with ``clear_sky``.
+* **Diffuse light.** Under a thick cloud all the light is diffuse and reaches
+  the conductor from every side. The model still places it in the sun's
+  direction, as the standard does with its own total flux.
+* **A shortwave that is not finite** at a node stops the run.
+* **The two-stream model without its shortwave**
+  (``erf.radiation.sw_enabled = false``) is refused: its flux is zero by day.
+* **The same sun.** The model and ERF place the sun with the same formulas, by
+  ``start_datetime``, ``erf.rad_cons_lat`` and ``erf.rad_cons_lon``. ERF's
+  radiation can also take the latitude and longitude of each column from a
+  ``wrfinput`` or ``metgrid`` file; the conductors' sun stays at the one
+  place.
+* **The restart** keeps the model: a checkpoint of ``clear_sky`` is not
+  continued with ``erf_radiation``, nor the other way.
+
+``Conductors_ErfRadiation`` (``Tests/test_files/Conductors_ErfRadiation``)
+checks it in the conductor model with ERF's two-stream radiation and a grey
+haze under which the index is about 0.7, and ``LineRatings_ErfRadiation`` in
+the ratings along a route, with an index of about 0.6.
 
 Radiation from the fire
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -4014,7 +4112,7 @@ Outputs and restart
 the line and span, :math:`T_{\max}`, the rating, the node that sets it, that
 node's air temperature, wind speed, wind angle and fire irradiance, the rating
 without the fire's radiation and the node that sets that one. With
-``solar_model = clear_sky`` a last column, ``E_sun_W_m2``, holds the sun's flux normal
+``solar_model = clear_sky`` or ``erf_radiation`` a last column, ``E_sun_W_m2``, holds the sun's flux normal
 to the conductor at the node that sets the rating. Rows follow
 ``conductors.diagnostics_int``. Nodes are numbered from 0 over all the line's nodes. The ratings have no state, so the checkpoint
 does not hold them; a restarted run continues the file, or removes it when it
@@ -4027,7 +4125,7 @@ angle and fire irradiance, the largest irradiance on the span, the thermal
 strain :math:`\alpha_T(\bar T_k - T_{k,\mathrm{ref}})` and the reference
 temperature; the spans, and the hottest node over all the line's nodes, are
 numbered from 0 (the run's messages count spans from 1). With
-``solar_model = clear_sky`` a last column, ``E_sun_W_m2``, holds the sun's flux normal
+``solar_model = clear_sky`` or ``erf_radiation`` a last column, ``E_sun_W_m2``, holds the sun's flux normal
 to the conductor at the hottest node.
 Rows follow ``conductors.diagnostics_int``. The checkpoint holds every node's
 temperature and surroundings temperature and each span's mean, reference
@@ -4131,6 +4229,23 @@ Verification of the thermal model
      - ``solar_model = clear_sky`` without ``start_datetime``, ``erf.rad_cons_lat`` or
        ``erf.rad_cons_lon``, with one out of range, with ``solar_flux`` set or an
        elevation outside [-500, 4000] m, stops the run by the key's name.
+   * - ``SunOnConductor.TheClearSkyIndexScalesTheFlux``, ``TheIndexIsSampledFromErfsFluxes``
+     - Eq. :eq:`lt-sun-index`: the index for a given shortwave, 1 above the clear
+       sky's flux and with the sun down; the flux on a conductor times the
+       index; the restart record and the inputs of ``erf_radiation``. On a mesh
+       of two boxes the shortwave-down component is read, bilinear in the
+       horizontal and linear between cell centres, and held at the outermost
+       centres.
+   * - ``Conductors_ErfRadiation``, ``Conductors_ErfRadiationThinHaze``, ``Conductors_ErfRadiationRestart`` (CTests)
+     - The noon of 21 December under a grey haze of ERF's two-stream radiation:
+       the logged flux lies between :math:`S_0 e^{-n\tau/\mu_0}` for the 12 and
+       11 layers above the span (587 to 660 W/m\ :sup:`2`, an index near 0.7),
+       and is the clear sky's on the first step of the run and of a restart and
+       under a thin haze.
+   * - ``LineRatings_ErfRadiation``, ``LineRatings_ErfRadiationThinHaze`` (CTests)
+     - The route's ratings against the same run with ``clear_sky``: the same
+       first rows, later fluxes lower by the index (0.60 to 0.61 within bounds
+       of 0.58 to 0.67) and higher ratings; the same logs under a thin haze.
    * - ``LineThermal.TheSunFollowsTheDateAtEveryNode`` (stub)
      - An east-west and a north-south span at 06:00 mean solar time: every node's
        flux is eq :eq:`lt-sun` with its own axis at the end of the step
@@ -4808,6 +4923,8 @@ Limitations
   ``line_ratings.solar_model = clear_sky`` it is IEEE Std 738-2012's clear-sky
   flux by the date and each point's direction (`The sun by date`_), placed at
   the row's time, and ``line_rating.dat`` ends with the column ``E_sun_W_m2``;
-  there are no clouds.
+  there are no clouds. With ``line_ratings.solar_model = erf_radiation`` that
+  flux is scaled by the clear-sky index from ERF's radiation, with the limits
+  listed there.
 * Embedded boundaries (``erf.terrain_type = EB``) and moving terrain are refused.
 * Nothing shades the conductor from the fire, and each span is one conductor, not a bundle.

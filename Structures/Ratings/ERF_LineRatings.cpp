@@ -329,7 +329,7 @@ void LineRatings::place (const BoxArray& ba, const MultiFab* z_phys_nd, const Ge
 
 std::vector<SpanResult> LineRatings::rate (int lev, const MultiFab& U, const MultiFab& V, const MultiFab& W, const MultiFab& cons,
                                            const MultiFab* z_phys_nd, const Geometry& geom, const StructureFire* fire,
-                                           double time) const
+                                           double time, const StructureRadiation* radiation) const
 {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!m_pos.empty(), "LineRatings::rate: before place()");
     // the sampler reads the cells around each point, which must be on the level's grids now (they change in a regrid)
@@ -356,6 +356,8 @@ std::vector<SpanResult> LineRatings::rate (int lev, const MultiFab& U, const Mul
     constexpr std::size_t nv = 9;
     std::vector<double> all(nv * m_spans.size(), 0.0);
     const erf_conductors::SunDirection sun = m_sun.follows_sun() ? m_sun.direction(time) : erf_conductors::SunDirection{};
+    // line_ratings.solar_model = erf_radiation: each point's clear-sky index from ERF's shortwave down (1 otherwise)
+    const std::vector<double> sun_index = m_sun.clear_sky_indices(radiation, z_phys_nd, geom, m_pos, time);
     const auto me = static_cast<std::size_t>(ParallelDescriptor::MyProc()), np = static_cast<std::size_t>(ParallelDescriptor::NProcs());
     for (std::size_t i = me; i < m_spans.size(); i += np) {
         const Span& s = m_spans[i];
@@ -376,7 +378,7 @@ std::vector<SpanResult> LineRatings::rate (int lev, const MultiFab& U, const Mul
             const double E = E_fire[m];
             // the surroundings are at the air's temperature now, as IEEE Std 738-2023 takes them
             // the sun's flux normal to the conductor here: solar_flux, or the clear sky's part across the point's axis
-            const double Es = m_sun.on_conductor(m_s.solar_flux, sun, {{t[3*m], t[3*m+1], t[3*m+2]}});
+            const double Es = m_sun.on_conductor(m_s.solar_flux, sun, {{t[3*m], t[3*m+1], t[3*m+2]}}, sun_index[q]);
             const erf_conductors::ThermalSettings sn = erf_conductors::with_solar_flux(m_s, Es);
             const double I = erf_conductors::steady_rating(p, sn, p.max_operating_temperature, T, T, speed, phi, E);
             const double I0 = (E > 0.0) ? erf_conductors::steady_rating(p, sn, p.max_operating_temperature, T, T, speed, phi, 0.0) : I;
@@ -405,9 +407,10 @@ std::vector<SpanResult> LineRatings::rate (int lev, const MultiFab& U, const Mul
 }
 
 void LineRatings::advance (int lev, double time, const MultiFab& U, const MultiFab& V, const MultiFab& W, const MultiFab& cons,
-                           const MultiFab* z_phys_nd, const Geometry& geom, const StructureFire* fire)
+                           const MultiFab* z_phys_nd, const Geometry& geom, const StructureFire* fire,
+                           const StructureRadiation* radiation)
 {
-    if (m_step % m_output_int == 0) { write(time, rate(lev, U, V, W, cons, z_phys_nd, geom, fire, time)); }
+    if (m_step % m_output_int == 0) { write(time, rate(lev, U, V, W, cons, z_phys_nd, geom, fire, time, radiation)); }
     ++m_step;
 }
 

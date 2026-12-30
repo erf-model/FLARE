@@ -53,6 +53,21 @@ if(ERF_ENABLE_MPI AND NOT WIN32 AND ERF_PRECISION STREQUAL "DOUBLE")
         "${_lr_srun} line_ratings.solar_atmosphere=industrial > run.log 2>&1 && ${_lr_check} ${_lr_sargs} --atmosphere industrial --sun-is up" "")
     add_test_line_ratings(LineRatings_ClearSkyAtNight ${_lr_sun}
         "${_lr_srun} erf.rad_cons_lon=150 > run.log 2>&1 && ${_lr_check} ${_lr_sargs} --lon 150 --sun-is down" "")
+    # the sun's flux scaled by ERF's radiation (line_ratings.solar_model = erf_radiation) under a grey haze of the
+    # two-stream model, against the same run with solar_model = clear_sky: the first rows are the same (no fluxes
+    # yet), the later fluxes are the clear sky's times S0 exp(-n tau / mu0) / q and the ratings are higher; with a
+    # thin haze the index is 1 and the two logs are the same file (compare_erf_radiation.py, README.md in the folder)
+    set(_lr_er ${CMAKE_CURRENT_SOURCE_DIR}/test_files/LineRatings_ErfRadiation)
+    set(_lr_erun "${_lr_mpi} ${_lr_exe} LineRatings_ErfRadiation.i amrex.call_addr2line=0")
+    set(_lr_ecmp "\"${Python3_EXECUTABLE}\" -I ${_lr_er}/compare_erf_radiation.py --deck LineRatings_ErfRadiation.i --clear clear --scaled scaled")
+    foreach(_lr_ecase "LineRatings_ErfRadiation||" "LineRatings_ErfRadiationThinHaze|erf.radiation.tau_per_layer=0.001|--mode clear")
+      string(REPLACE "|" ";" _lr_eparts "${_lr_ecase}")
+      list(GET _lr_eparts 0 _lr_ename)
+      list(GET _lr_eparts 1 _lr_eopts)
+      list(GET _lr_eparts 2 _lr_eargs)
+      add_test_line_ratings(${_lr_ename} ${_lr_er}
+          "rm -rf clear scaled && ${_lr_erun} ${_lr_eopts} line_ratings.diagnostics_dir=scaled > run.log 2>&1 && ${_lr_erun} ${_lr_eopts} line_ratings.solar_model=clear_sky line_ratings.diagnostics_dir=clear > clear.log 2>&1 && ${_lr_ecmp} ${_lr_eargs}" "")
+    endforeach()
   endif()
 
   # start-up checks
@@ -66,11 +81,15 @@ if(ERF_ENABLE_MPI AND NOT WIN32 AND ERF_PRECISION STREQUAL "DOUBLE")
       "line_ratings.route_file=ridge.txt")
   add_test_line_ratings_abort(LineRatings_SlackSpanAbort "line_ratings.route_file: line A, span 0 touches the ground"
       "line_ratings.drake.horizontal_tension=3000")
-  add_test_line_ratings_abort(LineRatings_SolarModelAbort "line_ratings.solar_model must be constant or clear_sky, got 'clouds'"
+  add_test_line_ratings_abort(LineRatings_SolarModelAbort "line_ratings.solar_model must be constant, clear_sky or erf_radiation, got 'clouds'"
       "line_ratings.solar_model=clouds")
   # the deck sets solar_flux, which the clear sky works out itself
   add_test_line_ratings_abort(LineRatings_ClearSkyWithFluxAbort "line_ratings.solar_flux cannot be set with line_ratings.solar_model = clear_sky"
       "line_ratings.solar_model=clear_sky")
+  # erf_radiation without a radiation model that hands its fluxes over
+  add_test_abort(LineRatings_ErfRadiationNeedsModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/LineRatings_ErfRadiation LineRatings_ErfRadiation.i
+      "erf.radiation_model must be TwoStream or RRTMGP, got 'simple'" "erf.radiation_model=Simple")
+  set_tests_properties(LineRatings_ErfRadiationNeedsModelAbort PROPERTIES LABELS "regression;line_ratings;abort")
   add_test_line_ratings_abort(LineRatings_AtmosphereNeedsClearSkyAbort "line_ratings.solar_atmosphere needs line_ratings.solar_model = clear_sky"
       "line_ratings.solar_atmosphere=industrial")
   add_test_abort(LineRatings_ClearSkyLatitudeAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/LineRatings_ClearSky LineRatings_ClearSky.i

@@ -80,6 +80,7 @@ public:
     static std::string check (const ThermalSettings& s, const std::string& line, const LineThermalProps& p);
 
     const ThermalSettings& settings () const { return m_s; }
+    const SolarSource& sun () const { return m_sun; }
     const LineThermalProps& props (std::size_t line) const { return m_p[line]; }
 
     /**
@@ -91,6 +92,9 @@ public:
      * conductors.thermal.solar_model = clear_sky the sun's flux at each node is that of time + dt (SolarSource). The fire's irradiance at each node comes from `sources` (fire_irradiance, with this
      * class's radiative fraction and cutoff); the air and the wind are held over the step.
      *
+     * With solar_model = erf_radiation that flux is times `sun_index`, per line the clear-sky index of each node
+     * (SolarSource::clear_sky_indices); left empty, every index is 1.
+     *
      * @param[in,out] lines  the lines (their node positions are read, their spans' lengths set)
      * @param[in] wind       per line, the wind at its kinematics points (the nodes first, 3 per point) [m/s]
      * @param[in] T_air      per line, the air temperature at each node [C]
@@ -101,7 +105,8 @@ public:
      */
     void advance (double time, double dt, std::vector<std::unique_ptr<ConductorLine>>& lines,
                   const std::vector<std::vector<amrex::Real>>& wind, const std::vector<std::vector<double>>& T_air,
-                  const std::vector<FireSource>& sources, double r_min2, const std::array<double,2>& period, bool write_row);
+                  const std::vector<FireSource>& sources, double r_min2, const std::array<double,2>& period, bool write_row,
+                  const std::vector<std::vector<double>>& sun_index = {});
 
     /** Node m's temperature of line i [C] (0-based over the line's nodes; insulator-string nodes hold their line's air temperature). */
     double temperature (std::size_t i, unsigned m) const { return m_T[i][m]; }

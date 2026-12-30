@@ -136,7 +136,8 @@ public:
     void advance (int lev, double time, double dt,
                   const amrex::MultiFab& U, const amrex::MultiFab& V, const amrex::MultiFab& W,
                   const amrex::MultiFab* z_phys_nd, const amrex::MultiFab* detJ_cc, const amrex::Geometry& geom,
-                  const amrex::MultiFab* cons = nullptr, const StructureFire* fire = nullptr);
+                  const amrex::MultiFab* cons = nullptr, const StructureFire* fire = nullptr,
+                  const StructureRadiation* radiation = nullptr);
 
     /**
      * Add the force the lines and the towers' members exert on the air (minus the air's drag on them,
@@ -630,7 +631,7 @@ private:
      */
     void step_thermal (double time, double dt, const std::vector<std::vector<amrex::Real>>& wind, const amrex::MultiFab* cons,
                        const amrex::MultiFab& U, const amrex::MultiFab* z_phys_nd, const amrex::Geometry& geom,
-                       const StructureFire* fire, bool write_row);
+                       const StructureFire* fire, const StructureRadiation* radiation, bool write_row);
     /**
      * With conductors.thermal.reference_temperature, print by how much the first step changed the spans' lengths, and
      * warn when that start-up is checked against the capacities (first_check: the first check's time).

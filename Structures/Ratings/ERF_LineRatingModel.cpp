@@ -59,7 +59,7 @@ public:
 
     void advance (const StructureStep& step) override
     {
-        m_r.advance(step.lev, step.time, step.xvel, step.yvel, step.zvel, step.cons, step.z_phys_nd, step.geom, step.fire);
+        m_r.advance(step.lev, step.time, step.xvel, step.yvel, step.zvel, step.cons, step.z_phys_nd, step.geom, step.fire, step.radiation);
     }
 
     void write_checkpoint (const std::string& checkpointname) const override { m_r.write_checkpoint(checkpointname); }
