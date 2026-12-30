@@ -216,6 +216,9 @@ std::vector<double> SolarSource::clear_sky_indices (const StructureRadiation* ra
 {
     std::vector<double> index(pos.size() / 3, 1.0);
     if (!scaled_by_erf() || radiation == nullptr) { return index; }
+    // a radiation model that does not compute the shortwave holds zero there by day too
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(radiation->shortwave,
+        "solar_model = erf_radiation: ERF's radiation model computes no shortwave (erf.radiation.sw_enabled must be true)");
     // The sampler reads the cells around a point. Beyond the outermost cell centres of a side that is not periodic
     // it would read the ghost cells there, which the radiation does not fill, and below the lowest and above the
     // highest centre it extrapolates, to below zero under a thick layer. The points are held at those centres

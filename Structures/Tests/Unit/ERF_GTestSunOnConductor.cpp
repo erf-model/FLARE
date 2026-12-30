@@ -517,7 +517,7 @@ TEST(SunOnConductor, TheIndexIsSampledFromErfsFluxes)
         set_layer(fluxes, k, StructureRadiation::lw_down, amrex::Real(4000.0));
         set_layer(fluxes, k, StructureRadiation::lw_up, amrex::Real(-3.0));
     }
-    const StructureRadiation view{fluxes};
+    const StructureRadiation view{fluxes, true, true};
     // at a cell centre (k = 2: 62.5 m), midway between two centres (75 m), a quarter of the way (93.75 m), in the other box
     const std::vector<amrex::Real> pos{150.0, 250.0, 62.5,   250.0, 450.0, 75.0,   650.0, 350.0, 93.75,   400.0, 400.0, 187.5};
     const std::vector<double> index = erf.clear_sky_indices(&view, nullptr, geom, pos, 0.0);
@@ -553,7 +553,11 @@ TEST(SunOnConductor, TheIndexIsSampledFromErfsFluxes)
     amrex::MultiFab inside(ba, amrex::DistributionMapping(ba), StructureRadiation::num_comp, 1);
     inside.setVal(amrex::Real(0.0));
     inside.setVal(amrex::Real(450.0), dom, StructureRadiation::sw_down, 1, amrex::IntVect(1));
-    const StructureRadiation walled{inside};
+    const StructureRadiation walled{inside, true, true};
+    // a view without the shortwave is refused where it is read
+    const StructureRadiation dark{inside, false, true};
+    EXPECT_NE(erf_gtest::abort_message([&] { erf.clear_sky_indices(&dark, nullptr, walls, {400.0, 400.0, 62.5}, 0.0); })
+              .find("ERF's radiation model computes no shortwave"), std::string::npos);
     const std::vector<double> edge = erf.clear_sky_indices(&walled, nullptr, walls, {10.0, 250.0, 62.5,   795.0, 790.0, 62.5,   400.0, 3.0, 5.0}, 0.0);
     for (const double x : edge) { EXPECT_NEAR(x, 450.0 / horizontal, tol); }
 
