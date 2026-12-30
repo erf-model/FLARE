@@ -990,9 +990,17 @@ erf.fire.spotting.enable = false
 # Firebrands only generated from cells with I_B >= this value
 erf.fire.spotting.I_B_min = 100.0
 
-# Base launch probability per front cell per timestep [0-1]
-# Typical: 0.01 to 0.1 (probability each fire-front cell emits a firebrand per step)
+# Launch probability per launch cell per spotting pass [0-1], the same for
+# every cell at or above I_B_min. The brand count follows the number of cells
+# and of passes, so P_base has to be set again for each grid and time step.
+# Not allowed together with launch_rate > 0.
 erf.fire.spotting.P_base = 0.05
+
+# Brands launched per metre of fireline per second [>= 0]. 0 (default): off,
+# P_base is used. > 0: a Poisson process along the fireline, so the brand count
+# does not follow the cell size or the time step. Needs launch_from = "front"
+# and front_band = 1; remove P_base when it is set.
+erf.fire.spotting.launch_rate = 0.0
 
 # Firebrand terminal fall velocity [m/s]
 # Typical: 0.2 to 1.0 m/s (higher = less horizontal transport)
@@ -1015,7 +1023,8 @@ erf.fire.spotting.n_traj_steps = 20
 erf.fire.spotting.drift_wind = "profile"
 
 # Ignition disk radius at landing [m]
-# Area where a landed firebrand can ignite new fire
+# Area where a landed firebrand can ignite new fire. The cell the brand lands
+# in burns whatever the radius.
 erf.fire.spotting.spot_radius = 15.0
 # Which burned cells may launch a brand. "burned" (default): every cell behind
 # the front, so the brand count scales with the burned area. "front": only
@@ -1083,6 +1092,7 @@ erf.fire.crown.h_crown_BTU_lb = 8000.0
 # 10-m wind speed for crown ROS calculations [km/h]
 # 0.0 = the reference wind brought to 10 m with the neutral log profile
 # >0 = use this fixed value (for testing/sensitivity)
+# Read by ros_model = "cruz" only; the other two ignore it with a warning
 erf.fire.crown.wind_10m_kmh = 0.0
 
 # Crown fire ROS model selection

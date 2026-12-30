@@ -7327,7 +7327,16 @@ Spotting
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.spotting.I_B_min**                  | Minimum Byram intensity to loft a brand [kW/m]             | Real > 0                       | 100.0                  |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.spotting.P_base**                   | Launch probability per front cell per application          | Real 0-1                       | 0.01                   |
+| **erf.fire.spotting.P_base**                   | Launch probability per launch cell per spotting pass,      | Real 0-1                       | 0.01                   |
+|                                                | the same for every cell at or above I_B_min. The brand     |                                |                        |
+|                                                | count follows the number of cells and of passes. Not       |                                |                        |
+|                                                | allowed with launch_rate > 0                               |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.spotting.launch_rate**              | Brands launched per metre of fireline per second. 0:       | Real >= 0                      | 0.0                    |
+|                                                | off (P_base is used). > 0: a Poisson process along the     |                                |                        |
+|                                                | fireline, so the count does not follow the cell size or    |                                |                        |
+|                                                | the time step; needs launch_from = front and               |                                |                        |
+|                                                | front_band = 1                                             |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.spotting.terminal_velocity**        | Brand terminal fall velocity [m/s]                         | Real > 0                       | 0.5                    |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
@@ -7363,7 +7372,8 @@ Spotting
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.spotting.front_band**               | Band width for launch_from = front [fire cells]            | Integer >= 1                   | 2                      |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.spotting.spot_radius**              | Ignition disc radius at the landing point [m]              | Real > 0                       | 10.0                   |
+| **erf.fire.spotting.spot_radius**              | Ignition disc radius at the landing point [m]. The cell    | Real > 0                       | 10.0                   |
+|                                                | the brand lands in burns whatever the radius               |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.spotting.P_catch**                  | Probability that a landed brand ignites                    | Real 0-1                       | 1.0                    |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
@@ -7408,7 +7418,8 @@ Crown fire
 | **erf.fire.crown.wind_10m_kmh**                | Fixed 10 m wind for the crown rate [km/h]; 0 takes the     | Real >= 0                      | 0.0                    |
 |                                                | reference wind brought to 10 m with the neutral log        |                                |                        |
 |                                                | profile of wind_sample_z0 or of the column z0              |                                |                        |
-|                                                | (wind_sample_z0_source)                                    |                                |                        |
+|                                                | (wind_sample_z0_source). Read by ros_model = "cruz" only;  |                                |                        |
+|                                                | ignored, with a warning, by the other two                  |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.crown.ros_model**                   | Active crown rate-of-spread model                          | "cruz", "rothermel1991",       | "cruz"                 |
 |                                                |                                                            | "van_wagner_proxy"             |                        |

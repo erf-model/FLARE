@@ -203,6 +203,108 @@ amrex::Real albini_wind_profile_factor(amrex::Real z_agl, amrex::Real z_ref, amr
     return std::log(z / z0s) / std::log(zr / z0s);
 }
 
+// ─── Launch chance and spot stamp ───────────────────────────────────────────
+
+/**
+ * @brief Length of fireline one front cell stands for [m]
+ *        (erf.fire.spotting.launch_rate).
+ *
+ * The front cells are the burned cells with an unburned cell among their
+ * eight neighbours. Along a straight front with unit normal (n_x, n_y) they
+ * fill a strip of depth dx |n_x| + dy |n_y|, so there are
+ * (dx |n_x| + dy |n_y|) / (dx dy) of them per metre of front and each stands
+ * for dx dy / (dx |n_x| + dy |n_y|) metres: dy for a front along y, dx for
+ * one along x, h / sqrt(2) on a diagonal of square cells. The sum over the
+ * front cells is then the length of the fireline whatever its direction.
+ *
+ * @param[in] gx, gy  Gradient of the burned/unburned indicator at the cell
+ *                    (any scale; only the direction is used)
+ * @param[in] dx, dy  Cell sizes [m]
+ * @return the share [m]; sqrt(dx dy) when the gradient is zero (a burned
+ *         strip one cell wide, an isolated burned cell)
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::Real albini_front_length_share(amrex::Real gx, amrex::Real gy,
+                                      amrex::Real dx, amrex::Real dy) noexcept
+{
+    const amrex::Real g = std::sqrt(gx * gx + gy * gy);
+    if (!(g > amrex::Real(0.0))) { return std::sqrt(dx * dy); }
+    return dx * dy * g / (dx * std::abs(gx) + dy * std::abs(gy));
+}
+
+/**
+ * @brief Chance that a launch cell launches a brand in one spotting pass.
+ *
+ * launch_rate = 0 (default): P_base, for every cell at or above I_B_min, per
+ * pass. The count of brands then follows the number of launch cells and of
+ * passes, so it changes with the cell size and with the time step. (Until
+ * December 2026 this was written P_base min(1, I_B / I_B_min), which is
+ * P_base for every cell that launches, since those have I_B >= I_B_min.)
+ *
+ * launch_rate > 0: brands leave the fireline as a Poisson process of that
+ * rate [brands per metre of fireline per second]. A cell that stands for
+ * front_length metres launches at least one brand in a pass of pass_dt
+ * seconds with chance 1 - exp(-launch_rate front_length pass_dt). Over a
+ * time T the chance is 1 - exp(-launch_rate front_length T) whatever the
+ * step, and the expected count per metre of fireline does not depend on the
+ * cell size.
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::Real albini_launch_probability(amrex::Real P_base, amrex::Real launch_rate,
+                                      amrex::Real front_length, amrex::Real pass_dt) noexcept
+{
+    if (launch_rate > amrex::Real(0.0)) {
+        return -std::expm1(-launch_rate * front_length * pass_dt);
+    }
+    return P_base;
+}
+
+/**
+ * @brief Value stamped into phi at a cell centre a distance d from a landing,
+ *        or a positive number when the cell is not stamped.
+ *
+ * Inside the disc (d <= spot_radius) it is the disc's signed distance, in
+ * metres on the level-set path and divided by the radius in the [-1, 1]
+ * convention. The cell the brand landed in is always stamped: when its centre
+ * is outside the disc (spot_radius below the distance to the centre, at most
+ * half the cell diagonal) it takes the value of a disc that reaches half the
+ * shorter cell side past the centre. Until December 2026 such a landing
+ * stamped nothing and was still counted as a spot fire.
+ *
+ * @param[in] d             Distance from the landing to the cell centre [m]
+ * @param[in] spot_radius   erf.fire.spotting.spot_radius [m]
+ * @param[in] landing_cell  The cell holds the landing point
+ * @param[in] h_min         Shorter cell side [m]
+ * @param[in] normalized    FARSITE [-1, 1] convention
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::Real albini_spot_stamp(amrex::Real d, amrex::Real spot_radius, bool landing_cell,
+                              amrex::Real h_min, bool normalized) noexcept
+{
+    if (d <= spot_radius) {
+        return normalized ? (d - spot_radius) / spot_radius : (d - spot_radius);
+    }
+    if (landing_cell) {
+        const amrex::Real v = -amrex::Real(0.5) * h_min;
+        return normalized ? amrex::max(v / spot_radius, amrex::Real(-1.0)) : v;
+    }
+    return amrex::Real(1.0);
+}
+
+/// What one spotting pass did, for the log and the tests
+struct AlbiniSpotCounts {
+    int         launch_cells = 0;   ///< cells of the launch set
+    int         launched     = 0;   ///< brands launched
+    int         lost         = 0;   ///< left the domain, or still aloft (drift_wind = frozen_uvw)
+    int         capped       = 0;   ///< landings moved back to the fuel's largest distance
+    int         not_caught   = 0;   ///< dropped by P_catch
+    int         rejected     = 0;   ///< landed on a non-burnable cell or on consumed fuel
+    int         accepted     = 0;   ///< landings accepted: the cell is burnable and holds at least
+                                    ///< reentry_fuel_thresh of its load (it may already be burning)
+    amrex::Real front_length = 0.0; ///< fireline length of the launch set, the front cells at or
+                                    ///< above I_B_min [m] (launch_rate > 0)
+};
+
 // ─── Bilinear interpolation of host fields ──────────────────────────────────
 
 /// Index of a stencil cell: wrapped across a periodic seam, else clamped to the edge
@@ -338,6 +440,7 @@ struct LaunchCell {
     amrex::Real I_B;      ///< Byram intensity [kW/m]
     amrex::Real cap;      ///< maximum spotting distance of the cell's fuel [m]
     int  model;           ///< Anderson model of the cell's Table 4 fit (albini_thermal_model)
+    amrex::Real ds;       ///< fireline length the cell stands for [m] (launch_rate > 0; else 0)
 };
 
 } // namespace albini_detail
@@ -357,7 +460,10 @@ struct LaunchCell {
  *     (INT-309 eqs. 2, 7, 8), with A and B from Table 4 for the cell's
  *     Anderson model (albini_thermal_model) and U10 the reference wind
  *     brought to 10 m on the same log profile as the drift.
- *  3. Stochastic launch: draw uniform random; launch if draw < P_launch.
+ *  3. Stochastic launch: draw uniform random; launch if draw < P_launch
+ *     (albini_launch_probability: P_base per cell per pass, or with
+ *     spotting.launch_rate the Poisson chance of the cell's fireline length
+ *     over pass_dt).
  *  4. Forward-Euler trajectory in steps of H_z / n_traj_steps of the fall
  *     (n_traj_steps steps from H_z to the source's ground; more over lower
  *     ground, up to the fall to the lowest ground in the domain), landing
@@ -384,7 +490,8 @@ struct LaunchCell {
  *  7. On the device, per landing: a brand on a non-burnable cell is dropped
  *     (counted in ember_landings when given); one on a cell whose remaining
  *     fuel is below reentry_fuel_thresh of that cell's initial load is dropped.
- *  8. Stamp phi negative within spot_radius of every accepted landing.
+ *  8. Stamp phi negative within spot_radius of every accepted landing, and
+ *     in the landing cell itself whatever the radius (albini_spot_stamp).
  *  9. Record diagnostics in albini_data.
  *
  * @param[in,out] phi              Fire level-set MultiFab (modified at landing sites)
@@ -422,6 +529,9 @@ struct LaunchCell {
  *                                 wind was brought down with (erf.fire.wind_sample_z0_source =
  *                                 surface_layer), used in place of z0: the source cell's for the
  *                                 10 m wind, the value interpolated at the brand for its drift
+ * @param[in]     pass_dt          Time one spotting pass stands for [s] (the fire step times
+ *                                 spotting_interval); read only with spotting.launch_rate > 0
+ * @param[out]    counts_out       If not nullptr: what this pass did
  */
 inline void
 compute_albini_spotting(amrex::MultiFab&                  phi,
@@ -448,11 +558,15 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
                         const FrozenDrift*                drift3d = nullptr,
                         int*                              n_above_top_out = nullptr,
                         int*                              n_aloft_out = nullptr,
-                        const amrex::MultiFab*            z0_cell = nullptr)
+                        const amrex::MultiFab*            z0_cell = nullptr,
+                        amrex::Real                       pass_dt = 0.0,
+                        AlbiniSpotCounts*                 counts_out = nullptr)
 {
     using namespace amrex;
     if (n_above_top_out) { *n_above_top_out = 0; }
     if (n_aloft_out)     { *n_aloft_out = 0; }
+    AlbiniSpotCounts counts;
+    if (counts_out) { *counts_out = counts; }
 
     // GpuArray by value: CellSize()/ProbLo() hand back pointers into host
     // Geometry members, which the stamping kernel below cannot dereference.
@@ -480,9 +594,19 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
 
     // phi with enough ghost cells for the front-band test (its own three
     // suffice for the default band of 2; a wider band gets a copy)
+    // spotting.launch_rate: the launch set is the front cells (FireParams::read
+    // requires launch_from = front and front_band = 1), each with the length
+    // of fireline it stands for; the indicator's gradient reads one ghost
+    // cell, filled here whatever the caller's fill
+    const Real launch_rate = sp.launch_rate;
+    const bool by_rate     = (launch_rate > Real(0.0));
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!by_rate || (front_only && band == 1),
+        "erf.fire.spotting.launch_rate needs erf.fire.spotting.launch_from = front and erf.fire.spotting.front_band = 1");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!by_rate || pass_dt > Real(0.0),
+        "erf.fire.spotting.launch_rate: the spotting pass was given no time step");
     const MultiFab* phi_g = &phi;
     std::unique_ptr<MultiFab> phi_copy;
-    if (front_only && band > phi.nGrow(0)) {
+    if (front_only && (by_rate || band > phi.nGrow(0))) {
         phi_copy = std::make_unique<MultiFab>(phi.boxArray(), phi.DistributionMap(), 1, IntVect(band, band, 0));
         MultiFab::Copy(*phi_copy, phi, 0, 0, 1, 0);
         fire_fill_boundary(*phi_copy, geom);
@@ -491,8 +615,16 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
     const IntVect dlo = domain.smallEnd();
     const IntVect dhi = domain.bigEnd();
 
-    // comp 0: launch intensity, comp 1: fuel code, comp 2: 1 at a burning structure
-    MultiFab launch(phi.boxArray(), phi.DistributionMap(), 3, 0);
+    // comp 0: launch intensity, comp 1: fuel code, comp 2: 1 at a burning structure,
+    // comp 3: fireline length the cell stands for (launch_rate > 0)
+    MultiFab launch(phi.boxArray(), phi.DistributionMap(), 4, 0);
+    const Real dx0 = dx[0], dx1 = dx[1];
+    // launch_rate: an unburned cell across a periodic seam makes a front cell
+    // too (the copy's ghost cells hold the periodic image), so no fireline
+    // length is lost at the seam. Without the rate the band test keeps to the
+    // cells inside the domain, as it always has.
+    const bool seam_x = by_rate && geom.isPeriodic(0);
+    const bool seam_y = by_rate && geom.isPeriodic(1);
     for (MFIter mfi(launch); mfi.isValid(); ++mfi) {
         const Box& bx = mfi.validbox();
         auto L   = launch.array(mfi);
@@ -504,32 +636,52 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
         ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
             Real I = 0.0;
             Real is_structure = 0.0;
+            Real ds = 0.0;
             if (p(i, j, k) < Real(0.0) && ib(i, j, k) >= I_min) {
                 bool near_unburned = !front_only;
                 if (front_only) {
                     for (int dj = -band; dj <= band && !near_unburned; ++dj) {
                         for (int di = -band; di <= band; ++di) {
                             const int ii = i + di, jj = j + dj;
-                            if (ii < dlo[0] || ii > dhi[0] || jj < dlo[1] || jj > dhi[1]) { continue; }
+                            if ((!seam_x && (ii < dlo[0] || ii > dhi[0])) ||
+                                (!seam_y && (jj < dlo[1] || jj > dhi[1]))) { continue; }
                             if (p(ii, jj, k) >= Real(0.0)) { near_unburned = true; break; }
                         }
                     }
                 }
                 if (near_unburned) { I = ib(i, j, k); }
+                if (near_unburned && by_rate) {
+                    // gradient of the burned (1) / unburned (0) indicator over
+                    // the 3 x 3 block. A ghost cell outside a non-periodic
+                    // face holds the nearest interior value (fire_fill_boundary
+                    // on the copy above), so a front that meets the face keeps
+                    // its direction there.
+                    auto b = [=] (int di, int dj) -> Real {
+                        return (p(i + di, j + dj, k) < Real(0.0)) ? Real(1.0) : Real(0.0);
+                    };
+                    const Real gx = ((b(1, -1) + Real(2.0) * b(1, 0) + b(1, 1))
+                                   - (b(-1, -1) + Real(2.0) * b(-1, 0) + b(-1, 1))) / dx0;
+                    const Real gy = ((b(-1, 1) + Real(2.0) * b(0, 1) + b(1, 1))
+                                   - (b(-1, -1) + Real(2.0) * b(0, -1) + b(1, -1))) / dx1;
+                    ds = albini_front_length_share(gx, gy, dx0, dx1);
+                }
             } else if (has_extra && ex(i, j, k) > Real(0.0)) {
                 // A burning structure: not fuel, not behind the front, but a
-                // launch site with the equivalent intensity it was given.
+                // launch site with the equivalent intensity it was given. With
+                // launch_rate it stands for the length of one cell.
                 I = ex(i, j, k);
                 is_structure = 1.0;
+                if (by_rate) { ds = std::sqrt(dx0 * dx1); }
             }
             L(i, j, k, 0) = I;
             L(i, j, k, 2) = is_structure;
+            L(i, j, k, 3) = ds;
             L(i, j, k, 1) = has_codes ? code(i, j, k) : Real(-1.0);
         });
     }
     Gpu::streamSynchronize();
 
-    // This rank's launch cells, packed as (i, j, I_B, cap, model) for the gather
+    // This rank's launch cells, packed as (i, j, I_B, cap, model, ds) for the gather
     std::vector<Real> local_rec;
     for (MFIter mfi(launch); mfi.isValid(); ++mfi) {
         const Box& bx = mfi.validbox();
@@ -560,6 +712,7 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
             local_rec.push_back(I);
             local_rec.push_back(scott_max_spot_dist(code, fuel_system));
             local_rec.push_back(static_cast<Real>(model));
+            local_rec.push_back(L(i, j, 0, 3));
         });
     }
 
@@ -567,6 +720,10 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
     // consumed in the same order whatever the decomposition.
     const int nranks = ParallelDescriptor::NProcs();
     std::vector<int> n_all(nranks, 0), displs(nranks + 1, 0);
+    // six Reals per launch cell, counted in int for the gather
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(Long(6) * Long(ncells) <= Long(std::numeric_limits<int>::max()),
+                                     "erf.fire.spotting: the fire grid has more cells than the launch gather "
+                                     "can pack (6 values a cell in 2^31 - 1)");
     int n_local = static_cast<int>(local_rec.size());
 #ifdef AMREX_USE_MPI
     MPI_Allgather(&n_local, 1, MPI_INT, n_all.data(), 1, MPI_INT, ParallelDescriptor::Communicator());
@@ -583,10 +740,10 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
     all_rec = local_rec;
 #endif
     std::vector<albini_detail::LaunchCell> front_cells;
-    front_cells.reserve(all_rec.size() / 5);
-    for (std::size_t n = 0; n + 4 < all_rec.size(); n += 5) {
+    front_cells.reserve(all_rec.size() / 6);
+    for (std::size_t n = 0; n + 5 < all_rec.size(); n += 6) {
         front_cells.push_back({static_cast<int>(all_rec[n]), static_cast<int>(all_rec[n + 1]), all_rec[n + 2], all_rec[n + 3],
-                               static_cast<int>(all_rec[n + 4] + Real(0.5))});
+                               static_cast<int>(all_rec[n + 4] + Real(0.5)), all_rec[n + 5]});
     }
     std::sort(front_cells.begin(), front_cells.end(),
               [](const albini_detail::LaunchCell& a, const albini_detail::LaunchCell& b) {
@@ -594,6 +751,10 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
               });
     const int n_front = static_cast<int>(front_cells.size());
     if (n_front == 0) { return; }
+    counts.launch_cells = n_front;
+    // summed in the sorted order, so every rank and every decomposition agree
+    for (const auto& c : front_cells) { counts.front_length += c.ds; }
+    if (counts_out) { *counts_out = counts; }
 
     // ---------------------------------------------------------------------
     // 2. The fields the trajectory reads at arbitrary points: the reference
@@ -662,8 +823,9 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
         const Real cy  = prob_lo[1] + (sj + Real(0.5)) * dx[1];
         const Real cz  = h_terrain[static_cast<std::size_t>(sj) * nx + si];
 
-        // Stochastic launch: P_launch = P_base × min(1, I_B / I_B_min)
-        const Real P_launch = sp.P_base * std::min(Real(1.0), I_B / sp.I_B_min);
+        // Stochastic launch: P_base per cell per pass, or the Poisson chance
+        // of the cell's fireline length over the pass (spotting.launch_rate)
+        const Real P_launch = albini_launch_probability(sp.P_base, launch_rate, front_cells[fc].ds, pass_dt);
         if (uniform(rng) >= P_launch) { continue; }
 
         // Forward-Euler trajectory. The brand is lofted H_z above the ground at
@@ -771,10 +933,10 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
         }
 
         if (above_top) { ++n_above_top; }
-        if (!in_domain) { continue; }
+        if (!in_domain) { ++counts.lost; continue; }
         // frozen_uvw: a brand an updraft still holds up after the last step does not land
         // (without w the n_fall steps always reach the lowest ground, so every brand lands)
-        if (vertical && !landed) { ++n_aloft; continue; }
+        if (vertical && !landed) { ++n_aloft; ++counts.lost; continue; }
         // The face is tested at the start of each step, so a brand can cross a
         // non-periodic face in its last step and meet the ground outside the
         // domain: it is lost too, as one that crosses the face in flight.
@@ -782,7 +944,7 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
             const Real fx = (px - prob_lo[0]) / dx[0];
             const Real fy = (py - prob_lo[1]) / dx[1];
             if ((!per_x && !(fx >= Real(0.0) && fx < static_cast<Real>(nx))) ||
-                (!per_y && !(fy >= Real(0.0) && fy < static_cast<Real>(ny)))) { continue; }
+                (!per_y && !(fy >= Real(0.0) && fy < static_cast<Real>(ny)))) { ++counts.lost; continue; }
         }
 
         // Maximum distance cap of the source cell's fuel
@@ -792,10 +954,11 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
             px = cx + (px - cx) / dist * max_dist_cap;
             py = cy + (py - cy) / dist * max_dist_cap;
             dist = max_dist_cap;
+            ++counts.capped;
         }
 
         // Catching probability filter
-        if (sp.P_catch < Real(1.0) && uniform(rng) >= sp.P_catch) { continue; }
+        if (sp.P_catch < Real(1.0) && uniform(rng) >= sp.P_catch) { ++counts.not_caught; continue; }
 
         // the landing cell is found from the position wrapped into the domain
         landings.push_back({albini_wrap(px, prob_lo[0], nx, dx[0], per_x),
@@ -818,10 +981,25 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
                           " the terminal velocity) and were dropped (erf.fire.spotting.drift_wind = frozen_uvw)\n";
     }
     const int nland = static_cast<int>(landings.size());
+    counts.launched = n_launched;
+    // the summary line of a pass: launched brands, where they went, accepted landings
+    // (a pass with no launch cell returned above and prints nothing)
+    auto print_summary = [&] (Real max_landing, Real phi_min) {
+        amrex::Print() << "[FIRE SPOTTING] launch_cells=" << counts.launch_cells
+                       << "  launched=" << counts.launched
+                       << "  lost=" << counts.lost
+                       << "  capped=" << counts.capped
+                       << "  not_caught=" << counts.not_caught
+                       << "  rejected=" << counts.rejected
+                       << "  accepted=" << counts.accepted
+                       << "  max_landing_dist=" << max_landing << " m"
+                       << "  spot_radius=" << sp.spot_radius << " m";
+        if (by_rate) { amrex::Print() << "  front_length=" << counts.front_length << " m"; }
+        amrex::Print() << "  phi_min_after=" << phi_min << "\n";
+    };
     if (nland == 0) {
-        if (fire_debug) {
-            amrex::Print() << "[FIRE SPOTTING] front_cells=" << n_front << "  launched=0\n";
-        }
+        if (counts_out) { *counts_out = counts; }
+        if (fire_debug) { print_summary(Real(0.0), phi.min(0)); }
         return;
     }
 
@@ -909,6 +1087,9 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
     int n_accepted = 0;
     Real max_dist = 0.0;
     for (int n = 0; n < nland; ++n) { if (h_ok[n]) { ++n_accepted; max_dist = std::max(max_dist, landings[n].dist); } }
+    counts.accepted  = n_accepted;
+    counts.rejected = nland - n_accepted;
+    if (counts_out) { *counts_out = counts; }
 
     // ---------------------------------------------------------------------
     // 4. Stamp phi at the accepted landings and record the source diagnostics,
@@ -916,6 +1097,7 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
     // ---------------------------------------------------------------------
     if (n_accepted > 0) {
         const Real spot_radius = sp.spot_radius;
+        const Real h_min = amrex::min(dx[0], dx[1]);
         // across a periodic seam the disc is measured to the nearest image of the landing
         const Real Lx = static_cast<Real>(nx) * dx[0];
         const Real Ly = static_cast<Real>(ny) * dx[1];
@@ -947,12 +1129,13 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
                     if (per_x) { ddx -= Lx * std::floor(ddx / Lx + Real(0.5)); }
                     if (per_y) { ddy -= Ly * std::floor(ddy / Ly + Real(0.5)); }
                     const Real d   = std::sqrt(ddx*ddx + ddy*ddy);
-                    if (d <= spot_radius) {
-                        // Signed distance of the spot disc: normalized by the
-                        // radius in the [-1, 1] convention (as initialize_ignition
-                        // does), in metres on the level-set path.
-                        const Real sdf_val = phi_normalized ? (d - spot_radius) / spot_radius
-                                                            : (d - spot_radius);
+                    // Signed distance of the spot disc: normalized by the
+                    // radius in the [-1, 1] convention (as initialize_ignition
+                    // does), in metres on the level-set path; the landing
+                    // cell is stamped whatever the radius
+                    const Real sdf_val = albini_spot_stamp(d, spot_radius, i == p_li[n] && j == p_lj[n],
+                                                           h_min, phi_normalized);
+                    if (sdf_val <= Real(0.0)) {
                         phi_new = amrex::min(phi_new, sdf_val);
                         spotted = true;
                     }
@@ -992,13 +1175,7 @@ compute_albini_spotting(amrex::MultiFab&                  phi,
     // non-periodic face; FillBoundary alone leaves those untouched.
     fire_fill_boundary(phi, geom);
 
-    if (fire_debug) {
-        amrex::Print() << "[FIRE SPOTTING] front_cells=" << n_front
-                       << "  launched=" << n_accepted
-                       << "  max_landing_dist=" << max_dist << " m"
-                       << "  spot_radius=" << sp.spot_radius << " m"
-                       << "  phi_min_after=" << phi.min(0) << "\n";
-    }
+    if (fire_debug) { print_summary(max_dist, phi.min(0)); }
 }
 
 #endif

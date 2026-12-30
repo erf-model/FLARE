@@ -5,6 +5,7 @@
 #include <ERF_FireBreak.H>
 #include <ERF_BurnCurve.H>
 #include <ERF_FireAcceleration.H>
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -300,7 +301,14 @@ struct FireParams
     struct SpottingParams {
         bool              enable              = false;   ///< Master on/off switch
         amrex::Real       I_B_min             = 100.0;   ///< Minimum Byram intensity to launch [kW/m]
-        amrex::Real       P_base              = 0.01;    ///< Base launch probability per front cell per step
+        amrex::Real       P_base              = 0.01;    ///< Launch probability per launch cell per spotting pass
+        // Brands launched per metre of fireline per second. 0 (default): off,
+        // each launch cell launches with P_base per pass, so the brand count
+        // follows the number of cells and of passes (it changes with the cell
+        // size and the time step). > 0: a Poisson process of this rate along
+        // the fireline; needs launch_from = front and front_band = 1, and
+        // P_base is then not used.
+        amrex::Real       launch_rate         = 0.0;
         amrex::Real       terminal_velocity   = 0.5;     ///< Firebrand terminal fall velocity [m/s]
         int               n_traj_steps        = 20;      ///< Trajectory integration sub-steps
         amrex::Real       spot_radius         = 10.0;    ///< Ignition disk radius at landing [m]
@@ -1356,6 +1364,7 @@ struct FireParams
        pp.query("spotting.enable",              sp.enable);
        pp.query("spotting.I_B_min",             sp.I_B_min);
        pp.query("spotting.P_base",              sp.P_base);
+       pp.query("spotting.launch_rate",         sp.launch_rate);
        pp.query("spotting.terminal_velocity",   sp.terminal_velocity);
        pp.query("spotting.n_traj_steps",        sp.n_traj_steps);
        pp.query("spotting.spot_radius",         sp.spot_radius);
@@ -1389,6 +1398,22 @@ struct FireParams
            positive("spotting.terminal_velocity", sp.terminal_velocity);
            if (sp.n_traj_steps < 1) fail("erf.fire.spotting.n_traj_steps must be >= 1, got " + std::to_string(sp.n_traj_steps));
            fraction("spotting.P_base", sp.P_base);
+           if (!(sp.launch_rate >= amrex::Real(0.0)) || !std::isfinite(sp.launch_rate)) {
+               fail("erf.fire.spotting.launch_rate must be >= 0 and finite [brands per metre of fireline per second], got "
+                    + std::to_string(sp.launch_rate));
+           }
+           if (sp.launch_rate > amrex::Real(0.0)) {
+               // the rate is per metre of fireline: the launch set must be the
+               // one row of front cells whose length the model sums
+               if (sp.launch_from != "front" || sp.front_band != 1) {
+                   fail("erf.fire.spotting.launch_rate > 0 needs erf.fire.spotting.launch_from = front and "
+                        "erf.fire.spotting.front_band = 1 (got launch_from = " + sp.launch_from
+                        + ", front_band = " + std::to_string(sp.front_band) + ")");
+               }
+               if (pp.contains("spotting.P_base")) {
+                   fail("erf.fire.spotting.P_base is not used with erf.fire.spotting.launch_rate > 0; remove one of the two");
+               }
+           }
            fraction("spotting.P_catch", sp.P_catch);
            one_of("spotting.fuel_system", sp.fuel_system, {"13", "40"});
            positive("spotting.spot_radius", sp.spot_radius);
@@ -1396,7 +1421,7 @@ struct FireParams
            // random_seed <= 0 seeds from the clock (a run that cannot be repeated)
        }
        keys_need("spotting.enable", sp.enable,
-                 {"spotting.I_B_min", "spotting.P_base", "spotting.terminal_velocity",
+                 {"spotting.I_B_min", "spotting.P_base", "spotting.launch_rate", "spotting.terminal_velocity",
                   "spotting.n_traj_steps", "spotting.spot_radius", "spotting.launch_from",
                   "spotting.front_band", "spotting.P_catch", "spotting.reentry_fuel_thresh",
                   "spotting.random_seed", "spotting.spotting_interval", "spotting.thermal_fuel_model",
@@ -1428,6 +1453,11 @@ struct FireParams
                 + std::to_string(cr.foliar_moisture));
        }
        nonneg("crown.wind_10m_kmh",      cr.wind_10m_kmh);
+       if (cr.enable && cr.ros_model != "cruz" && pp.contains("crown.wind_10m_kmh")) {
+           // only the Cruz rate takes a 10 m wind
+           amrex::Print() << "[FIRE] WARNING: erf.fire.crown.wind_10m_kmh is ignored with erf.fire.crown.ros_model = "
+                          << cr.ros_model << " (only the cruz rate reads it)\n";
+       }
        if (!cr.enable) {
            // a surface-only control deck keeps the canopy keys; say they are idle
            for (const char* k : {"crown.canopy_base_ht", "crown.canopy_bulk_den", "crown.canopy_depth",

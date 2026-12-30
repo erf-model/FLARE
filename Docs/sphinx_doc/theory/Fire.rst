@@ -390,7 +390,7 @@ Where each feature is exercised:
    * - Startup acceleration
      - canonical ``Fire_Behavior/Acceleration``; ``Unit_Tests/test_fire_acceleration.py``
    * - Ember spotting, crown fire
-     - canonical ``Fire_Behavior/Spotting``, ``Fire_Behavior/Crown_Fire``; ``FireCrownInputs``; gtests ``CrownFire``, ``CrownFront``; ``Unit_Tests/test_albini_spotting.py``, ``test_crown_fire.py``
+     - canonical ``Fire_Behavior/Spotting``, ``Fire_Behavior/Crown_Fire``; ``FireCrownInputs``, ``FireSpotLaunch``; gtests ``CrownFire``, ``CrownFront``, ``EmberDrift``, ``SpotLaunch``; ``Unit_Tests/test_albini_spotting.py``, ``test_crown_fire.py``
    * - Coupling modes, heat injection, smoke tracer
      - canonical ``Fire_Atmosphere_Coupling``; ``FirePrescribed``
    * - Additive source mode, open-fraction heat placement, fire heat with immersed-forcing buildings

@@ -3,9 +3,10 @@ FILE = inputs_base
 # The FARSITE row with crown fire, uninterrupted to 200 s. The crown
 # activation and remaining canopy load are checkpointed.
 erf.fire.coupling_type = "passive"
-# Crown fire on the FARSITE path with the canonical Crown_Fire canopy.
+# Crown fire on the FARSITE path; the canopy base is low (critical intensity
+# 59.6 kW/m) so the fire crowns and the crown state is live at the restart.
 erf.fire.crown.enable = true
-erf.fire.crown.canopy_base_ht = 5.0
+erf.fire.crown.canopy_base_ht = 0.5
 erf.fire.crown.canopy_bulk_den = 0.20
 erf.fire.crown.canopy_depth = 10.0
 erf.fire.crown.foliar_moisture = 1.00

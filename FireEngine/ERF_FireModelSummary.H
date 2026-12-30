@@ -265,6 +265,9 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
     if (fp.spotting.enable) {
         add("  spotting fuel system", "spotting.fuel_system", fp.spotting.fuel_system);
         add("  brands launched from", "spotting.launch_from", fp.spotting.launch_from);
+        add("  launch chance from", "spotting.launch_rate",
+            fp.spotting.launch_rate > 0 ? "launch_rate (brands per metre of fireline per second)"
+                                        : "P_base (per launch cell per pass)");
         add("  brands drift on", "spotting.drift_wind",
             fp.spotting.drift_wind == "frozen_uvw" ? std::string("frozen_uvw (the 3D GUST wind at their height, with w)")
             : fp.spotting.drift_wind == "frozen"   ? std::string("frozen (the 3D GUST wind at their height, u and v)")
@@ -275,8 +278,10 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
     if (fp.crown.enable) {
         add("  crown rate of spread", "crown.ros_model", fp.crown.ros_model);
         add("  rate follows the surface intensity", "crown.use_passive_blend", on_off(fp.crown.use_passive_blend));
-        add("  crown 10 m wind [km/h]", "crown.wind_10m_kmh",
-            fp.crown.wind_10m_kmh > 0.0 ? real_str(fp.crown.wind_10m_kmh) : std::string("0 (from the model wind)"));
+        if (fp.crown.ros_model == "cruz") {
+            add("  crown 10 m wind [km/h]", "crown.wind_10m_kmh",
+                fp.crown.wind_10m_kmh > 0.0 ? real_str(fp.crown.wind_10m_kmh) : std::string("0 (from the model wind)"));
+        }
     }
     add("Smoke", "smoke_enable", on_off(fp.smoke_enable));
     if (fp.smoke_enable) { add("  smoke heat from the fuel", "smoke_heat_from_fuel", on_off(fp.smoke_heat_from_fuel)); }
