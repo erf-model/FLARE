@@ -2,6 +2,7 @@
 // temperature (EN 1993-1-2), with the member design file.
 
 #include "ERF_MemberChecks.H"
+#include "ERF_PoleChecks.H"
 
 #include <algorithm>
 #include <cctype>
@@ -68,7 +69,7 @@ AngleProperties angle_properties (double b, double t)
 
 double effective_slenderness (MemberRole role, EndLoading ends, EndRestraint restraint, double s)
 {
-    if (role == MemberRole::Leg) { return s; }
+    if (role == MemberRole::Leg || role == MemberRole::Pole) { return s; }
     if (s <= 120.0) {
         switch (ends) {
             case EndLoading::Concentric: return s;
@@ -90,6 +91,7 @@ double slenderness_limit (MemberRole role)
         case MemberRole::Leg: return 150.0;
         case MemberRole::Bracing: return 200.0;
         case MemberRole::Redundant: return 250.0;
+        case MemberRole::Pole: return 0.0;   // none: ASCE/SEI 48 leaves a pole's stability to the analysis
     }
     return 200.0;
 }
@@ -183,10 +185,16 @@ std::vector<MemberCheck> check_members (const Frame& frame, const std::vector<Me
     const std::size_t nm = in.members.size();
     std::vector<double> length(nm, 0.0), tension(nm, 0.0), compression(nm, 0.0);
     std::vector<const FrameElement*> first(nm, nullptr);
+    // a pole's member is a beam: the forces at each end of its elements (local axes, z along the member)
+    std::vector<std::vector<PoleForces>> ends(nm);
     for (std::size_t e = 0; e < elems.size(); ++e) {
         const std::size_t m = elems[e].member;
         length[m] += elems[e].length;
         if (first[m] == nullptr) { first[m] = &elems[e]; }
+        if (designs[m].role == MemberRole::Pole) {
+            ends[m].push_back(PoleForces{-f[e][2], std::hypot(f[e][0], f[e][1]), std::hypot(f[e][3], f[e][4]), f[e][5]});
+            ends[m].push_back(PoleForces{f[e][8], std::hypot(f[e][6], f[e][7]), std::hypot(f[e][9], f[e][10]), f[e][11]});
+        }
         // the axial force at each end, tension positive: the force on the element along its local z at node_b, and against it at node_a
         for (const double n : {-f[e][2], f[e][8]}) {
             tension[m] = std::max(tension[m], n);
@@ -203,6 +211,10 @@ std::vector<MemberCheck> check_members (const Frame& frame, const std::vector<Me
         // the section's E at 20 C: the element's own is already reduced for the member's temperature
         const FrameSection* s = in.section(in.members[m].section, in.members[m].shape);
         const double t = theta.empty() ? 20.0 : theta[m];
+        if (designs[m].role == MemberRole::Pole) {
+            out.push_back(check_pole_member(designs[m], length[m], s->E, t, ends[m]));
+            continue;
+        }
         out.push_back(check_member(designs[m], length[m], p.A, r, s->E, t, tension[m], compression[m]));
     }
     return out;
@@ -255,6 +267,7 @@ const char* role_name (MemberRole role)
         case MemberRole::Leg: return "leg";
         case MemberRole::Bracing: return "bracing";
         case MemberRole::Redundant: return "redundant";
+        case MemberRole::Pole: return "pole";
     }
     return "bracing";
 }

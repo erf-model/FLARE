@@ -69,6 +69,7 @@ BreakDecision decide_break (ComponentKind kind, int index, const LineEnds& e)
         break;
     case ComponentKind::FootingUplift:
     case ComponentKind::FootingCompression:
+    case ComponentKind::FootingOverturning:
     case ComponentKind::Member:
         break;
     }

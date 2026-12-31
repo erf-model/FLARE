@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "ERF_MemberDrag.H"
+#include "ERF_PoleChecks.H"
 
 using amrex::Real;
 
@@ -19,12 +20,105 @@ bool non_negative (Real x) { return std::isfinite(x) && x >= 0.0; }
 
 Real TowerType::force_coefficient () const
 {
-    return drag_coefficient > 0.0 ? drag_coefficient : lattice_force_coefficient(solidity);
+    if (drag_coefficient > 0.0) { return drag_coefficient; }
+    return is_pole() ? static_cast<Real>(pole_shape_factor(pole_sides)) : lattice_force_coefficient(solidity);
+}
+
+std::string TowerType::validate_pole () const
+{
+    const std::string key = "conductors." + name + ".";
+    const std::string pole = " with " + key + "structure = pole";
+    if (!positive(base_width)) { return key + "base_width must be finite and positive (m; a pole's outside diameter at the ground)"; }
+    if (!(positive(top_width) && top_width <= base_width)) {
+        return key + "top_width must be finite, positive and at most base_width (m; a pole's outside diameter at the cross-arm)";
+    }
+    // the keys of a lattice tower, of a tower on four footings and of a tower that moves in one mode
+    const std::pair<const char*, bool> refused[] = {
+        {"solidity", solidity != 0.0}, {"arm_depth", arm_depth != 0.0}, {"weight", weight != 0.0}, {"leg_spacing", leg_spacing != 0.0},
+        {"allowable_uplift", allowable_uplift != 0.0}, {"allowable_compression", allowable_compression != 0.0},
+        {"frequency", frequency_given || frequency != 0.0}, {"foundation_rotational_stiffness", foundation_rotational_stiffness != 0.0},
+        {"foundation_lateral_stiffness", foundation_lateral_stiffness != 0.0}, {"frame_file", !frame_file.empty()},
+        {"member_file", !member_file.empty()}, {"frame_panels", frame_panels != 0}, {"leg_angle", !leg_angle.empty()},
+        {"brace_angle", !brace_angle.empty()}, {"bracing", !bracing.empty()}, {"angle_principal_axes", angle_axes_given},
+        {"diagonal_wind_factor", diagonal_given}};
+    for (const auto& kv : refused) {
+        if (kv.second) {
+            return key + kv.first + " is not given" + pole + ": the pole's frame is generated from base_width, top_width, "
+                   "pole_wall, pole_sides and arm_tube, and it stands on one foundation (allowable_overturning)";
+        }
+    }
+    if (!arm_outside_shaft) { return key + "arm_outside_shaft = false is not given" + pole + ": a pole's cross-arm is a tube outside its shaft"; }
+    if (!positive(pole_wall)) { return key + "pole_wall must be finite and positive" + pole + " (m; the shaft's wall thickness)"; }
+    if (!non_negative(pole_bend_radius)) { return key + "pole_bend_radius must be finite and >= 0 (m)"; }
+    for (const Real d : {top_width, base_width}) {
+        const PoleSection s{static_cast<double>(d), static_cast<double>(pole_wall), pole_sides, static_cast<double>(pole_bend_radius)};
+        const std::string err = s.validate(key + "pole_sides, pole_wall and pole_bend_radius: the shaft at a diameter of " + std::to_string(d) + " m");
+        if (!err.empty()) { return err; }
+        if (!pole_within_equations(s, static_cast<double>(yield()), pole_steel_modulus)) {
+            return key + "pole_wall is too thin for the shaft's diameter of " + std::to_string(d) + " m: ASCE/SEI 48-19's equations cover " +
+                   (pole_sides == 0 ? "a round tube up to D/t = 0.414 E/Fy" : "a polygon up to (w/t) sqrt(Fy/E) = 2.06 (8 sides), 2.20 (12) or 2.42 (16)");
+        }
+    }
+    if (arm_tube.size() != 2) { return key + "arm_tube needs two values" + pole + ", the round cross-arm's outside diameter and wall thickness (m)"; }
+    {
+        const PoleSection s{static_cast<double>(arm_tube[0]), static_cast<double>(arm_tube[1]), 0, 0.0};
+        const std::string err = s.validate(key + "arm_tube");
+        if (!err.empty()) { return err; }
+        if (!pole_within_equations(s, static_cast<double>(yield()), pole_steel_modulus)) {
+            return key + "arm_tube's wall is too thin for its diameter: ASCE/SEI 48-19's equations cover a round tube up to D/t = 0.414 E/Fy";
+        }
+    }
+    if (!(arm_tube[0] <= top_width)) { return key + "arm_tube's diameter must be at most top_width, the shaft it is fixed to (m)"; }
+    if (!(positive(arm_length) && arm_length > top_width)) {
+        return key + "arm_length must be finite and exceed top_width (m; the cross-arm from tip to tip, through the shaft)";
+    }
+    if (!non_negative(peak)) { return key + "peak must be finite and >= 0 (m)"; }
+    if (!non_negative(drag_coefficient)) { return key + "drag_coefficient must be finite and >= 0 (0: the shape factor of pole_sides)"; }
+    if (drag_coefficient == 0.0 && !(pole_shape_factor(pole_sides) > 0.0)) {
+        return key + "drag_coefficient is needed with " + key + "pole_sides = " + std::to_string(pole_sides) +
+               ": RUS Bulletin 1724E-204 gives a shape factor for round, 8-sided and 12-sided poles only";
+    }
+    if (segments < 1 || segments > 200) { return key + "segments must be in [1, 200]" + pole + " (the shaft's beam elements up to the cross-arm)"; }
+    // each beam has one section: a step of the diameter above 30 % of the top's leaves the stiffness some 2 % out
+    // and more (a single beam: the tip deflection 50 % out on a pole tapering to under half its base)
+    if (static_cast<double>(base_width - top_width) > 0.3 * static_cast<double>(top_width) * segments) {
+        return key + "segments = " + std::to_string(segments) + " is too few for the shaft's taper" + pole + ": the shaft is stepped, "
+               "one section per segment, and (base_width - top_width) / segments must be at most 0.3 top_width; give at least " +
+               std::to_string(static_cast<int>(std::ceil(static_cast<double>(base_width - top_width) / (0.3 * static_cast<double>(top_width)) - 1.0e-9))) +
+               " segments";
+    }
+    if (!std::isfinite(epsilon)) { return key + "epsilon must be finite"; }
+    if (epsilon_given && !(epsilon > 0.0)) {
+        return key + "epsilon must be positive (in units of the anchor level's dx; not given: conductors.epsilon)";
+    }
+    if (!non_negative(yield_strength)) { return key + "yield_strength must be finite and >= 0 (Pa; 0: 3.45e8)"; }
+    if (!(std::isfinite(steel_temperature) && steel_temperature > -273.15 && steel_temperature < 1200.0)) {
+        return key + "steel_temperature must be above -273.15 and below 1200 (C): the steel keeps no stiffness at 1200 C";
+    }
+    if (!(damping_ratio > 0.0 && damping_ratio < 1.0)) {
+        return key + "damping_ratio must be in (0, 1) for a frame (fraction of critical): without structural damping the "
+                     "members' drag makes its higher modes grow";
+    }
+    if (!non_negative(allowable_overturning)) { return key + "allowable_overturning must be finite and >= 0 (N m; 0: not checked)"; }
+    return std::string();
 }
 
 std::string TowerType::validate () const
 {
     const std::string key = "conductors." + name + ".";
+    if (!structure.empty() && structure != "lattice" && structure != "pole") {
+        return key + "structure must be lattice or pole, not '" + structure + "'";
+    }
+    if (is_pole()) { return validate_pole(); }
+    {
+        // a pole's keys on a lattice tower
+        const std::pair<const char*, bool> pole_keys[] = {
+            {"pole_wall", pole_wall != 0.0}, {"pole_sides", pole_sides != 0}, {"pole_bend_radius", pole_bend_radius != 0.0},
+            {"arm_tube", !arm_tube.empty()}, {"allowable_overturning", allowable_overturning != 0.0}};
+        for (const auto& kv : pole_keys) {
+            if (kv.second) { return key + kv.first + " needs " + key + "structure = pole (a tubular pole on one foundation)"; }
+        }
+    }
     if (!positive(base_width)) { return key + "base_width must be finite and positive (m)"; }
     if (!(positive(top_width) && top_width <= base_width)) { return key + "top_width must be finite, positive and at most base_width (m)"; }
     if (!(solidity > 0.0 && solidity < 1.0)) { return key + "solidity must be in (0, 1): the members' area over a face's outline"; }

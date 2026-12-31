@@ -30,6 +30,8 @@
 #include "ERF_Gusts.H"
 #include "ERF_IndexDefines.H"
 #include "ERF_LatticeFrame.H"
+#include "ERF_PoleChecks.H"
+#include "ERF_PoleFrame.H"
 #include "ERF_MoorDynInputWriter.H"
 #include "ERF_MoorDynSystem.H"
 
@@ -418,14 +420,19 @@ Conductors::set_ground (const MultiFab* z_phys_nd, const Geometry& geom, const s
     }
     if (!m_towers.empty()) {
         load_towers_with_lines();
-        Print() << "conductors: " << m_towers.size() << " lattice tower(s) loaded by the wind and the lines:\n";
+        Print() << "conductors: " << m_towers.size() << " tower(s) loaded by the wind and the lines:\n";
         for (std::size_t ti = 0; ti < m_towers.size(); ++ti) {
             const auto& t = m_towers[ti];
             const auto L = tower_foundation(ti);
             Print() << "  " << t.name() << " (" << t.type().name << ", cross-arm " << t.arm_height() << " m): still-air line pull "
                     << std::hypot(t.line_force()[0], t.line_force()[1]) << " N horizontal, " << -t.line_force()[2]
-                    << " N down; legs " << L.max_compression << " N compression, " << L.max_uplift << " N uplift at most"
-                    << (L.over_allowable ? ", already over an allowable" : "") << "\n";
+                    << " N down; ";
+            if (L.single_base) {
+                Print() << "a pole on one foundation, " << L.vertical << " N down and " << L.overturning << " N m overturning";
+            } else {
+                Print() << "legs " << L.max_compression << " N compression, " << L.max_uplift << " N uplift at most";
+            }
+            Print() << (L.over_allowable ? ", already over an allowable" : "") << "\n";
         }
         for (std::size_t t = 0; t < m_towers.size(); ++t) {
             if (const erf_towers::FrameTower* fr = frame_tower(t)) {
@@ -444,10 +451,16 @@ Conductors::set_ground (const MultiFab* z_phys_nd, const Geometry& geom, const s
                         slender += checks[m].slender ? 1 : 0;
                         thin += checks[m].thin ? 1 : 0;
                     }
-                    Print() << "    members (ASCE 10-15, in still air): utilisation " << checks[worst].utilisation << " at most, member "
-                            << checks[worst].member << " (" << erf_towers::role_name(checks[worst].role) << "); " << slender
-                            << " over their slenderness limit, " << thin << " with w/t over 25 (tower_" << m_towers[t].name()
-                            << "_members.csv)\n";
+                    if (m_towers[t].type().is_pole()) {
+                        Print() << "    members (ASCE/SEI 48-19, in still air): utilisation " << checks[worst].utilisation
+                                << " at most, member " << checks[worst].member << "; " << thin
+                                << " beyond the range of its equations (tower_" << m_towers[t].name() << "_members.csv)\n";
+                    } else {
+                        Print() << "    members (ASCE 10-15, in still air): utilisation " << checks[worst].utilisation << " at most, member "
+                                << checks[worst].member << " (" << erf_towers::role_name(checks[worst].role) << "); " << slender
+                                << " over their slenderness limit, " << thin << " with w/t over 25 (tower_" << m_towers[t].name()
+                                << "_members.csv)\n";
+                    }
                 }
                 continue;
             }
@@ -596,7 +609,7 @@ Conductors::build_towers ()
         }
         std::ostringstream fkey;
         fkey << type.name;
-        if (type.frame_panels > 0) { fkey << " " << std::llround(1000.0 * static_cast<double>(tw.arm_height())); }
+        if (type.frame_panels > 0 || type.is_pole()) { fkey << " " << std::llround(1000.0 * static_cast<double>(tw.arm_height())); }
         if (m_frames.count(fkey.str()) == 0) { m_frames[fkey.str()] = make_frame(tw); }
         const TowerFrame& tf = m_frames[fkey.str()];
         m_models.push_back(std::make_unique<erf_towers::FrameTower>(tw, tf.frame, CONST_GRAV, tf.designs, tf.source, tf.link_nodes,
@@ -646,6 +659,25 @@ Conductors::make_frame (const erf_towers::Tower& tw) const
             if (err.empty()) { err = erf_towers::match_designs(fin, designs, type.member_file); }
             if (!err.empty()) { Abort(mkey + ": " + err); }
         }
+    } else if (type.is_pole()) {
+        written = m_in.diagnostics_dir + "/frame_" + tw.name() + ".dat";
+        tf.source = "the pole generated for " + key + " (structure = pole, written to " + written + ")";
+        erf_towers::PoleSpec spec;
+        spec.base_diameter = static_cast<double>(type.base_width);
+        spec.top_diameter = static_cast<double>(type.top_width);
+        spec.wall = static_cast<double>(type.pole_wall);
+        spec.sides = type.pole_sides;
+        spec.bend_radius = static_cast<double>(type.pole_bend_radius);
+        spec.arm_height = static_cast<double>(tw.arm_height());
+        spec.arm_length = static_cast<double>(type.arm_length);
+        spec.arm_diameter = static_cast<double>(type.arm_tube[0]);
+        spec.arm_wall = static_cast<double>(type.arm_tube[1]);
+        spec.peak = static_cast<double>(type.peak);
+        spec.segments = type.segments;
+        spec.E = erf_towers::pole_steel_modulus;
+        spec.yield = static_cast<double>(type.yield());
+        err = erf_towers::pole_frame(spec, fin, designs, &load_joints);
+        if (!err.empty()) { err = "tower " + tw.name() + " (cross-arm " + std::to_string(spec.arm_height) + " m): " + err; }
     } else {
         written = m_in.diagnostics_dir + "/frame_" + tw.name() + ".dat";
         tf.source = "the frame generated for " + key + " (frame_panels = " + std::to_string(type.frame_panels) + ", written to " +
@@ -688,12 +720,14 @@ Conductors::make_frame (const erf_towers::Tower& tw) const
     // a generated frame is written out, to read or to run through SubDyn
     if (!written.empty() && ParallelDescriptor::IOProcessor()) {
         std::ostringstream title;
-        title << "Lattice tower generated by ERF for " << key << " with its cross-arm at " << tw.arm_height()
+        title << (type.is_pole() ? "Tubular pole" : "Lattice tower") << " generated by ERF for " << key << " with its cross-arm at " << tw.arm_height()
               << " m (tower-local axes: x along the line, y along the cross-arm, z up)";
         err = erf_towers::write_subdyn(fin, written, title.str());
         if (!err.empty()) { Abort(tf.source + ": " + err); }
         const std::string mfile = m_in.diagnostics_dir + "/frame_" + tw.name() + "_members.dat";
-        if (!erf_towers::write_member_designs(mfile, *tf.designs, "Member design data of " + written)) {
+        const bool wrote = type.is_pole() ? erf_towers::write_pole_designs(mfile, *tf.designs, "Member design data of " + written)
+                                          : erf_towers::write_member_designs(mfile, *tf.designs, "Member design data of " + written);
+        if (!wrote) {
             Abort(tf.source + ": cannot write '" + mfile + "'");
         }
     }
@@ -778,7 +812,8 @@ Conductors::build_tower_thermal ()
         m_member_axes.push_back(std::move(axes));
     }
     if (m_heated.empty()) {
-        Abort("conductors.thermal.towers = true needs a tower that bends as a frame (conductors.<type>.frame_file or frame_panels)");
+        Abort("conductors.thermal.towers = true needs a tower that bends as a frame (conductors.<type>.frame_file, frame_panels or "
+              "structure = pole)");
     }
     m_tower_thermal = std::make_unique<erf_conductors::TowerThermal>(names, sections, m_in.diagnostics_dir);
 }
@@ -1338,7 +1373,7 @@ Conductors::build_capacities ()
             }
         }
     }
-    m_cap_footing.assign(m_towers.size(), {{no_component, no_component}});
+    m_cap_footing.assign(m_towers.size(), {{no_component, no_component, no_component}});
     m_cap_member.assign(m_towers.size(), {});
     for (std::size_t t = 0; t < m_towers.size(); ++t) {
         const auto& type = m_towers[t].type();
@@ -1349,6 +1384,9 @@ Conductors::build_capacities ()
         if (type.allowable_compression > 0.0) {
             m_cap_footing[t][1] = m_cap.add(erf_conductors::ComponentKind::FootingCompression, n + "_footing_compression");
         }
+        if (type.allowable_overturning > 0.0) {
+            m_cap_footing[t][2] = m_cap.add(erf_conductors::ComponentKind::FootingOverturning, n + "_footing_overturning");
+        }
         const erf_towers::FrameTower* fr = frame_tower(t);
         if (fr && fr->has_member_checks()) {
             for (const auto& m : fr->frame().inputs().members) {
@@ -1358,17 +1396,20 @@ Conductors::build_capacities ()
     }
     if (m_in.capacity_check_start > Real(0.0) && m_cap.empty()) {
         Abort("conductors.capacity_check_start needs a capacity to check: a line's rated_breaking_strength, "
-              "insulator_rated_load or hardware_rated_load, a tower type's allowable_uplift or allowable_compression, "
+              "insulator_rated_load or hardware_rated_load, a tower type's allowable_uplift, allowable_compression or "
+              "allowable_overturning, "
               "or a frame tower's member design data");
     }
     if (m_in.capacity_check_interval > Real(0.0) && m_cap.empty()) {
         Abort("conductors.capacity_check_interval needs a capacity to check: a line's rated_breaking_strength, "
-              "insulator_rated_load or hardware_rated_load, a tower type's allowable_uplift or allowable_compression, "
+              "insulator_rated_load or hardware_rated_load, a tower type's allowable_uplift, allowable_compression or "
+              "allowable_overturning, "
               "or a frame tower's member design data");
     }
     if (m_in.failure_stop && m_cap.empty()) {
         Abort("conductors.failure_stop = true needs a capacity to check: a line's rated_breaking_strength, "
-              "insulator_rated_load or hardware_rated_load, a tower type's allowable_uplift or allowable_compression, "
+              "insulator_rated_load or hardware_rated_load, a tower type's allowable_uplift, allowable_compression or "
+              "allowable_overturning, "
               "or a frame tower's member design data");
     }
     if (m_in.failure_break) {
@@ -1381,11 +1422,12 @@ Conductors::build_capacities ()
         }
         bool tower_any = false;
         for (std::size_t t = 0; t < m_towers.size() && !tower_any; ++t) {
-            tower_any = m_cap_footing[t][0] != no_component || m_cap_footing[t][1] != no_component || !m_cap_member[t].empty();
+            tower_any = m_cap_footing[t][0] != no_component || m_cap_footing[t][1] != no_component ||
+                        m_cap_footing[t][2] != no_component || !m_cap_member[t].empty();
         }
         if (m_in.tower_release_on() && !tower_any) {
             Abort("conductors.tower_failure = release needs a tower's capacity to check: a tower type's allowable_uplift or "
-                  "allowable_compression, or a frame tower's member design data");
+                  "allowable_compression, a pole's allowable_overturning, or a frame tower's member design data");
         }
         if (!any && !(m_in.tower_release_on() && tower_any)) {
             Abort("conductors.failure_break = true needs a line's capacity to check: a line's rated_breaking_strength, "
@@ -1459,7 +1501,8 @@ Conductors::build_intensity ()
     if (!m_in.intensity_on()) { return; }
     if (m_cap.empty()) {
         Abort("conductors.intensity_measure = wind needs a capacity to check: a line's rated_breaking_strength, "
-              "insulator_rated_load or hardware_rated_load, a tower type's allowable_uplift or allowable_compression, "
+              "insulator_rated_load or hardware_rated_load, a tower type's allowable_uplift, allowable_compression or "
+              "allowable_overturning, "
               "or a frame tower's member design data");
     }
     const bool with_k = m_keqn && !m_in.has_prescribed_velocity;
@@ -1482,6 +1525,7 @@ Conductors::build_intensity ()
     for (std::size_t t = 0; t < m_towers.size(); ++t) {
         link(m_cap_footing[t][0], m_im_tower[t]);
         link(m_cap_footing[t][1], m_im_tower[t]);
+        link(m_cap_footing[t][2], m_im_tower[t]);
         for (const std::size_t id : m_cap_member[t]) { link(id, m_im_tower[t]); }
     }
     Print() << "conductors: the wind at " << m_in.intensity_height << " m above the ground, averaged over "
@@ -1567,7 +1611,13 @@ Conductors::check_line_capacities (std::size_t i, double t, std::vector<std::siz
     for (int k = 0; k < c.num_spans(); ++k) {
         // with conductors.thermal.strength_loss: the fraction of the rated strength the span's weakest node has left
         const double left = m_strength ? m_strength->span_remaining(i, k, m_lines) : 1.0;
-        record(m_cap_span[i][static_cast<std::size_t>(k)], static_cast<double>(c.max_tension(k)),
+        const std::size_t span_id = m_cap_span[i][static_cast<std::size_t>(k)];
+        if (left < 1.0 && span_id != no_component) {
+            // its console line says so (a line the model does not follow, or one not yet weakened, has its rated strength)
+            if (m_cap_lowered.size() <= span_id) { m_cap_lowered.resize(span_id + 1, 0); }
+            m_cap_lowered[span_id] = 1;
+        }
+        record(span_id, static_cast<double>(c.max_tension(k)),
                left * static_cast<double>(s.rated_breaking_strength));
     }
     for (int j = 0; j < c.num_insulators(); ++j) {
@@ -1594,7 +1644,7 @@ Conductors::check_tower_capacities (std::size_t tw, double t, std::vector<std::s
         if (id != no_component) { record_capacity(id, demand, capacity, t, fresh); }
     };
     const auto& type = m_towers[tw].type();
-    if (m_cap_footing[tw][0] != no_component || m_cap_footing[tw][1] != no_component) {
+    if (m_cap_footing[tw][0] != no_component || m_cap_footing[tw][1] != no_component || m_cap_footing[tw][2] != no_component) {
         erf_towers::FoundationLoad L;
         if (m_models[tw]) {
             L = tower_foundation(tw);
@@ -1608,6 +1658,7 @@ Conductors::check_tower_capacities (std::size_t tw, double t, std::vector<std::s
         }
         record(m_cap_footing[tw][0], static_cast<double>(L.max_uplift), static_cast<double>(type.allowable_uplift));
         record(m_cap_footing[tw][1], static_cast<double>(L.max_compression), static_cast<double>(type.allowable_compression));
+        record(m_cap_footing[tw][2], static_cast<double>(L.overturning), static_cast<double>(type.allowable_overturning));
     }
     if (!m_cap_member[tw].empty()) {
         const auto checks = member_checks(tw);
@@ -1621,8 +1672,18 @@ Conductors::check_tower_capacities (std::size_t tw, double t, std::vector<std::s
                       " has no design strength (its steel at 1200 C or above), so its capacity cannot be checked");
             }
             double demand = 0.0, capacity = 0.0;
-            erf_conductors::member_demand(checks[m].tension, checks[m].compression, checks[m].tension_capacity,
-                                          checks[m].compression_capacity, demand, capacity);
+            if (checks[m].role == erf_towers::MemberRole::Pole) {
+                // a pole's member is checked on combined stresses: its utilisation as a force, on its yield force
+                capacity = checks[m].tension_capacity;
+                demand = checks[m].utilisation * capacity;
+                if (!std::isfinite(demand)) {
+                    Abort("conductors: the stresses of member " + std::to_string(checks[m].member) + " of tower " + m_towers[tw].name() +
+                          " are not finite");
+                }
+            } else {
+                erf_conductors::member_demand(checks[m].tension, checks[m].compression, checks[m].tension_capacity,
+                                              checks[m].compression_capacity, demand, capacity);
+            }
             record(m_cap_member[tw][m], demand, capacity);
         }
     }
@@ -1658,9 +1719,14 @@ Conductors::report_failures (const std::vector<std::size_t>& fresh)
     constexpr std::size_t shown = 5;
     for (std::size_t i = 0; i < fresh.size() && i < shown; ++i) {
         const auto& c = m_cap.component(fresh[i]);
+        // every capacity is a force but a pole foundation's overturning moment
+        const char* unit = (c.kind == erf_conductors::ComponentKind::FootingOverturning) ? " N m" : " N";
         Print() << "conductors: CAPACITY EXCEEDED at t = " << std::setprecision(10) << c.first_time << " s: "
-                << erf_conductors::kind_name(c.kind) << " " << c.name << " demand " << c.first_demand << " N > capacity "
-                << c.first_capacity << " N (ratio " << c.first_demand / c.first_capacity << ")\n";
+                << erf_conductors::kind_name(c.kind) << " " << c.name << " demand " << c.first_demand << unit << " > capacity "
+                << c.first_capacity << unit << " (ratio " << c.first_demand / c.first_capacity << ")"
+                << ((fresh[i] < m_cap_lowered.size() && m_cap_lowered[fresh[i]] != 0)
+                        ? " [heated strength: conductors.thermal.strength_loss]" : "")
+                << "\n";
     }
     if (fresh.size() > shown) {
         Print() << "conductors: and " << fresh.size() - shown << " more component(s) first over their capacity in this step ("
@@ -1717,7 +1783,7 @@ Conductors::apply_breaks (const std::vector<std::size_t>& fresh, double t)
             if (!m_in.tower_release_on()) { continue; }
             std::size_t tw = m_towers.size();
             for (std::size_t k = 0; k < m_towers.size() && tw == m_towers.size(); ++k) {
-                if (m_cap_footing[k][0] == id || m_cap_footing[k][1] == id ||
+                if (m_cap_footing[k][0] == id || m_cap_footing[k][1] == id || m_cap_footing[k][2] == id ||
                     std::find(m_cap_member[k].begin(), m_cap_member[k].end(), id) != m_cap_member[k].end()) { tw = k; }
             }
             if (tw == m_towers.size() || m_tower_failures.failed(m_towers[tw].name())) { continue; }
@@ -2400,7 +2466,7 @@ Conductors::restore (const std::string& dir)
             // run; another of the tower's components still does at its own first exceedance
             for (std::size_t tw = 0; m_in.tower_release_on() && tw < m_towers.size(); ++tw) {
                 if (m_tower_failures.failed(m_towers[tw].name())) { continue; }
-                std::vector<std::size_t> ids{m_cap_footing[tw][0], m_cap_footing[tw][1]};
+                std::vector<std::size_t> ids{m_cap_footing[tw][0], m_cap_footing[tw][1], m_cap_footing[tw][2]};
                 ids.insert(ids.end(), m_cap_member[tw].begin(), m_cap_member[tw].end());
                 for (const std::size_t id : ids) {
                     if (id == no_component || !m_cap.component(id).exceeded) { continue; }
@@ -3754,12 +3820,12 @@ std::string coupling_converged (const std::vector<double>& F0, const std::vector
 std::string restart_mismatch (bool saved_tower_motion, bool towers_move, double saved_offset, double surface_offset)
 {
     if (towers_move && !saved_tower_motion) {
-        return "it holds no tower sway, but a tower type of conductors.tower_types moves (a frequency, frame_file or "
-               "frame_panels); the tower types must match the run being restarted";
+        return "it holds no tower sway, but a tower type of conductors.tower_types moves (a frequency, frame_file, "
+               "frame_panels or structure = pole); the tower types must match the run being restarted";
     }
     if (saved_tower_motion && !towers_move) {
-        return "it holds tower sway, but no tower type of conductors.tower_types moves (a frequency, frame_file or "
-               "frame_panels); the tower types must match the run being restarted";
+        return "it holds tower sway, but no tower type of conductors.tower_types moves (a frequency, frame_file, "
+               "frame_panels or structure = pole); the tower types must match the run being restarted";
     }
     if (std::isfinite(saved_offset) && std::abs(saved_offset - surface_offset) > 1.0e-12 * std::max(1.0, std::abs(surface_offset))) {
         return "conductors.surface_offset (" + std::to_string(surface_offset) + " m) differs from the checkpoint's (" +

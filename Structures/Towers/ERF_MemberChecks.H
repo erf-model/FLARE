@@ -41,7 +41,8 @@ AngleProperties angle_properties (double b, double t);
 enum class MemberRole {
     Leg,        //!< a main member bolted in both faces at its connections (the legs, the cross-arm's chords): KL/r = L/r, L/r <= 150
     Bracing,    //!< a member carrying load between the main members: KL/r from its end conditions, KL/r <= 200
-    Redundant   //!< a member bracing others, with no calculated load of its own: KL/r from its end conditions, KL/r <= 250
+    Redundant,  //!< a member bracing others, with no calculated load of its own: KL/r from its end conditions, KL/r <= 250
+    Pole        //!< a tubular pole's shaft or cross-arm: a beam checked in bending, axial force, shear and torsion (ERF_PoleChecks.H)
 };
 
 /** How a bracing or redundant member's ends are loaded, for L/r <= 120 (ASCE 10-15 curves 1 to 3). */
@@ -75,6 +76,11 @@ struct MemberDesign
     bool one_leg{true};                             //!< an angle bolted by one leg only: its tension stress is 0.9 Fy on the net area
     EndLoading ends{EndLoading::BothEccentric};
     EndRestraint restraint{EndRestraint::None};
+    double pole_diameter{0.0};                      //!< a pole member's outside diameter, across the flats of a polygon (m; 0: not a pole's)
+    double pole_diameter_top{0.0};                  //!< a tapered shaft segment's outside diameter at its upper end, the member's second end (m; 0: pole_diameter)
+    double pole_wall{0.0};                          //!< and its wall thickness (m)
+    int pole_sides{0};                              //!< 0: round; 8, 12 or 16: a regular polygon
+    double pole_bend_radius{0.0};                   //!< the inside bend radius at a polygon's corners (m)
 };
 
 /** The result of checking one member under one set of loads. */
@@ -171,7 +177,7 @@ std::string read_member_designs (const std::string& path, std::vector<MemberDesi
  */
 bool write_member_designs (const std::string& path, const std::vector<MemberDesign>& designs, const std::string& title);
 
-/** The word a member file uses for a role: leg, bracing or redundant. */
+/** The word a member file uses for a role: leg, bracing or redundant (pole: a generated pole's members, which no member file gives). */
 const char* role_name (MemberRole role);
 
 } // namespace erf_towers

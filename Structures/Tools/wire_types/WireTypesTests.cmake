@@ -11,7 +11,8 @@
 #   WireTypes_Table     the masses, areas, diameters and resistances of every row agree with each
 #                       other; a damaged table is refused
 #   WireTypes_Refused   every request out of range stops the tool, named; a stiffness or expansion
-#                       that no source gives is left out
+#                       that no source gives is left out; the strength-loss keys (strand diameter and
+#                       alloy, the aluminium's share: 1 for AAC and AAAC, 0 for ACSS, a comment for ACSR)
 #   WireTypes_Ratings   --ratings writes the same values as line_ratings.<wire>.*
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

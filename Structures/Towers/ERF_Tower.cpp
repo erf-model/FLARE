@@ -1,6 +1,7 @@
 // Tower: drag nodes, line loads and the foundation's reactions.
 
 #include "ERF_Tower.H"
+#include "ERF_PoleChecks.H"
 
 #include <algorithm>
 #include <array>
@@ -87,11 +88,13 @@ Tower::Tower (std::string name, const TowerType& type, const std::array<Real,3>&
     if (!(std::abs(across_norm - Real(1.0)) < Real(1.0e-4) && std::abs(m_across[2]) < Real(1.0e-4))) {
         amrex::Abort("Tower " + m_name + ": the cross-arm direction must be a horizontal unit vector");
     }
-    const Real phi = m_type.solidity;
+    // a pole's shaft is solid to the wind over its whole diameter, with its cross-section's shape factor, alike from every side
+    const bool pole = m_type.is_pole();
+    const Real phi = pole ? Real(1.0) : m_type.solidity;
     const Real cf = m_type.force_coefficient();
     // the shaft is a square lattice whose faces lie along the cross-arm and across it: wind along a diagonal
     // meets more of its members than wind normal to a face
-    const Real gain = m_type.diagonal_wind_factor ? lattice_diagonal_gain(phi) : Real(0.0);
+    const Real gain = (m_type.diagonal_wind_factor && !pole) ? lattice_diagonal_gain(phi) : Real(0.0);
     // the shaft up to the cross-arm, tapering, then the peak at the top width
     const int n = m_type.segments;
     const Real dz = m_arm_height / n;
@@ -119,6 +122,28 @@ Tower::Tower (std::string name, const TowerType& type, const std::array<Real,3>&
     const int na = TowerType::arm_segments;
     const bool outside = m_type.arm_outside_shaft;
     const std::string key = "conductors." + m_type.name + ".";
+    if (pole) {
+        // a round tube through the shaft at the cross-arm's height: its two parts outside the shaft, the tube's
+        // diameter deep all along, with a round section's shape factor (1.0, RUS Bulletin 1724E-204)
+        const Real inner = Real(0.5) * m_type.top_width;
+        const int nside = na / 2;
+        const Real da = (Real(0.5) * m_type.arm_length - inner) / nside;
+        const Real round = static_cast<Real>(pole_shape_factor(0));
+        for (const Real side : {Real(-1.0), Real(1.0)}) {
+            for (int i = 0; i < nside; ++i) {
+                // from one tip to the other
+                const int k = (side < 0.0) ? nside - 1 - i : i;
+                const Real s = side * (inner + (Real(k) + Real(0.5)) * da);
+                m_nodes.push_back(MemberNode{{{m_base[0] + s * m_across[0], m_base[1] + s * m_across[1], m_base[2] + m_arm_height}},
+                                             m_across, da, m_type.arm_face(), round});
+            }
+        }
+        m_force.assign(3 * m_nodes.size(), 0.0);
+        m_disp.assign(3 * m_nodes.size(), 0.0);
+        m_vel.assign(3 * m_nodes.size(), 0.0);
+        m_inertia.assign(3 * m_nodes.size(), 0.0);
+        return;
+    }
     const Real za = m_arm_height - (outside ? Real(0.5) * m_type.arm_face() : Real(0.0));
     if (!(za > Real(0.0))) {
         amrex::Abort("Tower " + m_name + ": the middle of the cross-arm's face lies " + std::to_string(-za) + " m below the base: " + key +

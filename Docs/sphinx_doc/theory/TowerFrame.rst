@@ -21,6 +21,9 @@ lines"); without either, towers use the one-mode tower (``ERF_TowerDynamics.H``,
 member is checked against its strength in tension and compression (section
 "Member checks", ASCE 10-15), and the steel can be set at a temperature that
 lowers its stiffness and strength (section "Steel at temperature", EN 1993-1-2).
+A type with ``conductors.<type>.structure = pole`` is a tubular steel pole on
+one foundation, on the same frame model; its members are checked in bending
+(section "Tubular steel poles", ASCE/SEI 48-19).
 
 Conventions
 -----------
@@ -419,6 +422,203 @@ against rotation, curves 4 to 6). ``b = t = 0`` marks a member that is not an
 angle. An angle's area must be within 10 % of its frame section's, so that the
 strength and the stiffness describe the same member.
 
+Tubular steel poles
+-------------------
+
+This section describes a tubular steel pole as a tower type
+(``conductors.<type>.structure = pole``; ``ERF_PoleFrame.H``, ``ERF_PoleChecks.H``).
+The pole uses the same frame model, loads, time integration and coupling as a
+lattice tower. Its frame, member checks, foundation, drag and heated section
+differ, as the paragraphs below describe.
+
+**Frame.** The shaft is a tube of constant wall thickness :math:`t` whose outside
+diameter :math:`D_o` (across the flats of a polygon) tapers linearly from
+``base_width`` at the ground to ``top_width`` at the cross-arm's height
+:math:`H`; above it the peak keeps ``top_width``. The shaft is cut into
+``segments`` beams of equal length. Each beam is prismatic and has the section
+at its mid-height,
+
+.. math::
+
+   D_{o,i} = D_b + (D_t - D_b)\,\frac{i - 1/2}{n}, \qquad i = 1, \dots, n ,
+
+with :math:`D_b` and :math:`D_t` the base and top diameters and :math:`n` the number
+of segments. A step of the diameter larger than 30 % of the top diameter is
+refused: :math:`(D_b - D_t)/n \le 0.3\,D_t`. The cross-arm is a round tube (``arm_tube``) from tip to tip through
+the shaft's top joint, with one joint between the shaft and each tip. The one
+support is the base centre, fixed in all six directions; soil flexibility and
+embedment are not modelled.
+
+**Sections.** A section's properties are those of a thin wall on its mid-line,
+with :math:`D = D_o - t` the mean diameter across the flats, :math:`n_s` the number
+of sides and :math:`\beta = \tan(\pi/n_s)`:
+
+.. math::
+
+   A = n_s \beta\, D t, \qquad
+   I = n_s \beta\, D^3 t \left(\frac{1}{8} + \frac{\beta^2}{24}\right), \qquad
+   J = \frac{n_s \beta\, D^3 t}{4}, \qquad
+   c = \frac{D_o}{2\cos(\pi/n_s)}, \qquad
+   w = \beta\,(D_o - 2t - 2 r_b) .
+
+:math:`A` is the area, :math:`I` the second moment about any axis through the
+centre, :math:`J` the torsion constant of the closed wall, :math:`c` the distance
+of the extreme fibre (a corner), :math:`w` the flat width between the bends and
+:math:`r_b` the inside bend radius (``pole_bend_radius``, at most :math:`4t`). A
+round tube has :math:`n_s\beta \to \pi` and :math:`c = D_o/2`. These expressions give the
+coefficients of ASCE/SEI 48-19 Appendix B to within 0.4 %. A round member uses the
+frame's circular section, whose second moment is that of the full annulus,
+:math:`(t/D)^2` above the mid-line value.
+
+**Permitted stresses.** ASCE/SEI 48-19 Section 5.2 limits the compressive
+stress on the wall, :math:`F_a`, by the wall's slenderness. For a polygon, with
+:math:`\lambda = (w/t)\sqrt{F_y/E}`:
+
+.. math::
+
+   F_a = \begin{cases} F_y, & \lambda \le \lambda_1, \\ c_1 F_y\,(1 - c_2 \lambda), & \lambda_1 < \lambda \le \lambda_2 , \end{cases}
+
+=====================================  =================  =================  ===========  ===========  ==================
+Section                                :math:`\lambda_1`  :math:`\lambda_2`  :math:`c_1`  :math:`c_2`  Equations
+=====================================  =================  =================  ===========  ===========  ==================
+8 sides, axial stress up to 6.9 MPa    1.53               2.06               1.42         0.194        (5.2-6), (5.2-7)
+8 sides above 6.9 MPa, and 12 sides    1.41               2.20               1.45         0.220        (5.2-8), (5.2-9)
+16 sides                               1.26               2.42               1.42         0.233        (5.2-10), (5.2-11)
+=====================================  =================  =================  ===========  ===========  ==================
+
+For a round tube, with :math:`F_a` the permitted compressive and :math:`F_b` the
+permitted bending stress (eqs 5.2-13 to 5.2-16):
+
+.. math::
+
+   F_a = \begin{cases} F_y, & D_o/t \le 0.131\,E/F_y, \\ 0.75 F_y + 0.0328\,E\,t/D_o, & \text{up to } 0.414\,E/F_y , \end{cases}
+   \qquad
+   F_b = \begin{cases} F_y, & D_o/t \le 0.207\,E/F_y, \\ 0.70 F_y + 0.0621\,E\,t/D_o, & \text{up to } 0.414\,E/F_y . \end{cases}
+
+:math:`F_y` is the yield strength and :math:`E` Young's modulus (200 GPa at 20 C).
+The inputs are refused when a section is beyond :math:`\lambda_2` or
+:math:`0.414\,E/F_y` at 20 C (an octagon against 2.06). Between 100 C and about
+850 C heating lowers :math:`E` faster than :math:`F_y` (most at 700 C, where
+:math:`\lambda` is 1.33 times and :math:`E/F_y` 0.57 times its cold value), which can
+carry a section past the limit during a run. The check then continues with the
+commentary's elastic stress :math:`3.62\,E/(w/t)^2` for a polygon. For a round
+tube it continues with the value at the limit, :math:`0.829\,F_y` for
+:math:`F_a` and :math:`0.85\,F_y` for :math:`F_b`, times
+:math:`0.414\,(E/F_y)/(D_o/t)`, so that it falls as :math:`E\,t/D_o`. The member is
+flagged (``thin`` in ``tower_<tower>_members.csv``). The standard gives no
+tested equation in that range. An octagon's :math:`F_a` steps down by up to
+:math:`0.06\,F_y` as its axial stress passes 6.9 MPa; that step is the
+standard's.
+
+**Checks.** At each end of each beam the frame gives the axial force :math:`P`
+(tension positive), the resultant bending moment :math:`M`, the resultant shear
+:math:`V` and the torque :math:`T`. The stresses are
+
+.. math::
+
+   f_a = \frac{P}{A}, \qquad f_b = \frac{M c}{I}, \qquad
+   \tau_v = V\,\frac{Q}{I\,2t}, \qquad \tau_t = \frac{|T|\,D_o}{2J} ,
+
+with :math:`Q = t D^2 (2 + \beta^2)/4` the first moment of half the wall
+(:math:`\tau_v = 2V/A` for a round tube), and :math:`\tau = \tau_v + \tau_t`. The
+utilisation is the largest of three ratios, each the standard's combined
+stress (eqs 5.2-20 and 5.2-21) over the permitted stress at one point:
+
+.. math::
+
+   u = \max\left[
+   \frac{\sqrt{\max(f_b - f_a, 0)^2 + 3\tau^2}}{F_c},\;
+   \frac{\sqrt{\max(f_b + f_a, 0)^2 + 3\tau^2}}{F_y},\;
+   \frac{\sqrt{f_a^2 + 3\tau^2}}{F_n} \right] .
+
+The first is at the compression fibre, with :math:`F_c = F_a` for a polygon and
+:math:`F_b` for a round tube (:math:`F_y` when the axial tension keeps that fibre
+out of compression); the second at the tension fibre (eq. 5.2-17); the third at
+the neutral axis, with :math:`F_n = F_a` when the member bends or is in
+compression and :math:`F_y` in pure tension. A round tube in compression is also
+held to :math:`|f_a|/F_a + f_b/F_b \le 1` (eq. 5.2-12). A utilisation of 1 is at
+the limit. The strengths are nominal and the loads those computed, without
+load factors.
+
+The frame gives :math:`V` and :math:`M` as magnitudes, without the angle between
+them. The flexural shear is largest on the neutral axis of the shear, which is
+the extreme fibre of the bending when the two are at right angles. Each point
+is therefore checked with the full shear. This bounds the standard's check at
+every point of the wall for any directions; it is high by at most
+:math:`\sqrt{2}`, where :math:`\sqrt{3}\,\tau_v = f_b`, and by about
+:math:`D/(2h)` at the base of a shaft of height :math:`h`.
+
+The stresses at a shaft segment's lower end are found on the segment's
+mid-height section, which is narrower than the shaft there. Those at its upper
+end are found on the shaft's diameter at that end
+(``DoTop`` in ``frame_<tower>_members.dat``).
+
+**Why a utilisation and not a force.** A beam has no single strength in
+newtons. The capacity record therefore lists a pole member with the capacity
+:math:`F_y A` and the demand :math:`u\,F_y A`, so that demand over capacity is the
+utilisation.
+
+**Foundation.** The one foundation carries the base shear, the vertical load
+(the pole's weight plus the downward part of the loads) and the overturning
+moment about the base centre. ``allowable_overturning`` is the capacity of the
+component ``<tower>_footing_overturning``.
+
+**Drag.** The shaft is solid to the wind over its diameter: a drag node's width
+is :math:`D_o` at its height (across the flats of a polygon; the width across
+its corners is 3.5 % larger for 12 sides and 8.2 % for 8) and its coefficient the shape factor of the
+cross-section, 1.0 for a round or 12-sided shaft and 1.4 for an 8-sided one
+(RUS Bulletin 1724E-204), or ``drag_coefficient``. A 16-sided shaft needs
+``drag_coefficient``. The cross-arm carries drag on its two parts outside the
+shaft, with its tube's diameter and the factor 1.0. The lattice's
+``diagonal_wind_factor`` does not apply.
+
+**Heating.** A tube exchanges heat over its outside perimeter :math:`n_s\beta D_o`
+and intercepts the fire over its mean projected width, that perimeter over
+:math:`\pi` (:math:`D_o` for a round tube); its area is :math:`A` above. The
+section factor is close to :math:`1/t`, so a pole heats more slowly than the angles
+of a lattice tower of the same wall thickness, which are exposed on both faces.
+
+**Limits.**
+
+- The analysis is linear. ASCE/SEI 48-19 Section 4.4.1 asks for a geometrically
+  nonlinear analysis; the second-order (P-delta) moment is not included. The
+  worked example of RUS Bulletin 1724E-205 approximates it as 140 ft-kips beside
+  a first-order groundline moment of 1444 ft-kips, about 10 %.
+- The pole's buckling as a column is not checked. Its buckling load and the
+  missing second-order moment scale with the steel's modulus: a heated pole
+  loses stiffness as :math:`k_E` (0.31 at 600 C, 0.13 at 700 C) and can pass
+  every stress check while close to that load.
+- A stepped shaft with :math:`n` segments has the section at each segment's
+  mid-height; the base segment's check uses the moment at the ground on a section
+  :math:`(D_b - D_t)/(2n)` narrower than the base. With the default of 10 segments
+  the tip deflection and first frequency of a pole tapering from 0.9 m to 0.4 m
+  are within 0.5 % of the tapered shaft's; with 5 segments within 2 %.
+- A member has one steel temperature. A fire on one side of a wide tube heats
+  the facing wall much more than the far one, since conduction round the wall
+  takes hours; the model spreads the absorbed heat over the whole wall.
+- One cross-arm, at one height, and one shaft: H-frames, several arms, davit
+  arms, guys, slip joints and base plates are not modelled.
+- A load is tied to the two end joints of the member nearest to it. Its moment
+  about the line of those joints (a load off the shaft's and the cross-arm's
+  axes, such as another line's attachment) goes to the same joints as a
+  moment, so the frame carries the whole load; the stresses inside that member
+  between the joints and the load's point are not resolved.
+- The reduction of strength with temperature is that of the steel's yield
+  strength and modulus (EN 1993-1-2 Table 3.1). ASCE/SEI 48-19 has no rule for
+  heated steel.
+
+**Restart.** A checkpoint holds the frame's motion, not the pole's inputs. A
+restart must keep ``structure`` and the pole's diameters, wall, sides, bend
+radius, arm tube and segments.
+
+**Sources.** ASCE/SEI 48-19, *Design of Steel Transmission Pole Structures*,
+American Society of Civil Engineers, 2020, ISBN 978-0-7844-1507-8 (Section 5.2,
+its commentary and Appendix B). RUS Bulletin 1724E-204, *Guide Specifications
+for Steel Single Pole and H-Frame Structures*, and RUS Bulletin 1724E-205,
+*Design Guide: Embedment Depths for Concrete and Steel Poles*, U.S. Department of
+Agriculture, Rural Utilities Service (the shape factors and the worked example).
+With thanks to ASCE and to the Rural Utilities Service.
+
 Steel at temperature
 --------------------
 
@@ -463,7 +663,10 @@ the frame itself writes nothing).
 - ``tower_<tower>_members.csv``: per member its role, joints, temperature, length,
   :math:`r`, :math:`L/r`, :math:`KL/r` and its limit, :math:`w/t`, :math:`F_y` and :math:`E` at
   its temperature, :math:`F_a`, its tensile and compressive strengths and the two
-  flags.
+  flags. For a pole's member, ``w_t`` is :math:`w/t` of a polygon or :math:`D_o/t` of
+  a round tube, the slenderness limit is 0 (none), the strengths are :math:`F_y A`
+  and :math:`F_a A`, and ``thin`` marks a section beyond the range of ASCE/SEI
+  48-19's equations.
 - ``tower_<tower>_frame.dat``, every ``node_output_int`` steps: the frame nodes'
   displacements (frame axes, from where the frame stands under its weight at its
   first temperature) and the members' utilisations; its header lists the nodes'
@@ -506,7 +709,8 @@ Verification
 This section lists what the unit tests ``DirectionCosines``, ``BeamElement``,
 ``Frame``, ``BeamMass``, ``FrameModes``, ``FrameDynamics``, ``RigidBodyMass``,
 ``FrameSubDyn``, ``FrameTower``, ``RigidLink``, ``LatticeFrame``,
-``MemberChecks`` and ``HeatedFrame`` (``Structures/Tests/Unit``) compare with.
+``MemberChecks``, ``HeatedFrame``, ``PoleChecks``, ``PoleFrame`` and ``PoleTower``
+(``Structures/Tests/Unit``) compare with.
 
 - Beam theory, exact for these elements at the nodes, with one and five elements
   per member: a cantilever's tip deflection :math:`PL^3/(3EI)` (plus
@@ -566,6 +770,16 @@ This section lists what the unit tests ``DirectionCosines``, ``BeamElement``,
   axial force; the member file's round trip and its refusals. A frame tower's
   checks equal those of the frame's static solution, at rest before its first
   step and settled under steady loads.
+- Tubular poles: the section coefficients ASCE/SEI 48-19 prints in Appendix B
+  (to 0.4 %); :math:`F_a` and :math:`F_b` at chosen slenderness on every branch of
+  Section 5.2, the octagon's change of curve at 6.9 MPa and the range limits; hand
+  values of the utilisation in bending, tension, compression, shear and torsion,
+  cold and at 500 C; a stepped cantilever's tip deflection, the sum over its
+  segments of :math:`\int (L - z)^2/(E I_i)\,dz`; the groundline shear of 16.99 kips
+  and moment of 1373 ft-kips of RUS Bulletin 1724E-205 Example 1 from its seven
+  wire loads, and its 1.70 kips and 71 ft-kips of wind on the pole at 10 psf; one
+  foundation under the whole weight; the refusals of lattice-only keys. The case
+  ``Tests/test_files/Conductors_SteelPole`` checks a pole in a run.
 - Steel at temperature: a frame at a uniform 600 C moves :math:`1/k_E` as far under
   the same loads and gravity, with the same member forces; a tower heated while
   settled keeps its place, rings at :math:`\sqrt{k_E}` times its frequency and

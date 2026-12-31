@@ -389,6 +389,40 @@ class Refused(unittest.TestCase):
         self.assertEqual((k["absorptivity"], k["emissivity"]), ([0.8], [0.7]))
         self.assertNotIn("current", keys(out))
 
+    def test_the_strength_loss_keys(self):
+        # the aluminium strands of two 26/7 ACSR sizes: 4.44 mm (Drake) and 2.89 mm (Linnet)
+        for key, mm in (("ACSR/Drake", 4.44), ("ACSR/Linnet", 2.89)):
+            k = keys(run("--type", key, "--line", "L1")[1])
+            self.assertAlmostEqual(1.0e3 * k["strand_diameter"][0], mm, delta=0.01, msg=key)
+        note = "# conductors.L1.aluminum_strength_fraction: needed with conductors.thermal.strength_loss"
+        for key, r in wt.load().items():
+            out = run("--type", key, "--line", "L1")[1]
+            k = keys(out)
+            family = r["family"]
+            # the share: 1 without a steel core, 0 for ACSS (not followed), not guessed for ACSR
+            self.assertEqual(k.get("aluminum_strength_fraction"), {"AAC": [1.0], "AAAC": [1.0], "ACSS": [0.0]}.get(family), key)
+            self.assertEqual(note in out, family == "ACSR", key)
+            if family == "ACSS":
+                self.assertNotIn("strand_diameter", k, key)
+                self.assertNotIn("strand_alloy", k, key)
+                self.assertIn("annealed aluminium: the catalog strength already has it", out, key)
+                continue
+            self.assertEqual(k["strand_alloy"], [6201.0] if family == "AAAC" else [1350.0], key)
+            # the strands fill the aluminium area, and the diameter is inside FLARE's range for the key
+            d = k["strand_diameter"][0]
+            strands = int(r["stranding"].split("/")[0])
+            self.assertAlmostEqual(strands * math.pi * d ** 2 / 4.0, float(r["aluminum_area_in2"]) * 0.0254 ** 2,
+                                   delta=5.0e-4 * float(r["aluminum_area_in2"]) * 0.0254 ** 2, msg=key)
+            self.assertTrue(1.0e-3 <= d <= 6.0e-3, (key, d))
+            # the keys follow the rated strength, which they lower
+            names = [x.split("=")[0].strip() for x in out.splitlines() if not x.startswith("#")]
+            self.assertEqual(names.index("conductors.L1.strand_diameter"), names.index("conductors.L1.rated_breaking_strength") + 1, key)
+        # a strand outside the model's range is written as a comment, not as a value
+        row = dict(wt.load()["AAC/Tulip"], stranding="3")
+        text = "\n".join(wt.deck("AAC/Tulip", row, "L1", 0.5, 0.5))
+        self.assertNotIn("strand_diameter", keys(text))
+        self.assertIn("# conductors.L1.strand_diameter: needed with conductors.thermal.strength_loss; the table gives 8.51 mm", text)
+
     def test_a_limit_above_100_C_names_its_resistance(self):
         for key, limit, hot, says in (("ACSS/Drake", "200", (), "--hot writes the catalog's value at 200 C"),
                                       ("ACSR/Drake", "101", (), "the catalog gives no value at 200 C"),

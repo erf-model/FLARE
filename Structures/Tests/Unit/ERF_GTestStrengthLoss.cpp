@@ -28,6 +28,11 @@
 // TheInputsAreReadAndTheMissingOnesNamed: conductors.thermal.strength_loss selects the model; strand_diameter and
 //     aluminum_strength_fraction are needed, strand_alloy and draw_rod_diameter are read, and a run with no rated
 //     strength at all is refused.
+// ALineWithAShareOfZeroIsLeftOut: aluminum_strength_fraction = 0 on one of two lines (a steel wire, ACSS): the line
+//     needs no strand_diameter, is named at start-up as not followed, keeps a fraction of 1 at 600 C, has no rows in
+//     the log, and its other keys are named as not used; a restart that follows it again starts it without loss, and
+//     one that leaves a followed line out returns it to its rated strength. Every line with a rated strength at 0 is
+//     refused by name, and a followed line's data with a share of 0 are refused.
 // ASpanTakesItsWeakestNodeAndTheLogHoldsIt: on the stub, a two-span line with one hotter node per span: each span's
 //     fraction is that node's, the insulator-free line's other nodes lose less, the log's rows hold the fraction, the
 //     aluminium's loss, the node and its temperature, and a line without a rated strength has no rows and no loss;
@@ -320,7 +325,8 @@ TEST(StrengthLoss, EveryKeyIsRangeChecked)
             EXPECT_NE(with([bad] (StrengthLossProps& p) { p.strand_diameter = bad; }).find("conductors.S1.strand_diameter must be in [0.001, 0.006] m"), std::string::npos) << bad;
         }
         for (const double bad : {0.0, -0.1, 1.0001, nan, inf}) {
-            EXPECT_NE(with([bad] (StrengthLossProps& p) { p.aluminum_strength_fraction = bad; }).find("conductors.S1.aluminum_strength_fraction must be in (0, 1]"),
+            // (0 with on = true is a followed line without aluminium: refused; the inputs turn a share of 0 into a line not followed)
+            EXPECT_NE(with([bad] (StrengthLossProps& p) { p.aluminum_strength_fraction = bad; }).find("conductors.S1.aluminum_strength_fraction must be in [0, 1]"),
                       std::string::npos) << bad;
         }
         EXPECT_EQ(with([] (StrengthLossProps& p) { p.strand_diameter = 1.0e-3; p.draw_rod_diameter = 5.0e-3; }), "");
@@ -348,7 +354,7 @@ TEST(StrengthLoss, EveryKeyIsRangeChecked)
     p = drake();
     p.aluminum_strength_fraction = 1.5;
     const std::string msg = erf_gtest::abort_message([&] { StrengthLoss bad(StrengthLossModel::Morgan, {"S1"}, std::vector<StrengthLossProps>{p}, "."); });
-    EXPECT_NE(msg.find("conductors.S1.aluminum_strength_fraction must be in (0, 1]"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("conductors.S1.aluminum_strength_fraction must be in [0, 1]"), std::string::npos) << msg;
 }
 
 TEST(StrengthLoss, TheInputsAreReadAndTheMissingOnesNamed)
@@ -381,17 +387,23 @@ TEST(StrengthLoss, TheInputsAreReadAndTheMissingOnesNamed)
     // no line has a rated strength
     msg = make(StrengthLossModel::Morgan, {false, false}).first;
     EXPECT_NE(msg.find("conductors.thermal.strength_loss = morgan needs a line with a rated_breaking_strength"), std::string::npos) << msg;
-    // the two keys without a default
+    // the two keys without a default: the aluminium's share first (0 leaves the line out), then the strand
     msg = make(StrengthLossModel::Morgan, {true, false}).first;
-    EXPECT_NE(msg.find("conductors.La.strand_diameter is needed with conductors.thermal.strength_loss"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("conductors.La.aluminum_strength_fraction is needed with conductors.thermal.strength_loss"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("0 for a conductor whose strength the model does not follow, such as a steel wire or ACSS"), std::string::npos) << msg;
     pa.add("strand_diameter", 4.44e-3);
     msg = make(StrengthLossModel::Morgan, {true, false}).first;
     EXPECT_NE(msg.find("conductors.La.aluminum_strength_fraction is needed with conductors.thermal.strength_loss"), std::string::npos) << msg;
+    pa.remove("strand_diameter");
     pa.add("aluminum_strength_fraction", 0.55);
+    msg = make(StrengthLossModel::Morgan, {true, false}).first;
+    EXPECT_NE(msg.find("conductors.La.strand_diameter is needed with conductors.thermal.strength_loss"), std::string::npos) << msg;
+    pa.add("strand_diameter", 4.44e-3);
     auto made = make(StrengthLossModel::Morgan, {true, false});
     EXPECT_EQ(made.first, "");
     EXPECT_NE(made.second.find("strength lost to heating by Morgan (1979) on La (1350 strands of 4.44 mm, 55 % of the rated strength"), std::string::npos) << made.second;
     EXPECT_EQ(made.second.find("Lb ("), std::string::npos) << "Lb has no rated strength";
+    EXPECT_EQ(made.second.find("not followed"), std::string::npos) << "no line has a share of 0";
     // a strand above 3.5 mm without its rod is named: the default is the 9.5 mm rod
     EXPECT_NE(made.second.find("conductors.La.draw_rod_diameter is not given: the strands of 4.44 mm are taken as drawn from 9.5 mm rod"), std::string::npos) << made.second;
     // the line that is not followed names the keys it does not use
@@ -437,6 +449,118 @@ TEST(StrengthLoss, TheInputsAreReadAndTheMissingOnesNamed)
     for (const char* k : {"strand_diameter", "aluminum_strength_fraction"}) { pa.remove(k); pb.remove(k); }
     pb.remove("draw_rod_diameter");
     pt.remove("strength_loss");
+}
+
+TEST(StrengthLoss, ALineWithAShareOfZeroIsLeftOut)
+{
+    amrex::ParmParse pa("conductors.Xa"), pb("conductors.Xb");
+    // ParmParse is global to the test binary: this test's keys go when it ends, also at an ASSERT that returns early
+    struct Cleanup {
+        ~Cleanup ()
+        {
+            amrex::ParmParse a("conductors.Xa"), b("conductors.Xb");
+            for (const char* k : {"strand_diameter", "aluminum_strength_fraction", "strand_alloy", "draw_rod_diameter"}) { a.remove(k); b.remove(k); }
+        }
+    } cleanup;
+    const ConductorInputs in = inputs_in("left_out");
+    std::vector<std::unique_ptr<ConductorLine>> lines;
+    lines.push_back(two_spans("Xa", in));
+    lines.push_back(two_spans("Xb", in));
+    const unsigned nn = lines[0]->num_nodes();
+    const std::vector<std::string> names{"Xa", "Xb"};
+    auto make = [&] (const std::vector<bool>& on) {
+        std::string out;
+        const std::string err = erf_gtest::abort_message([&] {
+            ::testing::internal::CaptureStdout();
+            try { StrengthLoss s(StrengthLossModel::Morgan, names, on, in.diagnostics_dir); } catch (...) { ::testing::internal::GetCapturedStdout(); throw; }
+            out = ::testing::internal::GetCapturedStdout();
+        });
+        return std::make_pair(err, out);
+    };
+    // Xa is followed; Xb has a rated strength and a share of 0, and no strand_diameter
+    pa.add("strand_diameter", 4.44e-3);
+    pa.add("aluminum_strength_fraction", 0.6);
+    pb.add("aluminum_strength_fraction", 0.0);
+    auto made = make({true, true});
+    EXPECT_EQ(made.first, "");
+    EXPECT_NE(made.second.find("on Xa (1350 strands of 4.44 mm, 60 % of the rated strength"), std::string::npos) << made.second;
+    EXPECT_NE(made.second.find("; not followed (aluminum_strength_fraction = 0, rated strength kept): Xb; each span's capacity"), std::string::npos) << made.second;
+    EXPECT_EQ(made.second.find("Xb ("), std::string::npos) << made.second;
+    EXPECT_EQ(made.second.find("WARNING"), std::string::npos) << made.second;
+    // the keys such a line does not use are named
+    pb.add("strand_diameter", 3.0e-3);
+    pb.add("strand_alloy", std::string("6201"));
+    pb.add("draw_rod_diameter", 12.7e-3);
+    made = make({true, true});
+    EXPECT_EQ(made.first, "");
+    for (const char* k : {"strand_diameter", "strand_alloy", "draw_rod_diameter"}) {
+        EXPECT_NE(made.second.find(std::string("WARNING conductors.Xb.") + k + " is not used: conductors.Xb.aluminum_strength_fraction = 0, so the line's "
+                                   "strength is not followed"), std::string::npos) << made.second;
+        pb.remove(k);
+    }
+    {
+        ::testing::internal::CaptureStdout();
+        StrengthLoss sl(StrengthLossModel::Morgan, names, std::vector<bool>{true, true}, in.diagnostics_dir);
+        ::testing::internal::GetCapturedStdout();
+        EXPECT_TRUE(sl.props(0).on);
+        EXPECT_FALSE(sl.props(0).exempt);
+        EXPECT_FALSE(sl.props(1).on);
+        EXPECT_TRUE(sl.props(1).exempt);
+        // 6 min with Xa at 220 C and Xb at 600 C: Xb keeps its rated strength, and no note names it
+        const std::vector<std::vector<double>> T{std::vector<double>(nn, 220.0), std::vector<double>(nn, 600.0)};
+        ::testing::internal::CaptureStdout();
+        for (int n = 0; n < 360; ++n) { sl.advance(n * 1.0, 1.0, lines, T, n == 359); }
+        const std::string notes = ::testing::internal::GetCapturedStdout();
+        EXPECT_EQ(notes.find("Xb"), std::string::npos) << notes;
+        EXPECT_NEAR(sl.span_remaining(0, 0, lines), 1.0 - 0.6 * 0.115434084875705, 1e-11);
+        for (int k = 0; k < lines[1]->num_spans(); ++k) { EXPECT_EQ(sl.span_remaining(1, k, lines), 1.0) << k; }
+        for (unsigned m = 0; m < nn; ++m) { EXPECT_EQ(sl.aluminium_remaining(1, m), 1.0) << m; }
+        // the log has Xa's rows only
+        std::ifstream log(sl.log_file());
+        ASSERT_TRUE(log.good());
+        std::stringstream all;
+        all << log.rdbuf();
+        EXPECT_NE(all.str().find(" Xa "), std::string::npos);
+        EXPECT_EQ(all.str().find("Xb"), std::string::npos) << all.str();
+
+        // a restart from this checkpoint that follows Xb: Xb starts without loss, and the run says so
+        const std::string chk = (scratch() / "chk_left_out").string();
+        std::filesystem::remove_all(chk);
+        std::filesystem::create_directories(chk);
+        sl.write_checkpoint(chk);
+        StrengthLoss both(StrengthLossModel::Morgan, names, std::vector<StrengthLossProps>{drake(0.6), drake(1.0)}, in.diagnostics_dir);
+        ::testing::internal::CaptureStdout();
+        both.restore(chk, lines);
+        const std::string said = ::testing::internal::GetCapturedStdout();
+        EXPECT_NE(said.find("the checkpoint holds no strength for line Xb; its spans start the restart at their rated_breaking_strength"),
+                  std::string::npos) << said;
+        EXPECT_EQ(both.aluminium_remaining(0, 3), sl.aluminium_remaining(0, 3));
+        EXPECT_EQ(both.aluminium_remaining(1, 3), 1.0);
+        // and the reverse: both followed in the checkpoint, Xb left out on the restart
+        both.advance(360.0, 360.0, lines, T, false);
+        EXPECT_LT(both.span_remaining(1, 0, lines), 0.5);
+        both.write_checkpoint(chk);
+        StrengthLossProps left_out;
+        left_out.exempt = true;
+        StrengthLoss one(StrengthLossModel::Morgan, names, std::vector<StrengthLossProps>{drake(0.6), left_out}, in.diagnostics_dir);
+        ::testing::internal::CaptureStdout();
+        one.restore(chk, lines);
+        EXPECT_EQ(::testing::internal::GetCapturedStdout(), "");
+        EXPECT_EQ(one.aluminium_remaining(0, 3), both.aluminium_remaining(0, 3));
+        EXPECT_EQ(one.span_remaining(1, 0, lines), 1.0);
+    }
+    // every line with a rated strength has a share of 0: nothing to follow
+    const std::string nothing = "conductors.thermal.strength_loss = morgan: every line with a rated_breaking_strength has "
+                                "aluminum_strength_fraction = 0, so the model has nothing to follow";
+    EXPECT_NE(make({false, true}).first.find(nothing), std::string::npos);
+    pa.remove("aluminum_strength_fraction");
+    pa.add("aluminum_strength_fraction", 0.0);
+    made = make({true, true});
+    EXPECT_NE(made.first.find(nothing), std::string::npos) << made.first;
+    // a followed line's data with a share of 0 are refused
+    StrengthLossProps p = drake(0.0);
+    const std::string msg = erf_gtest::abort_message([&] { StrengthLoss bad(StrengthLossModel::Morgan, {"Xa"}, std::vector<StrengthLossProps>{p}, "."); });
+    EXPECT_NE(msg.find("conductors.Xa.aluminum_strength_fraction must be in [0, 1]"), std::string::npos) << msg;
 }
 
 TEST(StrengthLoss, ASpanTakesItsWeakestNodeAndTheLogHoldsIt)

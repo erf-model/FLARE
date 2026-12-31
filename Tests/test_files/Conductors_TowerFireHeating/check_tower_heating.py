@@ -13,7 +13,9 @@ SubDyn file, and frame_<tower>_members.dat, the members' angles), with no code s
    steel's enthalpy (EN 1993-1-2 section 3.4.1.2, integrated here numerically) against convection, radiation to
    surroundings at the air's temperature (the still air keeps the first step's, so conductors.thermal.surroundings_rate
    changes nothing here) and the absorbed fire radiation, for an equal-leg angle b x t: area t (2b - t), exchange
-   perimeter 4b, intercepted width ((2 + sqrt 2) b + (2 - sqrt 2) t) / pi (the hull of the outline);
+   perimeter 4b, intercepted width ((2 + sqrt 2) b + (2 - sqrt 2) t) / pi (the hull of the outline); for a pole's
+   tube (Conductors_SteelPole) of outside diameter Do across the flats, wall t and n sides: area k (Do - t) t,
+   exchange perimeter k Do and intercepted width k Do / pi, with k = n tan(pi/n), or pi for a round tube;
 4. when the frame is rebuilt: whenever a member's EN 1993-1-2 k_y or k_E (Table 3.1) has moved by more than the
    tolerance, relative to the larger of the two, from the frame's, which then takes the members' temperatures.
 
@@ -95,13 +97,22 @@ def read_frame(path):
     return joints, members
 
 
-def read_angles(path):
+def read_sections(path):
+    """{member id: (area, exchange perimeter, intercepted width)} from the members' design data the run wrote."""
     out = {}
     for l in open(path):
         if l.startswith("#") or not l.strip():
             continue
         f = l.split()
-        out[int(f[0])] = (float(f[3]), float(f[4]))
+        if f[1] == "pole":
+            # a pole's tube: MemberID Role Fy Do t Sides BendRadius DoTop; a thin wall on its mid-line, round or a regular polygon
+            Do, t, n = float(f[3]), float(f[4]), int(f[5])
+            k = math.pi if n == 0 else n * math.tan(math.pi / n)
+            out[int(f[0])] = (k * (Do - t) * t, k * Do, k * Do / math.pi)
+        else:
+            # an equal-leg angle b x t: the hull of its outline intercepts the fire
+            b, t = float(f[3]), float(f[4])
+            out[int(f[0])] = (t * (2 * b - t), 4.0 * b, ((2.0 + math.sqrt(2.0)) * b + (2.0 - math.sqrt(2.0)) * t) / math.pi)
     return out
 
 
@@ -162,7 +173,7 @@ def main():
     a = p.parse_args()
 
     joints, members = read_frame("%s/conductors/frame_%s.dat" % (a.dir, a.tower))
-    angles = read_angles("%s/conductors/frame_%s_members.dat" % (a.dir, a.tower))
+    sections = read_sections("%s/conductors/frame_%s_members.dat" % (a.dir, a.tower))
     base = None
     for l in open(a.dir + "/conductors/ground.dat"):
         f = l.split()
@@ -182,8 +193,7 @@ def main():
     cells = fire_cells(a)
     sec, Ta, E = [], [], []
     for (mid, ja, jb) in members:
-        b, t = angles[mid]
-        sec.append((t * (2 * b - t), 4.0 * b, ((2.0 + math.sqrt(2.0)) * b + (2.0 - math.sqrt(2.0)) * t) / math.pi))
+        sec.append(sections[mid])
         pa, pb = erf(joints[ja]), erf(joints[jb])
         L = math.sqrt(sum((pb[c] - pa[c]) ** 2 for c in range(3)))
         ax = [(pb[c] - pa[c]) / L for c in range(3)]

@@ -14,7 +14,10 @@ With --ratings the keys are those of a wire of the ratings along a route (line_r
 
 The sources, the conversions and what the table leaves out are in README.md beside this file. The
 sources give no stiffness for AAC, AAAC and ACSS and no thermal expansion for AAAC and ACSS: without
---axial-stiffness and --thermal-expansion these keys are written as comments for the user to set. In
+--axial-stiffness and --thermal-expansion these keys are written as comments for the user to set. The
+keys of conductors.thermal.strength_loss follow the rated strength: the aluminium strand's diameter
+and alloy, and the aluminium's share of the strength (1 for AAC and AAAC, 0 for ACSS, a comment for
+ACSR, whose share the table does not hold). In
 a deck that already describes the line, delete its old conductor keys first: the last value of a key
 is used.
 """
@@ -48,6 +51,7 @@ HOT = ("resistance_200C_ohm_per_kft", "ampacity_200C_A")       # both or neither
 OPTIONAL = {"final_modulus_GPa": (40.0, 210.0), "thermal_expansion_per_C": (1.0e-6, 1.0e-4)}
 STRANDING = re.compile(r"[0-9]+(/[0-9]+)?\Z")                    # 37 or 26/7; a spreadsheet makes 26-Jul of it
 STEEL = "steel_mass_lb_per_kft"                                 # 0 without a steel core
+STRAND_RANGE = (1.0e-3, 6.0e-3)                                 # m; FLARE's range of conductors.<line>.strand_diameter
 # a name an inputs file can hold without quotes (FLARE itself refuses only commas)
 LINE_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
 
@@ -130,6 +134,33 @@ def properties(row, hot=False):
     }
 
 
+def strand_diameter(row):
+    """One aluminium strand's diameter [m]: the aluminium area over the aluminium strands (the first number of 26/7)."""
+    strands = int(row["stranding"].split("/")[0])
+    return math.sqrt(4.0 * float(row["aluminum_area_in2"]) / (math.pi * strands)) * INCH
+
+
+def strength_loss_keys(row, k, pair):
+    """The keys conductors.thermal.strength_loss = morgan or harvey reads on a line with a rated_breaking_strength."""
+    loss = "conductors.thermal.strength_loss"
+    if row["family"] == "ACSS":
+        return [pair("aluminum_strength_fraction", "0",
+                     "annealed aluminium: the catalog strength already has it; not followed by strength_loss")]
+    d = strand_diameter(row)
+    strands = row["stranding"].split("/")[0]
+    if STRAND_RANGE[0] <= d <= STRAND_RANGE[1]:
+        out = [pair("strand_diameter", f"{d:.4g}", f"m; aluminium area over {strands} strands; read with {loss}")]
+    else:
+        out = [f"# {k}strand_diameter: needed with {loss}; the table gives {1e3 * d:.3g} mm, "
+               f"outside the model's {1e3 * STRAND_RANGE[0]:g} to {1e3 * STRAND_RANGE[1]:g} mm"]
+    out.append(pair("strand_alloy", "6201" if row["family"] == "AAAC" else "1350", f"read with {loss}"))
+    if row["family"] == "ACSR":
+        out.append(f"# {k}aluminum_strength_fraction: needed with {loss}; not in the table, set it from a source")
+    else:
+        out.append(pair("aluminum_strength_fraction", "1", f"no steel core; read with {loss}"))
+    return out
+
+
 def in_range(name, value, low, high):
     if not (math.isfinite(value) and low <= value <= high):
         raise WireError(f"{name} must be in [{low:g}, {high:g}], got {value:g}")
@@ -175,6 +206,7 @@ def deck(key, row, line, absorptivity, emissivity, hot=False, axial_stiffness=No
         pair("rated_breaking_strength", f"{p['rated_breaking_strength']:.4g}",
              f"N; {catalog}, {row['rated_strength_lbf']} lbf; turns the capacity check on"),
     ]
+    out += strength_loss_keys(row, k, pair)
     if axial_stiffness is not None:
         out.append(pair("axial_stiffness", f"{axial_stiffness:.6g}", "N; given with --axial-stiffness"))
     elif p["axial_stiffness"] is not None:

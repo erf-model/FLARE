@@ -8,6 +8,7 @@
 #include "ERF_FrameTower.H"
 #include "ERF_LineHeatBalance.H"
 #include "ERF_MemberChecks.H"
+#include "ERF_PoleChecks.H"
 
 #include <ERF_DiagnosticsLog.H>
 
@@ -118,6 +119,17 @@ bool member_section (const erf_towers::FrameInputs& in, const std::vector<erf_to
         sec.perimeter = 4.0 * b;
         // the hull of the angle's outline: the two outer faces b, the toe edges t and the chord between the toes
         sec.width = ((2.0 + std::sqrt(2.0)) * b + (2.0 - std::sqrt(2.0)) * t) / pi;
+        return true;
+    }
+    if (designs != nullptr && m < designs->size() && (*designs)[m].pole_diameter > 0.0) {
+        // a pole's tube, round or polygonal: its wall's area, its outside perimeter and, as for the other sections, the
+        // mean projected width of its outline, the perimeter over pi (the diameter of a round tube)
+        const erf_towers::MemberDesign& d = (*designs)[m];
+        const erf_towers::PoleProperties p =
+            erf_towers::pole_properties(erf_towers::PoleSection{d.pole_diameter, d.pole_wall, d.pole_sides, d.pole_bend_radius});
+        sec.area = p.A;
+        sec.perimeter = p.perimeter;
+        sec.width = p.perimeter / pi;
         return true;
     }
     const erf_towers::FrameSection* s = in.section(mem.section, mem.shape);

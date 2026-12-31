@@ -102,6 +102,21 @@ namespace erf_towers {
  *                                          drag nodes into the flow, in units of the anchor level's x spacing dx;
  *                                          default conductors.epsilon; needs conductors.drag_on_flow = true
  *                                          as that key does, a warning with drag_on_flow = false given)
+ *   conductors.lattice.structure = lattice   (lattice or pole; default lattice. pole: a tubular steel pole on
+ *                                          one foundation, which takes base_width and top_width as its
+ *                                          shaft's outside diameters and has the keys below; it takes none
+ *                                          of the lattice's solidity, arm_depth, weight, leg_spacing,
+ *                                          allowable_uplift, allowable_compression, frequency, foundation
+ *                                          stiffnesses, frame_file, member_file, frame_panels, leg_angle,
+ *                                          brace_angle, bracing, angle_principal_axes, diagonal_wind_factor)
+ *   conductors.pole.pole_wall = 0.010        (m; > 0, under a quarter of top_width, within ASCE/SEI 48-19's
+ *                                          equations at 20 C; must be set for a pole)
+ *   conductors.pole.pole_sides = 12          (0: round, 8, 12 or 16; default 0)
+ *   conductors.pole.pole_bend_radius = 0.02  (m; in [0, 4 pole_wall]; default 0)
+ *   conductors.pole.arm_tube = 0.25 0.008    (m; the round cross-arm's outside diameter and wall; must be set
+ *                                          for a pole)
+ *   conductors.pole.allowable_overturning = 0.  (N m; >= 0; 0: not checked; the one foundation's capacity)
+ *   A pole's segments must be at least (base_width - top_width) / (0.3 top_width).
  *
  * Every value must also be finite. The members mirror the keys, with the same units.
  */
@@ -140,28 +155,46 @@ struct TowerType
     bool angle_axes_given{false};                      //!< angle_principal_axes was given (it needs frame_panels)
     amrex::Real epsilon{0.0};                          //!< the drag kernel's width (anchor level's dx); used when epsilon_given
     bool epsilon_given{false};                         //!< epsilon was given; else the towers take conductors.epsilon
+    std::string structure;                             //!< lattice or pole; empty: lattice
+    amrex::Real pole_wall{0.0};                        //!< m: the pole shaft's wall thickness
+    int pole_sides{0};                                 //!< 0: round; 8, 12 or 16: a regular polygon
+    amrex::Real pole_bend_radius{0.0};                 //!< m: the inside bend radius at a polygonal shaft's corners
+    std::vector<amrex::Real> arm_tube;                 //!< m: the pole's round cross-arm, outside diameter and wall thickness
+    amrex::Real allowable_overturning{0.0};            //!< N m; 0: not checked (a pole's one foundation)
+    bool diagonal_given{false};                        //!< diagonal_wind_factor was given (a lattice shaft's)
 
     /** The number of drag nodes on the cross-arm, one per equal segment at its face's centroid (half on each side). */
     static constexpr int arm_segments = 4;
     static_assert(arm_segments % 2 == 0, "the cross-arm's drag nodes come in pairs, one per side");
 
-    /** The depth of the cross-arm's face (m): arm_depth, or top_width when arm_depth is 0. */
-    amrex::Real arm_face () const { return arm_depth > 0.0 ? arm_depth : top_width; }
+    /** Whether the tower is a tubular pole on one foundation (structure = pole) and not a four-legged lattice. */
+    bool is_pole () const { return structure == "pole"; }
+    /** The depth of the cross-arm's face (m): arm_depth, or top_width when arm_depth is 0; a pole's is its arm tube's diameter. */
+    amrex::Real arm_face () const
+    {
+        if (is_pole()) { return arm_tube.empty() ? amrex::Real(0.0) : arm_tube[0]; }
+        return arm_depth > 0.0 ? arm_depth : top_width;
+    }
     /** The spacing of the legs' footings (m): leg_spacing, or base_width when leg_spacing is 0. */
     amrex::Real legs () const { return leg_spacing > 0.0 ? leg_spacing : base_width; }
-    /** Whether the tower bends as a frame model, read from frame_file or generated (frame_panels > 0). */
-    bool has_frame () const { return !frame_file.empty() || frame_panels > 0; }
+    /** Whether the tower bends as a frame model, read from frame_file or generated (frame_panels > 0, or a pole). */
+    bool has_frame () const { return !frame_file.empty() || frame_panels > 0 || is_pole(); }
     /** Whether the tower bends under its loads (a frequency or a frame model is given) or stands still. */
     bool moves () const { return frequency > 0.0 || has_frame(); }
     /** The generated frame's yield strength (Pa): yield_strength, or 3.45e8 when it is 0. */
     amrex::Real yield () const { return yield_strength > 0.0 ? yield_strength : amrex::Real(3.45e8); }
-    /** The force coefficient on the members' area (-): drag_coefficient, or the lattice value of the solidity. */
+    /**
+     * The force coefficient on the members' area (-): drag_coefficient, or the lattice value of the solidity;
+     * on a pole's shaft drag_coefficient, or the shape factor of its cross-section (pole_shape_factor()).
+     */
     amrex::Real force_coefficient () const;
     /**
      * Check every range: returns an empty string when the type is acceptable, else the message, naming the key.
      * Keys of a tower's motion on a tower that stands still are refused when frequency was never given.
      */
     std::string validate () const;
+    /** validate() for structure = pole: the pole's own keys in range, and no key of a lattice tower or of a one-mode tower. */
+    std::string validate_pole () const;
     /** With frequency = 0 given and no frame, the keys of a tower's motion that are given but unused (a warning). */
     std::string unused_on_a_still_tower () const;
 };

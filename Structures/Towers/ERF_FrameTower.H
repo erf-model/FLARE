@@ -36,8 +36,11 @@ namespace erf_towers {
  * the force and its moment are kept: F_i = F/n + w x d_i, with d_i the node's offset from the nodes'
  * centroid c and w = I^+ ((p - c) x F), I = sum (|d_i|^2 1 - d_i d_i^T) and ^+ the pseudo-inverse. The
  * point's motion is the adjoint, so the links do no work: u_p = mean(u_i) + theta x (p - c), theta =
- * I^+ sum d_i x (u_i - mean(u)). A moment about a line through collinear nodes is not carried. A node
- * within 1e-6 m of the point takes the force alone and gives its motion.
+ * I^+ sum d_i x (u_i - mean(u)). A moment about a line through collinear nodes is not carried by the nodes'
+ * forces. With turning (a frame of beams: a pole) that part of the moment, M = (1 - I I^+)((p - c) x F), is
+ * shared among the nodes as moments, M/n each, and the nodes' mean rotation about that line turns the point, so
+ * the force and its whole moment are kept by any nodes, and the link still does no work. A node within 1e-6 m of
+ * the point takes the force alone and gives its motion.
  */
 class RigidLink
 {
@@ -45,15 +48,16 @@ public:
     RigidLink () = default;
     /**
      * Tie point p (m, frame axes) to the count frame nodes nearest to it (all of them when there are fewer),
-     * among candidates (0-based node indices; null or empty: every node).
+     * among candidates (0-based node indices; null or empty: every node). turning: the nodes' moments and
+     * rotations carry what their forces and translations cannot (see the class).
      */
     RigidLink (const Frame& frame, const std::array<double,3>& p, std::size_t count = 4,
-               const std::vector<std::size_t>* candidates = nullptr);
+               const std::vector<std::size_t>* candidates = nullptr, bool turning = false);
     /** The distance (m) from the point to its nearest node. */
     double distance () const { return m_distance; }
     /** The frame nodes the point is tied to (0-based). */
     const std::vector<std::size_t>& nodes () const { return m_nodes; }
-    /** Add a force at the point (N, frame axes) to loads, 6 values per frame node (the translations only). */
+    /** Add a force at the point (N, frame axes) to loads, 6 values per frame node (the translations only, but with turning). */
     void add_load (const std::array<double,3>& force, std::vector<double>& loads) const;
     /** The point's translation (m, frame axes) from u, 6 values per frame node. */
     std::array<double,3> motion (const std::vector<double>& u) const;
@@ -63,8 +67,16 @@ private:
     std::vector<std::array<double,3>> m_d;      //!< each node's offset from the centroid (m)
     std::array<double,3> m_r{{0.0, 0.0, 0.0}};  //!< the point's offset from the centroid (m)
     std::array<double,9> m_iinv{};              //!< I^+ (1/m^2), row-major
+    std::array<double,9> m_null{};              //!< 1 - I I^+, the directions the nodes' forces carry no moment about
+    bool m_turning{false};
     double m_distance{0.0};
 };
+
+/**
+ * The two end nodes (0-based) of the frame member whose axis passes nearest to point p (m, frame axes): the
+ * nodes a pole's load at p is tied to, so that the member the point lies on carries it.
+ */
+std::vector<std::size_t> nearest_member_nodes (const Frame& frame, const std::array<double,3>& p);
 
 /** One tower bending as its frame model. */
 class FrameTower final : public TowerModel
@@ -72,8 +84,9 @@ class FrameTower final : public TowerModel
 public:
     /**
      * Stand the frame on the tower: tie the tower's drag nodes and attachments to the frame's nodes
-     * (each must lie within the type's base_width of a frame node), match the frame's four supports to
-     * the tower's legs (one per quadrant of the base, all at z = 0), solve the static equilibrium under
+     * (each must lie within the type's base_width of a frame node; a pole's within a shaft segment or half
+     * its cross-arm, tied to the ends of its nearest member), match the frame's four supports to
+     * the tower's legs (one per quadrant of the base, all at z = 0; a pole stands on one support, fixed), solve the static equilibrium under
      * the frame's weight (gravity in m/s^2), find the first natural frequency and set the Rayleigh
      * damping of the type's damping_ratio at that frequency and ten times it. designs, when not null,
      * holds the design data of every frame member in the frame's member order (match_designs()), for
@@ -206,6 +219,7 @@ private:
     std::vector<RigidLink> m_attach;             //!< per attachment of the tower
     std::vector<RigidLink> m_arm;                //!< the cross-arm's centre (one link)
     std::array<std::size_t,4> m_leg_support{};   //!< per leg (Tower::foundation()'s order): the index into the frame's supports
+    bool m_single_base{false};                   //!< a pole: one support at the base centre in place of the four legs
     std::vector<std::array<double,6>> m_static;  //!< per support: the reaction under the frame's weight (N, N m; frame axes)
     std::vector<std::array<double,12>> m_static_force; //!< per element: its end forces under the frame's weight (local axes)
     std::vector<double> m_sag;                   //!< the displacement under the frame's weight (6 per node, frame axes)

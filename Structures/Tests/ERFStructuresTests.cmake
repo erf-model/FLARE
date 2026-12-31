@@ -361,6 +361,35 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
       add_test_restart_abort(Conductors_TowerFireHeating_RestartUnheatedAbort Conductors_TowerFireHeating 135
           "so the restart needs conductors.thermal.towers = true" RESTART_OPTIONS "conductors.thermal.towers=false")
       set_tests_properties(Conductors_TowerFireHeating_RestartUnheatedAbort PROPERTIES LABELS "regression;conductors;fire;abort")
+      # Motivation: a tubular steel pole (conductors.<type>.structure = pole) must carry the wind and the line on one
+      # foundation, be checked in bending by ASCE/SEI 48-19 and heat as a tube. Conductors_SteelPole stands a 12-sided
+      # pole in a prescribed 25 m/s wind beside a prescribed fire. check_steel_pole.py recomputes the members' sections,
+      # the drag, the foundation's shear, overturning moment and vertical load, the base segment's utilisation cold and
+      # heated past 400 C, and the capacity record (the overturning moment is over its allowable from the first step);
+      # check_tower_heating.py recomputes every member's temperature with the tube's area, perimeter and width.
+      # No gold files. The restart parity checkpoints at 270 s, after the frame has been rebuilt hot.
+      set(_sp_src ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_SteelPole)
+      set(_sp_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/Conductors_SteelPole)
+      file(MAKE_DIRECTORY ${_sp_dir})
+      file(COPY ${_sp_src}/Conductors_SteelPole.i ${_sp_src}/input_sounding DESTINATION ${_sp_dir})
+      add_test(NAME Conductors_SteelPole
+               COMMAND sh -c "rm -rf conductors S1*.dat && ${_fh_mpi} ${_fh_exe} Conductors_SteelPole.i amrex.call_addr2line=0 > run.log 2>&1 && \"${Python3_EXECUTABLE}\" -I ${_sp_src}/check_steel_pole.py && \"${Python3_EXECUTABLE}\" -I ${_tf_src}/check_tower_heating.py --dt 2 --fire-lags 1 --fire-dx 10 --flux 1.6e6 --min-rebuilds 5"
+               WORKING_DIRECTORY ${_sp_dir})
+      set_tests_properties(Conductors_SteelPole PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 900
+                           PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_sp_dir}/run.log")
+      add_test_restart_parity(Conductors_SteelPole_Restart Conductors_SteelPole 135 150
+          COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
+          DATALOG "conductors/tower_temperature.dat conductors/tower_S1_t1_member_temperature.dat conductors/towers.dat conductors/capacities.csv conductors/failures.dat"
+          DATALOG_SIGDIGITS 10 CHK_LEG_END 150)
+      set_tests_properties(Conductors_SteelPole_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
+      # With conductors.tower_failure = release the pole, over its allowable overturning moment from the first step,
+      # lets go of its line: one row in tower_failures.dat and in breaks.dat by the footing_overturning component, and
+      # the console gives the moment in N m (check_steel_pole.py --release). 4 steps.
+      add_test(NAME Conductors_SteelPole_Release
+               COMMAND sh -c "rm -rf rel && mkdir rel && cd rel && cp ../Conductors_SteelPole.i ../input_sounding . && ${_fh_mpi} ${_fh_exe} Conductors_SteelPole.i amrex.call_addr2line=0 max_step=4 conductors.failure_break=true conductors.ground_contact=true conductors.tower_failure=release > run.log 2>&1 && \"${Python3_EXECUTABLE}\" -I ${_sp_src}/check_steel_pole.py --release"
+               WORKING_DIRECTORY ${_sp_dir})
+      set_tests_properties(Conductors_SteelPole_Release PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 600
+                           PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_sp_dir}/rel/run.log")
       # The fire-under-a-line benchmark's switch (Structures/Exec/FireUnderLine): its own decks, shortened to 80 s
       # with a 450 m line fire lit at 5 s, 50 m upwind of the line's middle span, once with erf.fire.fire_atm_feedback = 0 and
       # once with 1. check_feedback.py requires the air at the line to warm by more than 1 K with feedback on, and
@@ -490,6 +519,10 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   add_test_abort(Conductors_StrengthLoss_ShareRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
       "conductors.S1.aluminum_strength_fraction must be in .0, 1."
       "${_sl_thermal} conductors.thermal.strength_loss=harvey conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.strand_diameter=4.44e-3 conductors.S1.aluminum_strength_fraction=46")
+  # a share of 0 leaves a line out of the model; the only line with a rated strength left out is refused
+  add_test_abort(Conductors_StrengthLoss_NothingFollowedAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.thermal.strength_loss = morgan: every line with a rated_breaking_strength has aluminum_strength_fraction = 0"
+      "${_sl_thermal} conductors.thermal.strength_loss=morgan conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.aluminum_strength_fraction=0")
   add_test_abort(Conductors_StrengthLoss_RodRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
       "conductors.S1.strand_diameter and draw_rod_diameter must give a reduction in area"
       "${_sl_thermal} conductors.thermal.strength_loss=morgan conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.strand_diameter=4.44e-3 conductors.S1.aluminum_strength_fraction=0.5 conductors.S1.draw_rod_diameter=5.0e-3")
@@ -521,6 +554,46 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
         "conductors.thermal.tower_emissivity must be in .0, 1.." "conductors.thermal.tower_emissivity=0 max_step=1")
     add_test_abort(Conductors_Thermal_TowerMeltsAbort ${_tf_case} Conductors_TowerFireHeating.i
         "EN 1993-1-2's steel keeps no strength or stiffness at 1200 C" "erf.fire.prescribed_heat.flux=1.0e8 max_step=20")
+    # a pole's inputs: each lattice-only key, a missing or too thin wall, and a pole key on a lattice type stop the run
+    set(_sp_case ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_SteelPole)
+    add_test_abort(Conductors_SteelPole_StructureAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.structure must be lattice or pole, not .tube." "conductors.pole.structure=tube max_step=1")
+    add_test_abort(Conductors_SteelPole_SolidityAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.solidity is not given with conductors.pole.structure = pole" "conductors.pole.solidity=0.2 max_step=1")
+    add_test_abort(Conductors_SteelPole_UpliftAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.allowable_uplift is not given with conductors.pole.structure = pole" "conductors.pole.allowable_uplift=1e5 max_step=1")
+    add_test_abort(Conductors_SteelPole_PanelsAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.frame_panels is not given with conductors.pole.structure = pole" "conductors.pole.frame_panels=8 max_step=1")
+    add_test_abort(Conductors_SteelPole_DiagonalAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.diagonal_wind_factor is not given with conductors.pole.structure = pole" "conductors.pole.diagonal_wind_factor=false max_step=1")
+    add_test_abort(Conductors_SteelPole_WallAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.pole_wall must be finite and positive" "conductors.pole.pole_wall=0 max_step=1")
+    add_test_abort(Conductors_SteelPole_SegmentsAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.segments = 4 is too few for the shaft.s taper" "conductors.pole.segments=4 max_step=1")
+    add_test_abort(Conductors_SteelPole_ThinWallAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.pole_wall is too thin for the shaft.s diameter" "conductors.pole.pole_wall=0.003 conductors.pole.pole_bend_radius=0 max_step=1")
+    add_test_abort(Conductors_SteelPole_SidesAbort ${_sp_case} Conductors_SteelPole.i
+        "must have 0 .round., 8, 12 or 16 sides" "conductors.pole.pole_sides=6 max_step=1")
+    add_test_abort(Conductors_SteelPole_SixteenSidesAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.drag_coefficient is needed with conductors.pole.pole_sides = 16" "conductors.pole.pole_sides=16 max_step=1")
+    add_test_abort(Conductors_SteelPole_BendRadiusAbort ${_sp_case} Conductors_SteelPole.i
+        "needs an inside bend radius in .0, 4 t." "conductors.pole.pole_bend_radius=0.05 max_step=1")
+    add_test_abort(Conductors_SteelPole_ArmTubeAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.arm_tube needs two values" "conductors.pole.arm_tube=0.25 max_step=1")
+    add_test_abort(Conductors_SteelPole_OverturningRangeAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.allowable_overturning must be finite and >= 0" "conductors.pole.allowable_overturning=-1 max_step=1")
+    add_test_abort(Conductors_SteelPole_LatticeKeyAbort ${_tf_case} Conductors_TowerFireHeating.i
+        "conductors.lattice.pole_wall needs conductors.lattice.structure = pole" "conductors.lattice.pole_wall=0.01 max_step=1")
+    add_test_abort(Conductors_SteelPole_LatticeOverturningAbort ${_tf_case} Conductors_TowerFireHeating.i
+        "conductors.lattice.allowable_overturning needs conductors.lattice.structure = pole" "conductors.lattice.allowable_overturning=1e6 max_step=1")
+    set_tests_properties(Conductors_SteelPole_StructureAbort Conductors_SteelPole_SolidityAbort Conductors_SteelPole_UpliftAbort
+                         Conductors_SteelPole_PanelsAbort Conductors_SteelPole_DiagonalAbort Conductors_SteelPole_WallAbort
+                         Conductors_SteelPole_SegmentsAbort
+                         Conductors_SteelPole_ThinWallAbort Conductors_SteelPole_SidesAbort Conductors_SteelPole_SixteenSidesAbort
+                         Conductors_SteelPole_BendRadiusAbort Conductors_SteelPole_ArmTubeAbort
+                         Conductors_SteelPole_OverturningRangeAbort Conductors_SteelPole_LatticeKeyAbort
+                         Conductors_SteelPole_LatticeOverturningAbort
+                         PROPERTIES LABELS "regression;conductors;fire;abort")
     set_tests_properties(Conductors_Thermal_TowersNeedFrameAbort Conductors_Thermal_TowerSteelTemperatureAbort
                          Conductors_Thermal_TowerRangeAbort Conductors_Thermal_TowerMeltsAbort
                          PROPERTIES LABELS "regression;conductors;fire;abort")

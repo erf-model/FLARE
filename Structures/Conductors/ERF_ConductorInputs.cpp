@@ -841,9 +841,16 @@ ConductorInputs ConductorInputs::read ()
         erf_towers::TowerType t;
         t.name = name;
         ParmParse pt("conductors." + name);
+        pt.query("structure", t.structure);
         pt.get("base_width", t.base_width);
         pt.get("top_width", t.top_width);
-        pt.get("solidity", t.solidity);
+        // a lattice needs its solidity; a pole has none, and validate() refuses one, as it does an unknown structure
+        if (t.structure.empty() || t.structure == "lattice") { pt.get("solidity", t.solidity); } else { pt.query("solidity", t.solidity); }
+        pt.query("pole_wall", t.pole_wall);
+        pt.query("pole_sides", t.pole_sides);
+        pt.query("pole_bend_radius", t.pole_bend_radius);
+        pt.queryarr("arm_tube", t.arm_tube);
+        pt.query("allowable_overturning", t.allowable_overturning);
         pt.get("arm_length", t.arm_length);
         pt.query("arm_depth", t.arm_depth);
         pt.query("peak", t.peak);
@@ -865,7 +872,7 @@ ConductorInputs ConductorInputs::read ()
         pt.query("bracing", t.bracing);
         pt.query("yield_strength", t.yield_strength);
         pt.query("steel_temperature", t.steel_temperature);
-        pt.query("diagonal_wind_factor", t.diagonal_wind_factor);
+        t.diagonal_given = pt.query("diagonal_wind_factor", t.diagonal_wind_factor) != 0;
         pt.query("arm_outside_shaft", t.arm_outside_shaft);
         t.angle_axes_given = pt.query("angle_principal_axes", t.angle_principal_axes) != 0;
         t.epsilon_given = pt.query("epsilon", t.epsilon) != 0;

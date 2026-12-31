@@ -14,7 +14,7 @@ namespace erf_conductors {
 
 namespace {
 constexpr int k_digits = std::numeric_limits<double>::max_digits10;
-constexpr int k_kinds = 6;
+constexpr int k_kinds = 7;
 } // namespace
 
 const char*
@@ -27,6 +27,7 @@ kind_name (ComponentKind kind)
         case ComponentKind::FootingUplift:      return "footing_uplift";
         case ComponentKind::FootingCompression: return "footing_compression";
         case ComponentKind::Member:             return "member";
+        case ComponentKind::FootingOverturning: return "footing_overturning";
     }
     return "unknown";
 }

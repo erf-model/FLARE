@@ -173,7 +173,8 @@ TEST(DecideBreak, AStringLetsGoOnceAndFootingsAndMembersReleaseNothing)
     EXPECT_EQ(d.release.name(), "string2");
     s.string_attached[1] = 0;
     EXPECT_FALSE(decide_break(ComponentKind::Insulator, 1, s).any);
-    for (const ComponentKind k : {ComponentKind::FootingUplift, ComponentKind::FootingCompression, ComponentKind::Member}) {
+    for (const ComponentKind k : {ComponentKind::FootingUplift, ComponentKind::FootingCompression, ComponentKind::FootingOverturning,
+                                  ComponentKind::Member}) {
         EXPECT_FALSE(decide_break(k, 0, s).any) << erf_conductors::kind_name(k);
         EXPECT_FALSE(decide_break(k, 77, s).any) << "their index is not a place on the line";
     }
