@@ -437,6 +437,38 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
           DATALOG "conductors/wood_char.dat conductors/tower_S1_t1_member_char.dat conductors/tower_temperature.dat conductors/tower_S2_t1_member_temperature.dat conductors/towers.dat conductors/capacities.csv"
           DATALOG_SIGDIGITS 10 CHK_LEG_END 150)
       set_tests_properties(Conductors_WoodSteelPoles_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
+      # Conductors_WoodHFrame: two of the same poles 12.5 ft apart under one cross-arm, with the X-brace of the
+      # bulletin's Table 13-3 (conductors.<type>.structure = wood_h_frame), in the same wind beside the same fire.
+      # check_wood_h_frame.py solves the frame with its own beam model and compares each pole's foundation load, the
+      # governing utilisation cold and charred (a charred brace as a column, Eq. 13-17), the cross-arm's displacement
+      # on the rebuilt frame, the char depths and the capacity record. No gold files.
+      set(_hf_src ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_WoodHFrame)
+      set(_hf_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/Conductors_WoodHFrame)
+      file(MAKE_DIRECTORY ${_hf_dir})
+      file(COPY ${_hf_src}/Conductors_WoodHFrame.i ${_hf_src}/input_sounding DESTINATION ${_hf_dir})
+      add_test(NAME Conductors_WoodHFrame
+               COMMAND sh -c "rm -rf conductors S1*.dat && ${_fh_mpi} ${_fh_exe} Conductors_WoodHFrame.i amrex.call_addr2line=0 > run.log 2>&1 && \"${Python3_EXECUTABLE}\" -I ${_hf_src}/check_wood_h_frame.py"
+               WORKING_DIRECTORY ${_hf_dir})
+      set_tests_properties(Conductors_WoodHFrame PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 900
+                           PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_hf_dir}/run.log")
+      add_test_restart_parity(Conductors_WoodHFrame_Restart Conductors_WoodHFrame 135 150
+          COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
+          DATALOG "conductors/wood_char.dat conductors/tower_S1_t1_member_char.dat conductors/towers.dat conductors/capacities.csv"
+          DATALOG_SIGDIGITS 10 CHK_LEG_END 150)
+      set_tests_properties(Conductors_WoodHFrame_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
+      # a steep brace whose joints lie on segment ends (2 and 8 segments up), under a shorter cross-arm: the frame is
+      # generated with shared joints, and the braces' drag nodes, a quarter of the diagonal from a joint, are tied
+      add_test(NAME Conductors_WoodHFrame_SteepBrace
+               COMMAND sh -c "mkdir -p steep && cd steep && cp ../Conductors_WoodHFrame.i ../input_sounding . && ${_fh_mpi} ${_fh_exe} Conductors_WoodHFrame.i max_step=2 conductors.hframe.arm_length=4.2 \"conductors.hframe.x_brace=2.8956 11.5824\" amrex.call_addr2line=0 > run.log 2>&1 && grep -q '30 nodes, 32 members' run.log"
+               WORKING_DIRECTORY ${_hf_dir})
+      set_tests_properties(Conductors_WoodHFrame_SteepBrace PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 600 PROCESSORS 2)
+      # a restart with other poles' spacing, or another brace timber: the saved motion is another frame's, refused
+      add_test_restart_abort(Conductors_WoodHFrame_RestartSpacingAbort Conductors_WoodHFrame 135
+          "is not the one the checkpoint was written for" RESTART_OPTIONS "conductors.hframe.pole_spacing=3.9")
+      add_test_restart_abort(Conductors_WoodHFrame_RestartBraceAbort Conductors_WoodHFrame 135
+          "is not the one the checkpoint was written for" RESTART_OPTIONS "\"conductors.hframe.brace_timber=0.08 0.11\"")
+      set_tests_properties(Conductors_WoodHFrame_RestartSpacingAbort Conductors_WoodHFrame_RestartBraceAbort
+                           PROPERTIES LABELS "regression;conductors;fire;abort")
       # The fire-under-a-line benchmark's switch (Structures/Exec/FireUnderLine): its own decks, shortened to 80 s
       # with a 450 m line fire lit at 5 s, 50 m upwind of the line's middle span, once with erf.fire.fire_atm_feedback = 0 and
       # once with 1. check_feedback.py requires the air at the line to warm by more than 1 K with feedback on, and
@@ -604,7 +636,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
     # a pole's inputs: each lattice-only key, a missing or too thin wall, and a pole key on a lattice type stop the run
     set(_sp_case ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_SteelPole)
     add_test_abort(Conductors_SteelPole_StructureAbort ${_sp_case} Conductors_SteelPole.i
-        "conductors.pole.structure must be lattice, pole or wood_pole, not .tube." "conductors.pole.structure=tube max_step=1")
+        "conductors.pole.structure must be lattice, pole, wood_pole or wood_h_frame, not .tube." "conductors.pole.structure=tube max_step=1")
     add_test_abort(Conductors_SteelPole_SolidityAbort ${_sp_case} Conductors_SteelPole.i
         "conductors.pole.solidity is not given with conductors.pole.structure = pole" "conductors.pole.solidity=0.2 max_step=1")
     add_test_abort(Conductors_SteelPole_UpliftAbort ${_sp_case} Conductors_SteelPole.i
@@ -674,6 +706,41 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
         "conductors.wood.zero_strength_time must be in .0, 7200." "conductors.wood.zero_strength_time=-1 max_step=1")
     add_test_abort(Conductors_WoodPole_SteelPoleKeyAbort ${_sp_case} Conductors_SteelPole.i
         "conductors.pole.char_rate needs conductors.pole.structure = wood_pole" "conductors.pole.char_rate=0.65 max_step=1")
+    # an H-frame's inputs: each of its keys out of range, a brace that does not fit the poles, and its keys on a wood pole
+    set(_hf_case ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_WoodHFrame)
+    add_test_abort(Conductors_WoodHFrame_SpacingAbort ${_hf_case} Conductors_WoodHFrame.i
+        "conductors.hframe.pole_spacing must be finite and exceed base_width" "conductors.hframe.pole_spacing=0.3 max_step=1")
+    add_test_abort(Conductors_WoodHFrame_ArmLengthAbort ${_hf_case} Conductors_WoodHFrame.i
+        "conductors.hframe.arm_length must exceed pole_spacing . top_width" "conductors.hframe.arm_length=4.0 max_step=1")
+    add_test_abort(Conductors_WoodHFrame_BraceHeightsAbort ${_hf_case} Conductors_WoodHFrame.i
+        "conductors.hframe.x_brace's heights must be positive, the head at least 0.05 m above the foot" "\"conductors.hframe.x_brace=9.81 6.0\" max_step=1")
+    add_test_abort(Conductors_WoodHFrame_BraceCountAbort ${_hf_case} Conductors_WoodHFrame.i
+        "conductors.hframe.x_brace needs two values" "conductors.hframe.x_brace=6.0 max_step=1")
+    add_test_abort(Conductors_WoodHFrame_BraceAboveArmAbort ${_hf_case} Conductors_WoodHFrame.i
+        "conductors.hframe.x_brace's head .15.000000 m. must lie below the" "\"conductors.hframe.x_brace=6.0 15.0\" max_step=1")
+    add_test_abort(Conductors_WoodHFrame_BraceNearJointAbort ${_hf_case} Conductors_WoodHFrame.i
+        "from a segment's end: put it on the end or at least 0.05" "\"conductors.hframe.x_brace=5.80 9.81\" max_step=1")
+    add_test_abort(Conductors_WoodHFrame_BraceTimberAbort ${_hf_case} Conductors_WoodHFrame.i
+        "conductors.hframe.brace_timber's width and depth must be finite and positive" "\"conductors.hframe.brace_timber=0.0857 0\" max_step=1")
+    add_test_abort(Conductors_WoodHFrame_BraceCapacityAbort ${_hf_case} Conductors_WoodHFrame.i
+        "conductors.hframe.brace_capacity must be in .0, 1e7." "conductors.hframe.brace_capacity=-1 max_step=1")
+    add_test_abort(Conductors_WoodHFrame_UpliftAbort ${_hf_case} Conductors_WoodHFrame.i
+        "conductors.hframe.allowable_uplift must be finite and >= 0" "conductors.hframe.allowable_uplift=-1 max_step=1")
+    add_test_abort(Conductors_WoodHFrame_LatticeKeyAbort ${_hf_case} Conductors_WoodHFrame.i
+        "conductors.hframe.leg_spacing is not given with conductors.hframe.structure = wood_h_frame" "conductors.hframe.leg_spacing=3 max_step=1")
+    add_test_abort(Conductors_WoodHFrame_KeyOnPoleAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.pole_spacing needs conductors.wood.structure = wood_h_frame" "conductors.wood.pole_spacing=3.81 max_step=1")
+    add_test_abort(Conductors_WoodHFrame_BraceKeyOnPoleAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.brace_capacity needs conductors.wood.structure = wood_h_frame" "conductors.wood.brace_capacity=88964 max_step=1")
+    add_test_abort(Conductors_WoodHFrame_UpliftOnPoleAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.allowable_uplift is not given with conductors.wood.structure = wood_pole" "conductors.wood.allowable_uplift=1e4 max_step=1")
+    set_tests_properties(Conductors_WoodHFrame_SpacingAbort Conductors_WoodHFrame_ArmLengthAbort Conductors_WoodHFrame_BraceHeightsAbort
+                         Conductors_WoodHFrame_BraceCountAbort Conductors_WoodHFrame_BraceAboveArmAbort
+                         Conductors_WoodHFrame_BraceNearJointAbort Conductors_WoodHFrame_BraceTimberAbort
+                         Conductors_WoodHFrame_BraceCapacityAbort Conductors_WoodHFrame_UpliftAbort
+                         Conductors_WoodHFrame_LatticeKeyAbort Conductors_WoodHFrame_KeyOnPoleAbort
+                         Conductors_WoodHFrame_BraceKeyOnPoleAbort Conductors_WoodHFrame_UpliftOnPoleAbort
+                         PROPERTIES LABELS "regression;conductors;fire;abort")
     set_tests_properties(Conductors_WoodPole_StructureKeyAbort
                          Conductors_WoodPole_SolidityKeyAbort
                          Conductors_WoodPole_StrengthAbort

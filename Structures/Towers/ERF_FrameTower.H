@@ -154,6 +154,16 @@ public:
     /** Where the frame came from (its key and file, or how it was generated), for messages. */
     const std::string& source () const { return m_source; }
     double mass () const { return m_frame->total_mass(); }
+    //! the sum of the joints' coordinates' magnitudes (m), which with the mass marks the frame a checkpoint was written for
+    double joint_sum () const
+    {
+        double sum = 0.0;
+        for (std::size_t n = 0; n < m_frame->num_nodes(); ++n) {
+            const auto& x = m_frame->node_position(n);
+            sum += std::abs(x[0]) + std::abs(x[1]) + std::abs(x[2]);
+        }
+        return sum;
+    }
 
     /** Whether the members' design data was given, so member_checks() has something to check. */
     bool has_member_checks () const { return static_cast<bool>(m_designs); }
@@ -248,6 +258,7 @@ private:
     std::vector<RigidLink> m_arm;                //!< the cross-arm's centre (one link)
     std::array<std::size_t,4> m_leg_support{};   //!< per leg (Tower::foundation()'s order): the index into the frame's supports
     bool m_single_base{false};                   //!< a pole: one support at the base centre in place of the four legs
+    bool m_two_poles{false};                     //!< an H-frame: a support under each of its two poles (m_leg_support[0], [1])
     std::vector<std::array<double,6>> m_static;  //!< per support: the reaction under the frame's weight (N, N m; frame axes)
     std::vector<std::array<double,12>> m_static_force; //!< per element: its end forces under the frame's weight (local axes)
     std::vector<double> m_sag;                   //!< the displacement under the frame's weight (6 per node, frame axes)

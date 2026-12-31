@@ -43,7 +43,8 @@ enum class MemberRole {
     Bracing,    //!< a member carrying load between the main members: KL/r from its end conditions, KL/r <= 200
     Redundant,  //!< a member bracing others, with no calculated load of its own: KL/r from its end conditions, KL/r <= 250
     Pole,       //!< a tubular pole's shaft or cross-arm: a beam checked in bending, axial force, shear and torsion (ERF_PoleChecks.H)
-    Wood        //!< a wood pole's solid shaft or cross-arm: a beam checked in bending and axial force on the section a fire leaves (ERF_WoodChecks.H)
+    Wood,       //!< a wood pole's solid shaft or cross-arm: a beam checked in bending and axial force on the section a fire leaves (ERF_WoodChecks.H)
+    Bolt        //!< the through-bolt of a wood H-frame's cross-arm, a hinge about its own axis (ERF_WoodHFrame.H): it carries load but is not checked and does not char
 };
 
 /** How a bracing or redundant member's ends are loaded, for L/r <= 120 (ASCE 10-15 curves 1 to 3). */
@@ -84,6 +85,8 @@ struct MemberDesign
     double pole_bend_radius{0.0};                   //!< the inside bend radius at a polygon's corners (m)
     double wood_width{0.0};                         //!< a rectangular wood member's width along its local x axis (m; 0: round, pole_diameter)
     double wood_depth{0.0};                         //!< and its depth along its local y axis (m)
+    double wood_buckling_length{0.0};               //!< a wood brace's effective unbraced length kl (m; 0: not checked as a column)
+    double wood_axial_capacity{0.0};                //!< and the largest tension or compression its hardware holds (N; 0: not checked)
 };
 
 /** What a fire has taken off a wood member's faces: the depth the checks remove (char and zero-strength layer) and the char depth itself (m). */

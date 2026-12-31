@@ -620,10 +620,11 @@ TEST(TowerType, AWoodPolesKeysAreChecked)
     EXPECT_TRUE(ok.has_frame());
     EXPECT_TRUE(ok.moves());
     EXPECT_EQ(ok.force_coefficient(), Real(1.0));
-    // the defaults: 0.65 mm/min, a 10 mm layer at once, G = E / 16, the arm's strength the shaft's
+    // the defaults: 0.65 mm/min, a 7 mm layer built up over 20 min, G = E / 16, the arm's strength the shaft's
     EXPECT_EQ(ok.char_rate, Real(0.65));
-    EXPECT_EQ(ok.zero_strength_layer, Real(0.010));
-    EXPECT_EQ(ok.zero_strength_time, Real(0.0));
+    // EN 1995-1-2 (2004): 7 mm built up over 20 min
+    EXPECT_EQ(ok.zero_strength_layer, Real(0.007));
+    EXPECT_EQ(ok.zero_strength_time, Real(1200.0));
     EXPECT_NEAR(static_cast<double>(ok.wood_shear()), Ew / 16.0, 1e-6 * Ew);
     EXPECT_EQ(ok.arm_bending_strength(), ok.wood_strength);
     { TowerType t = ok; t.wood_shear_modulus = Real(7.0e8); t.arm_strength = Real(5.1e7); EXPECT_TRUE(t.validate().empty());
@@ -695,7 +696,7 @@ TEST(TowerType, AWoodPolesKeysAreChecked)
     { TowerType t = steel; t.char_rate_given = true; refused(t, "char_rate needs"); }
     { TowerType t = steel; t.char_onset_flux = Real(1.25e4); refused(t, "char_onset_flux needs"); }
     { TowerType t = steel; t.zero_strength_layer_given = true; refused(t, "zero_strength_layer needs"); }
-    { TowerType t = steel; t.zero_strength_time = Real(1200.0); refused(t, "zero_strength_time needs"); }
+    { TowerType t = steel; t.zero_strength_time_given = true; refused(t, "zero_strength_time needs"); }
 }
 
 TEST(WoodChar, AMemberCharsWhileTheFireIsOverTheOnsetFlux)
@@ -703,8 +704,8 @@ TEST(WoodChar, AMemberCharsWhileTheFireIsOverTheOnsetFlux)
     WoodCharSettings s;
     s.onset_flux = 12500.0;
     EXPECT_NEAR(s.rate, 0.65e-3 / 60.0, 1e-18);
-    EXPECT_EQ(s.layer, 0.010);
-    EXPECT_EQ(s.build_time, 0.0);
+    EXPECT_EQ(s.layer, 0.007);
+    EXPECT_EQ(s.build_time, 1200.0);
     EXPECT_TRUE(erf_conductors::check(s, "w: ").empty());
     double depth = 0.0, exposed = 0.0;
     // under the onset flux: nothing
@@ -750,6 +751,8 @@ TEST(WoodChar, ItStepsTheDepthsRebuildsTheFrameAndComesBackFromACheckpoint)
     std::filesystem::create_directories(dir);
     WoodCharSettings s;
     s.onset_flux = 12500.0;
+    // the constant layer of 10 mm, there as soon as a member has charred (not the defaults)
+    s.layer = 0.010; s.build_time = 0.0;
     WoodChar wc({"w1"}, {s}, {*b.designs}, 0.05, dir);
     EXPECT_FALSE(wc.started());
     std::vector<FrameTower*> frames{&ft};

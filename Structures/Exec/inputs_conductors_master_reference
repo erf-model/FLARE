@@ -407,9 +407,10 @@ conductors.T2.size             = 8.0 5.0 6.0
 #   - frame tower: frame_file (8c) or frame_panels (8d); MoorDyn moves its
 #     cross-arm as a coupled point in every moving case
 # A type with structure = pole (8e) is a tubular steel pole on one foundation
-# instead, and one with structure = wood_pole (8f) a wood pole: each always
+# instead, one with structure = wood_pole (8f) a wood pole, and one with
+# structure = wood_h_frame (8g) two wood poles under one cross-arm: each always
 # bends as a frame ERF generates. A restart must keep a pole's structure,
-# diameters, wall, sides, arm and segments.
+# diameters, wall, sides, arm and segments, and an H-frame's spacing and brace.
 
 # --- 8a: the outline, drag and footings (every tower type)
 conductors.lattice.base_width       = 6.0     # Real > 0 (m). The body's width at the ground. Must be set
@@ -508,7 +509,7 @@ conductors.lattice.epsilon = 2.0                 # Real > 0 (cells). Width of th
 #     frame_panels, leg_angle, brace_angle, bracing, angle_principal_axes, diagonal_wind_factor or
 #     arm_outside_shaft = false). Its members are checked in bending by ASCE/SEI 48-19 Section 5.2.
 #     To use it, add "pole" to conductors.tower_types and set conductors.<line>.tower_type = pole.
-#conductors.pole.structure      = pole        # lattice, pole or wood_pole. Default: lattice
+#conductors.pole.structure      = pole        # lattice, pole, wood_pole or wood_h_frame. Default: lattice
 #conductors.pole.base_width     = 0.9         # Real > 0 (m). The shaft's outside diameter at the ground, across
 #                                             #   the flats of a polygon. Must be set
 #conductors.pole.top_width      = 0.4         # Real in (0, base_width] (m). Its diameter at the cross-arm; the
@@ -544,7 +545,7 @@ conductors.lattice.epsilon = 2.0                 # Real > 0 (cells). Width of th
 #     (RUS Bulletin 1724E-200 Eq. 13-1), and with conductors.thermal.towers = true a fire chars them.
 #     The values are the bulletin's Douglas fir, 55 ft, class 1 pole, 47.5 ft above the ground.
 #     To use it, add "wood" to conductors.tower_types and set conductors.<line>.tower_type = wood.
-#conductors.wood.structure      = wood_pole   # lattice, pole or wood_pole. Default: lattice
+#conductors.wood.structure      = wood_pole   # lattice, pole, wood_pole or wood_h_frame. Default: lattice
 #conductors.wood.base_width     = 0.3711      # Real > 0 (m). The shaft's diameter at the ground. Must be set
 #conductors.wood.top_width      = 0.2182      # Real in (0, base_width] (m). Its diameter at the cross-arm; the
 #                                             #   peak keeps it. Must be set
@@ -574,8 +575,41 @@ conductors.lattice.epsilon = 2.0                 # Real > 0 (cells). Width of th
 #conductors.wood.char_onset_flux = 12500.0    # 0, or Real in [1000, 200000] (W/m^2). The irradiance from which
 #                                             #   a member chars. Must be set with conductors.thermal.towers =
 #                                             #   true; the value here is an example, not a default. Default: 0
-#conductors.wood.zero_strength_layer = 0.010  # Real in [0, 0.05] (m). Heated wood under the char that is
-#                                             #   counted without strength. Default: 0.010
-#conductors.wood.zero_strength_time = 0.0     # Real in [0, 7200] (s). The exposure over which that layer
-#                                             #   builds up; 0: at once (0.007 m over 1200 s: EN 1995-1-2,
-#                                             #   2004). Default: 0
+#conductors.wood.zero_strength_layer = 0.007  # Real in [0, 0.05] (m). Heated wood under the char that is
+#                                             #   counted without strength. Default: 0.007
+#conductors.wood.zero_strength_time = 1200.0  # Real in [0, 7200] (s). The exposure over which that layer
+#                                             #   builds up; 0: at once. The defaults, 0.007 m over 1200 s,
+#                                             #   are the rule of EN 1995-1-2 (2004); 0.010 m at once is the
+#                                             #   constant layer of its revision. Default: 1200
+
+# --- 8g: a wood H-frame (its own type; the keys of 8f, and those below). Two of 8f's poles, pole_spacing
+#     apart across the line, each on its own foundation, under one timber cross-arm bolted beside their
+#     tops (a hinge in the poles' plane), with an optional X-brace. The members are checked as 8f's; a
+#     brace also as a column (RUS Bulletin 1724E-200 Eq. 13-17). The values are the bulletin's 115 kV
+#     brace and spacing (Table 13-3) on the poles of 8f.
+#     To use it, add "hframe" to conductors.tower_types and set conductors.<line>.tower_type = hframe.
+#conductors.hframe.structure    = wood_h_frame  # lattice, pole, wood_pole or wood_h_frame. Default: lattice
+#conductors.hframe.base_width   = 0.3711      # As 8f: each pole's diameter at the ground. Must be set
+#conductors.hframe.top_width    = 0.2182      # As 8f. Must be set
+#conductors.hframe.pole_spacing = 3.81        # Real > base_width (m). The two poles, axis to axis, across
+#                                             #   the line. Must be set with structure = wood_h_frame
+#conductors.hframe.arm_length   = 7.0         # Real > pole_spacing + top_width (m). The cross-arm from tip
+#                                             #   to tip. Must be set
+#conductors.hframe.arm_timber   = 0.092 0.238 # As 8f. Must be set
+#conductors.hframe.x_brace      = 6.0 9.81    # None, or 2 Reals (m): the heights above the base of the
+#                                             #   X-brace's foot and head on the poles. Foot > 0; head at
+#                                             #   least 0.05 above the foot and below the cross-arm; each on
+#                                             #   the end of a shaft segment or at least 0.05 m from it.
+#                                             #   Default: none (no brace)
+#conductors.hframe.brace_timber = 0.085725 0.111125  # 2 Reals > 0 (m). A brace timber's width along the
+#                                             #   line and its depth in the poles' plane. Must be set with
+#                                             #   x_brace; not given without it
+#conductors.hframe.brace_capacity = 88964.0   # Real in [0, 1e7] (N). The tension or compression a brace's
+#                                             #   hardware holds; 0: not checked. Needs x_brace.
+#                                             #   Default: 88964 (20,000 lb)
+#conductors.hframe.allowable_uplift = 0.0     # Real >= 0 (N). Each pole's foundation, as 8a. Default: 0
+#conductors.hframe.allowable_compression = 0.0  # Real >= 0 (N). Each pole's foundation, as 8a. Default: 0
+#conductors.hframe.allowable_overturning = 0.0  # Real >= 0 (N m). The moment at the base of each pole; the
+#                                             #   larger of the two is the demand. Default: 0
+#     peak, segments, drag_coefficient, the wood_* keys, arm_strength (also the brace's strength),
+#     damping_ratio and the char keys: as 8f.

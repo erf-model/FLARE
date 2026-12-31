@@ -93,6 +93,13 @@ struct WoodForces
 double wood_utilisation (const WoodSection& s, const WoodForces& f, double Fb);
 
 /**
+ * The largest compressive load a wood column of the section s, modulus of elasticity E (Pa) and effective
+ * unbraced length length (kl, m, > 0) sustains: A pi^2 E / (kl / r)^2 with r the least radius of gyration
+ * (RUS Bulletin 1724E-200 Eq. 13-17, the crossbrace of an H-frame). N.
+ */
+double wood_column_load (const WoodSection& s, double E, double length);
+
+/**
  * Check one wood member: d holds its section (pole_diameter, or wood_width and wood_depth) and its bending
  * strength at d.yield (Pa); length (m) is the member's; depth (m) is taken off every face (wood_effective_depth());
  * sections holds the forces at the cross-sections to check (the ends of its elements, the member's second end
@@ -101,6 +108,10 @@ double wood_utilisation (const WoodSection& s, const WoodForces& f, double Fb);
  * In the result, yield is the bending strength, tension_capacity and compression_capacity are Fb times the
  * reduced area at mid-height, utilisation is the largest wood_utilisation(), through is set when the member is
  * charred through and thin by wood_thin() of its whole section at mid-height and its char depth char_depth (m).
+ * A brace (d.wood_buckling_length > 0 or d.wood_axial_capacity > 0) is also checked on its axial force: its
+ * compression_capacity is then the least of Fb times the area, wood_column_load() of the section left over
+ * wood_buckling_length, and wood_axial_capacity; its tension_capacity the lesser of Fb times the area and
+ * wood_axial_capacity; effective is kl / r; and the utilisation is at least the axial force over its capacity.
  */
 MemberCheck check_wood_member (const MemberDesign& d, double length, double E, double depth, double char_depth,
                                const std::vector<WoodForces>& sections);

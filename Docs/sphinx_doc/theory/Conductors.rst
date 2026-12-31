@@ -533,9 +533,10 @@ load and the closest conductor.
 Towers
 ------
 
-The suspension towers of a line with a ``tower_type`` are lattice towers, or
+The suspension towers of a line with a ``tower_type`` are lattice towers,
 tubular steel poles (``structure = pole``; :doc:`TowerFrame`, "Tubular steel
-poles"), loaded by the wind (``conductors.tower_types``, a block of its own per
+poles"), wood poles (``structure = wood_pole``; "Wood poles") or wood H-frames
+(``structure = wood_h_frame``; "Wood H-frames"), loaded by the wind (``conductors.tower_types``, a block of its own per
 type). A tower stands on the terrain under its suspension point: a square
 lattice body tapering linearly from ``base_width`` at the ground to
 ``top_width`` at the cross-arm (with an optional ``peak`` above it at the top
@@ -639,9 +640,14 @@ footing's bearing and pull-out capacity (0, the default, is not checked). A
 pull along the diagonal loads the corner leg :math:`\sqrt{2}` times more
 than the same pull face-on.
 
-A tubular pole (``structure = pole``) has one foundation and no legs. Its
-vertical load is :math:`P`, and its overturning moment
-:math:`\sqrt{M_x^2 + M_y^2}` is flagged against ``allowable_overturning``.
+A pole (``structure = pole`` or ``wood_pole``) has one foundation and no legs.
+Its vertical load is :math:`P`, and its overturning moment
+:math:`\sqrt{M_x^2 + M_y^2}` is flagged against ``allowable_overturning``. A
+wood H-frame (``structure = wood_h_frame``) has one foundation under each of
+its two poles: the larger compression and the larger uplift of the two are
+flagged against ``allowable_compression`` and ``allowable_uplift``, and the
+larger moment at a pole's base against ``allowable_overturning``
+(:doc:`TowerFrame`, "Wood H-frames").
 
 Every ``diagnostics_int`` steps ``<diagnostics_dir>/towers.dat`` gets, for
 each tower ``<line>_t<k>``, the drag ``drag_Fx``, ``drag_Fy``, ``drag_Fz``,
@@ -1347,9 +1353,21 @@ and existing logs are unchanged, and it writes ``capacities.csv`` and
      - utilisation times the bending strength on the area left,
        :math:`u\,F_b A` (:doc:`TowerFrame`, "Wood poles")
      - :math:`F_b A` on the section the fire has left
+   * - brace of a wood H-frame (one per brace member)
+     - utilisation times the capacity
+     - the brace's tension capacity, the lesser of :math:`F_b A` on the
+       section left and ``brace_capacity`` (:doc:`TowerFrame`, "Wood
+       H-frames"). The utilisation holds the column check, so the demand is
+       not the brace's axial force. A bolt has no record.
    * - footing overturning (one per pole)
      - overturning moment about the base centre, :math:`\sqrt{M_x^2 + M_y^2}`
      - ``conductors.<type>.allowable_overturning`` (N m)
+   * - footings of a wood H-frame (uplift, compression, overturning: one of
+       each per structure)
+     - the larger uplift, the larger compression and the larger base moment
+       of its two poles
+     - ``allowable_uplift``, ``allowable_compression`` (N) and
+       ``allowable_overturning`` (N m)
 
 **Conductor.** :math:`T_s` (N) is the tension in segment :math:`s` of the
 span as MoorDyn reports it. MoorDyn-C reports segment (mid-segment)
@@ -4831,7 +4849,8 @@ selected with ``conductors.thermal.towers = true``, which needs
 ``conductors.thermal_model = ieee738`` (the fire's sources and the air
 temperature come from the same pass) and at least one tower that bends as a
 frame model (``frame_file`` or ``frame_panels``, see :ref:`sec:TowerFrame`). Every
-such steel tower is heated. A wood pole (``structure = wood_pole``) has no steel
+such steel tower is heated. A wood pole or H-frame (``structure = wood_pole``
+or ``wood_h_frame``) has no steel
 temperature: the same key chars its members instead, from the same fire
 irradiance (:doc:`TowerFrame`, "Wood poles"; class ``WoodChar``). Without the key
 nothing changes.

@@ -86,6 +86,14 @@ bool wood_thin (const WoodSection& s, double char_depth)
     return (char_depth > 0.0) && (x < wood_min_width(char_depth));
 }
 
+double wood_column_load (const WoodSection& s, double E, double length)
+{
+    // A pi^2 E / (kl/r)^2 on the least radius of gyration: pi^2 E I_min / (kl)^2
+    const double I = s.round() ? pi * std::pow(s.diameter, 4) / 64.0
+                               : std::max(s.width, s.depth) * std::pow(std::min(s.width, s.depth), 3) / 12.0;
+    return pi * pi * E * I / (length * length);
+}
+
 MemberCheck check_wood_member (const MemberDesign& d, double length, double E, double depth, double char_depth,
                                const std::vector<WoodForces>& sections)
 {
@@ -122,6 +130,26 @@ MemberCheck check_wood_member (const MemberDesign& d, double length, double E, d
         // a force that is not finite gives a utilisation that is not: the caller refuses it
         if (!std::isfinite(u)) { c.utilisation = u; return c; }
         c.utilisation = std::max(c.utilisation, u);
+    }
+    if (d.wood_buckling_length > 0.0 || d.wood_axial_capacity > 0.0) {
+        // a brace: a column of the section left, and the load its hardware holds
+        if (d.wood_buckling_length > 0.0) {
+            c.effective = d.wood_buckling_length / c.r;
+            c.compression_capacity = std::min(c.compression_capacity, wood_column_load(left, E, d.wood_buckling_length));
+        }
+        if (d.wood_axial_capacity > 0.0) {
+            c.tension_capacity = std::min(c.tension_capacity, d.wood_axial_capacity);
+            c.compression_capacity = std::min(c.compression_capacity, d.wood_axial_capacity);
+        }
+        c.compression_stress = c.compression_capacity / left.area();
+        // the axial force over its capacity, and with it the bending stress over the strength (the brace's ends are
+        // rigid, so it bends too): a linear sum, which is never under the stress ratio found above
+        for (const WoodForces& f : sections) {
+            WoodForces bending = f;
+            bending.axial = 0.0;
+            const double axial = (f.axial > 0.0) ? f.axial / c.tension_capacity : -f.axial / c.compression_capacity;
+            c.utilisation = std::max(c.utilisation, axial + wood_utilisation(left, bending, d.yield));
+        }
     }
     return c;
 }

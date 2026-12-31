@@ -860,7 +860,11 @@ ConductorInputs ConductorInputs::read ()
         t.char_rate_given = pt.query("char_rate", t.char_rate) != 0;
         pt.query("char_onset_flux", t.char_onset_flux);
         t.zero_strength_layer_given = pt.query("zero_strength_layer", t.zero_strength_layer) != 0;
-        pt.query("zero_strength_time", t.zero_strength_time);
+        t.zero_strength_time_given = pt.query("zero_strength_time", t.zero_strength_time) != 0;
+        t.pole_spacing_given = pt.query("pole_spacing", t.pole_spacing) != 0;
+        pt.queryarr("x_brace", t.x_brace);
+        pt.queryarr("brace_timber", t.brace_timber);
+        t.brace_capacity_given = pt.query("brace_capacity", t.brace_capacity) != 0;
         pt.get("arm_length", t.arm_length);
         pt.query("arm_depth", t.arm_depth);
         pt.query("peak", t.peak);

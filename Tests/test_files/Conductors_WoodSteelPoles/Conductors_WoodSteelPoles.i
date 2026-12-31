@@ -107,7 +107,8 @@ conductors.wood.wood_modulus   = 1.3238e10  # Pa: 1920 ksi
 conductors.wood.wood_density   = 800.9      # kg/m^3: 50 lb/ft^3
 conductors.wood.damping_ratio  = 0.3        # the wind starts at once: the pole settles within the run
 conductors.wood.allowable_overturning = 2.0e5   # N m: over the wind's moment
-# the charring: not the defaults (0.65 mm/min, 0.010 m at once), so that the check shows each key is read
+# the charring: the rate and the build-up time are not the defaults (0.65 mm/min, 0.007 m over 1200 s), so that the
+# check shows they are read; Conductors_WoodHFrame gives a layer that is not the default
 conductors.wood.char_rate           = 1.5      # mm/min
 conductors.wood.char_onset_flux     = 23000.0  # W/m^2: the five lowest segments char, the others do not
 conductors.wood.zero_strength_layer = 0.007    # m

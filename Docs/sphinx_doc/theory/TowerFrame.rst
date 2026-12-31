@@ -705,7 +705,7 @@ flux :math:`E_{on}`:
 depth never recovers.
 
 **Section left.** The checks follow the reduced cross-section method of EN
-1995-1-2: the section loses, on every face, the depth
+1995-1-2 (2004; König 2005): the section loses, on every face, the depth
 
 .. math::
 
@@ -715,6 +715,7 @@ where :math:`k_n = 1` for the round shaft and 1.23 for the rectangular arm (the
 notional depth that stands for the rounding of its corners), :math:`d_0` is the
 zero-strength layer of heated wood under the char (``zero_strength_layer``) and
 :math:`t_0` the time over which it builds up (``zero_strength_time``; 0: at once).
+The defaults are that standard's 7 mm built up over 20 min.
 A round member keeps :math:`d - 2 d_{ef}` and the arm :math:`b - 2 d_{ef}` by
 :math:`h - 2 d_{ef}`. The utilisation above is found on the section left, with the
 same :math:`F_b`. As an example, the 371 mm groundline of the bulletin's 55 ft
@@ -727,9 +728,11 @@ first value, when :math:`|1 - (x/x_f)^4|` of a member exceeds the fraction
 dimension left now and :math:`x_f` the one the frame was built on (the change of
 a round member's bending stiffness, and a bound on that of the arm's, whose
 two dimensions are both tested). Each member keeps its mass. A rebuild keeps
-the motion about the equilibrium under the present loads, so the member forces
-are the same before and after it, as they are while a section chars away
-slowly; the pole's position moves by the change of its static deflection. The
+the motion about the equilibrium under the last step's loads and moves the
+structure by the change of its static deflection. On one pole, which is
+statically determinate, the member forces under those loads are the same
+before and after it; in an H-frame they move with the members' stiffnesses.
+The
 damping coefficients are set again from the new first frequency, so
 ``damping_ratio`` holds for the charred pole. The checks use the present depths
 at every step.
@@ -766,7 +769,8 @@ member irradiance (W/m²), the least fraction left of a member's narrowest
 dimension, the frame's rebuilds so far, the number of members charred through
 and the number that are thin. ``tower_<tower>_member_char.dat`` has every member's char depth.
 ``frame_<tower>_members.dat`` lists each member's strength, diameters or width
-and depth.
+and depth, and for an H-frame's brace its unbraced length and its hardware's
+capacity.
 
 **Limits.**
 
@@ -794,15 +798,22 @@ and depth.
 - The analysis is linear, as for a steel pole: no second-order moment and no
   column buckling check. A charred pole loses stiffness as the fourth power of
   the diameter left.
-- One shaft and one cross-arm: H-frames, braces, guys and several arms are not
-  modelled.
+- One shaft and one cross-arm: guys and several arms are not modelled. Two
+  poles under one cross-arm are their own structure (`Wood H-frames`_).
 - The cross-arm's bolts and braces and the insulator's fittings are not
   checked, and the full section is used: the bulletin's moment reduction for
   bolt holes is not applied.
 - The frame is rebuilt in steps, and the line attachments move by the change
-  of the static deflection at each one (millimetres in the test case). With
-  ``zero_strength_time = 0`` the whole layer is lost in the first charring
-  step, a stiffness step of 15 to 44 % for diameters of 0.5 to 0.15 m.
+  of the static deflection at each one (millimetres in the test case). The
+  line's tension follows in steps: 0.8 % of the tension at each rebuild in the
+  test case, with no peak above the last value. These numbers are from the
+  test builds, which use the bundled MoorDyn stub; they have not been checked
+  with MoorDyn-C. The tension at the end is the
+  same to six digits with the tolerance 0.005 (49 rebuilds) and 0.02 (14), and
+  1.8 % lower with 0.08 (3 rebuilds).
+- With ``zero_strength_time = 0`` the whole layer is lost in the first
+  charring step: for a 10 mm layer a stiffness step of 15 to 44 % for
+  diameters of 0.5 to 0.15 m. The default builds the layer up over 1200 s.
 
 **Restart.** A checkpoint holds the char depths, the exposure times and the
 rebuild counts (``<chk>/conductors/wood_char``) and, with the frame's motion,
@@ -822,12 +833,182 @@ Just, A., Hakkarainen, J., Schmid, J. and Werther, N. (2023), Eurocode 5
 revision: fire design of timber structures, INTER meeting 56, paper 56-16-01,
 doi:10.3929/ethz-b-000649537 (a zero-strength layer constant in time, 14 mm as
 the general value for linear members and 10 mm where bending or tension
-governs: this model's default is the 10 mm). Schmid, J. and Frangi, A. (2021),
+governs; ``zero_strength_layer = 0.010`` with ``zero_strength_time = 0`` gives
+that rule). Schmid, J. and Frangi, A. (2021),
 Structural timber in compartment fires: the timber charring and heat storage
 model, *Open Engineering* 11, 435-452, doi:10.1515/eng-2021-0043. Machado, J.
 S., Cordeiro, E., Knapic, S., Morgado, T. and Dias, A. M. P. G. (2025), Fire
 protection of utility pine wood poles, *Fire* 8(1), 3, doi:10.3390/fire8010003.
 With thanks to the Rural Utilities Service and to these authors.
+
+Wood H-frames
+-------------
+
+This section describes how the model stands two wood poles under one cross-arm
+on the frame model. A tower type with
+``conductors.<type>.structure = wood_h_frame`` is two of the wood poles of the
+section above, ``pole_spacing`` apart across the line, each on its own
+foundation, with one timber cross-arm and, when ``x_brace`` is given, an
+X-brace between them. The members' checks, the charring and the outputs are
+those of a wood pole. The implementation is
+``Structures/Towers/ERF_WoodHFrame.{H,cpp}`` (the generated frame) and the
+brace's column check in ``ERF_WoodChecks.{H,cpp}``. Without an H-frame type
+nothing changes.
+
+**Frame.** The poles stand at :math:`y = \pm s/2` from the tower's position,
+with :math:`s` the spacing and :math:`y` across the line. Each is stepped as a
+single wood pole, and is cut also where the X-brace meets it. The cross-arm is
+one timber, ``arm_length`` from tip to tip. It lies beside the poles, as a
+bolted cross-arm does, at the distance
+
+.. math::
+
+   e = \tfrac{1}{2}\,( d_{top} + b )
+
+along the line from the poles' axes, with :math:`d_{top}` the poles' diameter
+at the cross-arm and :math:`b` the timber's width. The lines hang from the
+cross-arm, so their vertical pull has the lever :math:`e` about the poles'
+axes.
+
+**Bolts.** A short member along the line joins each pole's top to the
+cross-arm. It has the area and the bending stiffness of the pole's top section
+and the torsion constant :math:`10^{-8}` times that section's, no mass and no
+weight. The cross-arm can therefore turn about the bolt's axis: no moment in
+the poles' plane passes between a pole and the cross-arm, while forces and the
+other moments do. This is the bulletin's assumption for an H-frame without
+knee braces, a point of zero moment at the cross-arm (RUS Bulletin 1724E-200,
+the H-frame analysis with its Figure 13-12). A bolt is not checked and does
+not char.
+
+**X-brace.** Two timbers cross between the poles, from the foot joint on one
+pole (the first value of ``x_brace``, a height above the base) to the head
+joint on the other (the second). The frame has four members, from the four
+joints to the crossing point, with rigid ends. Each has the section
+``brace_timber``: the width :math:`b_x` along the line and the depth
+:math:`h_x` in the poles' plane. A brace is checked as the cross-arm is, on
+its bending and axial stress against ``arm_strength``, and in compression as
+a column by the bulletin's Eq. 13-17 (the one for crossbraces, on its page
+13-30):
+
+.. math::
+
+   P_{cr} = \frac{A\,\pi^2 E}{(k\ell / r)^2} , \qquad
+   k\ell = \frac{L_d}{2}\,\frac{s - d_m}{s} , \qquad
+   r = \frac{\min(b_x, h_x)}{\sqrt{12}} ,
+
+with :math:`A = b_x h_x`, :math:`L_d = \sqrt{s^2 + (z_h - z_f)^2}` the
+diagonal between the poles' axes, :math:`z_f` and :math:`z_h` the heights of
+the foot and the head, and :math:`d_m` the poles' diameter at the brace's
+mid-height. :math:`k\ell` is half the diagonal between the poles' faces. For a
+brace at 45 degrees it is the length of the bulletin's Table 13-3, half of the
+poles' spacing less the pole's diameter, over 0.707. The brace's axial
+capacities are
+
+.. math::
+
+   P_c = \min\left( F_b A ,\; P_{cr} ,\; P_h \right) , \qquad
+   P_t = \min\left( F_b A ,\; P_h \right) ,
+
+with :math:`P_h` the load the brace's hardware holds (``brace_capacity``; the
+default 88964 N is the 20,000 lb the bulletin recommends as the ultimate load
+of a crossbrace; 0: not applied). The brace's ends are rigid, so it also
+bends. Its utilisation is the linear sum
+
+.. math::
+
+   u = \frac{|P|}{P_c \text{ or } P_t}
+       + \frac{1}{F_b}\left( \frac{6\,|M_x|}{b_x h_x^2}
+       + \frac{6\,|M_y|}{h_x b_x^2} \right) ,
+
+with :math:`P_c` for compression and :math:`P_t` for tension. On a charred
+brace :math:`A` and :math:`r` are those of the section left, and
+:math:`k\ell` stays. The unit tests reproduce the three rows of Table 13-3
+(26,100, 20,200 and 21,600 lb).
+
+**Why a frame and not the bulletin's equations.** The bulletin solves an
+H-frame by hand with three assumptions: a point of zero moment on each pole
+between its braced points, placed by its Eq. 13-16, and equal shear in the two
+poles there. The frame model needs none of them: it solves the two poles, the
+cross-arm and the braces together, so the points of zero moment follow from
+the members' stiffnesses and move as a fire chars one pole more than the
+other. In the unit test of a braced frame under a load across the line, the
+poles' axial forces are within 15 % of the hand method's.
+
+**Foundations.** Each pole has its own fixed base. The log gives the larger
+compression and the larger uplift of the two (``max_compression``,
+``max_uplift``), flagged against ``allowable_compression`` and
+``allowable_uplift``. ``allowable_overturning`` is compared with the moment at
+the base of each pole, weight included, and the larger of the two is the
+demand of the capacity record. The ``overturning`` column of ``towers.dat`` is
+the moment of the wind's and the line's loads about the point midway between
+the two bases; with an X-brace most of it reaches the ground as a couple of
+the poles' vertical loads.
+
+**Drag.** Both shafts carry the drag of a single pole's; one pole does not
+shelter the other. The cross-arm carries drag on its depth over its whole
+length, and each brace on its depth along its diagonal, both with the flat
+coefficient 1.5625 and the wind normal to the member.
+
+**Test case.** ``Conductors_WoodHFrame`` stands two of the bulletin's 55 ft
+class 1 poles 3.81 m (12.5 ft) apart under a 7 m cross-arm, with the 115 kV
+X-brace of Table 13-3 from 6.0 to 9.81 m: 34 nodes, 36 members, 1851 kg, first
+natural frequency 0.96 Hz. In the 25 m/s wind the pole on the lee side carries
+12.7 kN and the other 7.3 kN. A script with its own beam model reproduces each
+pole's load, the governing utilisation on the whole and on the charred
+sections, and the cross-arm's displacement on the rebuilt frame. The coupling
+step of 2 s does not resolve the frame's 0.96 Hz, so the response in the case
+is quasi-static
+(``Tests/test_files/Conductors_WoodHFrame/README.md``).
+
+**Limits.**
+
+- The limits of a wood pole hold, with the linear analysis: the brace's column
+  check is the only buckling check, and the poles have none.
+- The brace's sum of the axial and the bending ratio has no amplification of
+  the moment by the axial force. A beam-column rule with that amplification
+  gives a larger value: 0.34 against this sum's 0.32 for the braces of the
+  unit test's frame.
+- :math:`F_b A` as an axial capacity is an assumption of this model, as the
+  axial term of a pole's check is. Wood's strength in compression along the
+  grain is below its modulus of rupture. It governs a brace only when
+  :math:`k\ell / r` is under about 50 and ``brace_capacity`` is 0 or raised;
+  with the default capacity and the braces of Table 13-3 it does not.
+- :math:`k\ell` is half the diagonal: the other diagonal, in tension, holds
+  the crossing point. A load case with both diagonals in compression is not
+  covered.
+- A brace's drag is taken on its depth for every wind direction. The wind in
+  the poles' plane meets its width, so this part is over-predicted (by 1.9 %
+  of the structure's drag across the line in the test case).
+- The heights in ``x_brace`` are measured from each tower's base, and the rule
+  that a brace's joint lies on a segment's end or 0.05 m from it uses each
+  tower's own cross-arm height. On terrain where a type's towers have
+  different heights, a brace height that fits one tower can stop the run at
+  another; the message names the tower.
+- The bolts and the brace's end fittings are not modelled as parts. The bolt
+  is a hinge of full strength; the hardware's capacity is the one number
+  ``brace_capacity`` on the brace's axial force.
+- The brace's ends are rigid, so a brace also carries a small moment. The
+  bulletin treats a brace as pinned.
+- Knee braces and V-braces, a double cross-arm, a second X-brace and guys are
+  not modelled.
+- The bases are fixed. The bulletin notes that a base that rotates lowers the
+  point of zero moment below the braces and raises the pole's moment at the
+  lower brace.
+- The test case has no uplift: the uplift check is covered by the unit tests
+  alone.
+- ``allowable_uplift`` and ``allowable_compression`` are inputs. The bulletin's
+  embedment and bearing rules are not applied.
+
+**Restart.** As for a wood pole. The checkpoint records the mass and the
+joints of every tower that bends as a frame. A restart whose inputs give
+another frame stops with a message that names the type: it must keep
+``structure`` and the dimensions the frame is made from, among them
+``pole_spacing``, ``x_brace`` and ``brace_timber``. A checkpoint written
+before this record is read without the check.
+
+**Source.** RUS Bulletin 1724E-200 (Eqs. 13-16 and 13-17, Table 13-3,
+Figures 13-12 to 13-14), cited above. With thanks to the Rural Utilities
+Service.
 
 Steel at temperature
 --------------------

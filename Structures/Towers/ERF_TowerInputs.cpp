@@ -109,7 +109,16 @@ std::string TowerType::wood_key_given () const
         {"wood_strength", wood_strength != 0.0}, {"wood_modulus", wood_modulus != 0.0}, {"wood_shear_modulus", wood_shear_modulus != 0.0},
         {"wood_density", wood_density != 0.0}, {"arm_timber", !arm_timber.empty()}, {"arm_strength", arm_strength != 0.0},
         {"char_rate", char_rate_given}, {"char_onset_flux", char_onset_flux != 0.0},
-        {"zero_strength_layer", zero_strength_layer_given}, {"zero_strength_time", zero_strength_time != 0.0}};
+        {"zero_strength_layer", zero_strength_layer_given}, {"zero_strength_time", zero_strength_time_given}};
+    for (const auto& kv : keys) { if (kv.second) { return kv.first; } }
+    return std::string();
+}
+
+std::string TowerType::h_frame_key_given () const
+{
+    const std::pair<const char*, bool> keys[] = {
+        {"pole_spacing", pole_spacing_given || pole_spacing != 0.0}, {"x_brace", !x_brace.empty()}, {"brace_timber", !brace_timber.empty()},
+        {"brace_capacity", brace_capacity_given}};
     for (const auto& kv : keys) { if (kv.second) { return kv.first; } }
     return std::string();
 }
@@ -117,7 +126,8 @@ std::string TowerType::wood_key_given () const
 std::string TowerType::validate_wood () const
 {
     const std::string key = "conductors." + name + ".";
-    const std::string wood = " with " + key + "structure = wood_pole";
+    const std::string wood = " with " + key + "structure = " + structure;
+    const bool hf = is_h_frame();
     if (!positive(base_width)) { return key + "base_width must be finite and positive (m; a wood pole's diameter at the ground)"; }
     if (!(positive(top_width) && top_width <= base_width)) {
         return key + "top_width must be finite, positive and at most base_width (m; a wood pole's diameter at the cross-arm)";
@@ -125,7 +135,7 @@ std::string TowerType::validate_wood () const
     // the keys of a lattice tower, of a tower on four footings, of a tower that moves in one mode and of a steel pole
     const std::pair<const char*, bool> refused[] = {
         {"solidity", solidity != 0.0}, {"arm_depth", arm_depth != 0.0}, {"weight", weight != 0.0}, {"leg_spacing", leg_spacing != 0.0},
-        {"allowable_uplift", allowable_uplift != 0.0}, {"allowable_compression", allowable_compression != 0.0},
+        {"allowable_uplift", !hf && allowable_uplift != 0.0}, {"allowable_compression", !hf && allowable_compression != 0.0},
         {"frequency", frequency_given || frequency != 0.0}, {"foundation_rotational_stiffness", foundation_rotational_stiffness != 0.0},
         {"foundation_lateral_stiffness", foundation_lateral_stiffness != 0.0}, {"frame_file", !frame_file.empty()},
         {"member_file", !member_file.empty()}, {"frame_panels", frame_panels != 0}, {"leg_angle", !leg_angle.empty()},
@@ -135,8 +145,10 @@ std::string TowerType::validate_wood () const
         {"steel_temperature", steel_temperature != Real(20.0)}};
     for (const auto& kv : refused) {
         if (kv.second) {
-            return key + kv.first + " is not given" + wood + ": the pole's frame is generated from base_width, top_width, "
-                   "arm_timber and the wood_* keys, and it stands on one foundation (allowable_overturning)";
+            return key + kv.first + " is not given" + wood + ": the frame is generated from base_width, top_width, "
+                   "arm_timber and the wood_* keys, and " +
+                   (hf ? "each pole stands on its own foundation (allowable_uplift, allowable_compression, allowable_overturning)"
+                       : "it stands on one foundation (allowable_overturning)");
         }
     }
     if (!arm_outside_shaft) { return key + "arm_outside_shaft = false is not given" + wood + ": a pole's cross-arm lies outside its shaft"; }
@@ -151,6 +163,35 @@ std::string TowerType::validate_wood () const
     if (!(positive(arm_timber[0]) && positive(arm_timber[1]))) { return key + "arm_timber's width and depth must be finite and positive (m)"; }
     if (!(positive(arm_length) && arm_length > top_width)) {
         return key + "arm_length must be finite and exceed top_width (m; the cross-arm from tip to tip, through the shaft)";
+    }
+    if (hf) {
+        if (!(positive(pole_spacing) && pole_spacing > base_width)) {
+            return key + "pole_spacing must be finite and exceed base_width" + wood + " (m; the poles' axes apart)";
+        }
+        if (!(arm_length > pole_spacing + top_width)) {
+            return key + "arm_length must exceed pole_spacing + top_width" + wood + " (m; the cross-arm runs past both poles)";
+        }
+        if (!non_negative(allowable_uplift)) { return key + "allowable_uplift must be finite and >= 0 (N; 0: not checked)"; }
+        if (!non_negative(allowable_compression)) { return key + "allowable_compression must be finite and >= 0 (N; 0: not checked)"; }
+        if (!(std::isfinite(brace_capacity) && brace_capacity >= Real(0.0) && brace_capacity <= Real(1.0e7))) {
+            return key + "brace_capacity must be in [0, 1e7] (N; the load a brace's hardware holds; 0: not checked)";
+        }
+        if (x_brace.empty()) {
+            if (!brace_timber.empty()) { return key + "brace_timber needs " + key + "x_brace (the heights where the X-brace meets the poles)"; }
+            if (brace_capacity_given) { return key + "brace_capacity needs " + key + "x_brace (the heights where the X-brace meets the poles)"; }
+        } else {
+            if (x_brace.size() != 2) { return key + "x_brace needs two values" + wood + ", the heights of the X-brace's foot and head above the base (m)"; }
+            if (!(positive(x_brace[0]) && std::isfinite(x_brace[1]) && x_brace[1] - x_brace[0] >= Real(0.05))) {
+                return key + "x_brace's heights must be positive, the head at least 0.05 m above the foot (m above the base)";
+            }
+            if (brace_timber.size() != 2) {
+                return key + "brace_timber needs two values with " + key + "x_brace, a timber's width along the line and its depth in the poles' plane (m)";
+            }
+            if (!(positive(brace_timber[0]) && positive(brace_timber[1]))) { return key + "brace_timber's width and depth must be finite and positive (m)"; }
+        }
+    } else {
+        const std::string given = h_frame_key_given();
+        if (!given.empty()) { return key + given + " needs " + key + "structure = wood_h_frame (two wood poles under one cross-arm)"; }
     }
     if (!non_negative(peak)) { return key + "peak must be finite and >= 0 (m)"; }
     if (!non_negative(drag_coefficient)) { return key + "drag_coefficient must be finite and >= 0 (0: 1, a round shaft)"; }
@@ -178,7 +219,7 @@ std::string TowerType::validate_wood () const
         return key + "char_onset_flux must be in [1000, 200000] (W/m^2, not kW/m^2; the fire irradiance from which the wood chars)";
     }
     if (!(std::isfinite(zero_strength_layer) && zero_strength_layer >= Real(0.0) && zero_strength_layer <= Real(0.05))) {
-        return key + "zero_strength_layer must be in [0, 0.05] (m; 0.010, or 0.007 with zero_strength_time = 1200)";
+        return key + "zero_strength_layer must be in [0, 0.05] (m; 0.007, or 0.010 with zero_strength_time = 0)";
     }
     if (!(std::isfinite(zero_strength_time) && zero_strength_time >= 0.0 && zero_strength_time <= 7200.0)) {
         return key + "zero_strength_time must be in [0, 7200] (s; 0: the whole zero_strength_layer once a face has charred)";
@@ -189,13 +230,15 @@ std::string TowerType::validate_wood () const
 std::string TowerType::validate () const
 {
     const std::string key = "conductors." + name + ".";
-    if (!structure.empty() && structure != "lattice" && structure != "pole" && structure != "wood_pole") {
-        return key + "structure must be lattice, pole or wood_pole, not '" + structure + "'";
+    if (!structure.empty() && structure != "lattice" && structure != "pole" && structure != "wood_pole" && structure != "wood_h_frame") {
+        return key + "structure must be lattice, pole, wood_pole or wood_h_frame, not '" + structure + "'";
     }
     if (is_wood()) { return validate_wood(); }
     {
         const std::string given = wood_key_given();
-        if (!given.empty()) { return key + given + " needs " + key + "structure = wood_pole (a solid wood pole on one foundation)"; }
+        if (!given.empty()) { return key + given + " needs " + key + "structure = wood_pole or wood_h_frame (solid wood poles)"; }
+        const std::string hgiven = h_frame_key_given();
+        if (!hgiven.empty()) { return key + hgiven + " needs " + key + "structure = wood_h_frame (two wood poles under one cross-arm)"; }
     }
     if (is_pole()) { return validate_pole(); }
     {

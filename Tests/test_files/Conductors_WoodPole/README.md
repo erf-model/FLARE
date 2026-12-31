@@ -19,7 +19,8 @@ passive. With `conductors.thermal.towers = true` every member whose fire irradia
 `char_onset_flux` (23 kW/m^2) chars at `char_rate` (1.5 mm/min). The irradiance is over the onset
 on the five lowest shaft segments and under it on the other ten members, so the case tests both
 sides of the onset. The zero-strength layer (7 mm) builds up over 600 s and is still growing when
-the run ends. The char keys are not the defaults, so that the check shows each one is read.
+the run ends. The rate, the onset flux and the build-up time are not the defaults, so that the
+check shows each one is read; the layer is the default, and `Conductors_WoodHFrame` gives another.
 
 ## Files
 
@@ -70,9 +71,10 @@ No data files are downloaded or redistributed. The numbers come from these docum
   the one-dimensional rate. The paper is copyrighted and is not redistributed here.
 - Frangi, A., Just, A., Hakkarainen, J., Schmid, J. and Werther, N. (2023), Eurocode 5 revision:
   fire design of timber structures, INTER meeting 56, paper 56-16-01,
-  doi:10.3929/ethz-b-000649537: the 10 mm zero-strength layer for members in bending that is this
-  model's default (the paper gives 14 mm as the general value for linear members). Not
-  redistributed here.
+  doi:10.3929/ethz-b-000649537: a zero-strength layer constant in time, 10 mm for members in
+  bending and 14 mm as the general value for linear members (`zero_strength_layer = 0.010` with
+  `zero_strength_time = 0`; the model's defaults are the 7 mm over 20 min of EN 1995-1-2, 2004).
+  Not redistributed here.
 - Schmid, J. and Frangi, A. (2021), *Open Engineering* 11, 435-452, doi:10.1515/eng-2021-0043
   (CC BY 4.0), and Machado, J. S., Cordeiro, E., Knapic, S., Morgado, T. and Dias, A. M. P. G.
   (2025), *Fire* 8(1), 3, doi:10.3390/fire8010003 (CC BY 4.0): the measured range of char rates
@@ -86,7 +88,7 @@ test the code; they are not measured values for a wildfire.
 Build FLARE with `-DERF_ENABLE_STRUCTURES=ON -DERF_MOORDYN_USE_STUB=ON -DERF_ENABLE_FIRE=ON`, FFT and
 MPI, then
 
-    mpiexec -n 2 erf_exec Conductors_WoodPole.i
+    mpiexec -n 2 flare Conductors_WoodPole.i
     python3 check_wood_pole.py
 
 ## Expected results
@@ -99,7 +101,7 @@ MPI, then
 | Overturning moment | 12196 N m | 21446 N m |
 | Vertical load on the foundation | 10481 N | 10449 N |
 | Largest char depth | 0 | 7.45 mm at 300 s |
-| Governing utilisation (base segment) | 0.04583 | 0.09384 |
+| Governing utilisation (base segment) | 0.04583 | 0.09388 |
 
 Member irradiances (W/m^2), shaft segments from the ground up, then the peak and the four cross-arm
 members: 37508, 38949, 36663, 31764, 26105, 20966, 16794, 13560, 11081, 9169, 8113, 11128, 10936,
@@ -112,9 +114,10 @@ the fifth segment, the narrowest one that chars, keeps 0.928 of its diameter. Th
 
 The utilisation doubles over the run for two reasons: the overturning moment grows from 12.2 to
 21.4 kN m as the spans blow out, and the charred section carries it on 0.83 of its section modulus
-(0.86 on average over the last 40 s, while the layer is still building up).
-The calculation and the run both give 0.09388 for the last 40 s. A rebuild keeps the member
-forces, so the pole does not sway from it. The pole weighs 875.8 kg and
+(0.844 on average over the last 40 s, while the layer is still building up).
+The calculation and the run both give 0.09388 for the last 40 s. A rebuild keeps this pole's
+member forces, so the pole does not sway from it; the line's tension follows each rebuild by a
+step of 0.8 %. The pole weighs 875.8 kg and
 keeps that mass as it chars.
 
 The utilisations are small because the pole carries one conductor on short spans; the case tests
