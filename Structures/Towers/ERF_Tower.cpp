@@ -128,7 +128,8 @@ Tower::Tower (std::string name, const TowerType& type, const std::array<Real,3>&
         const Real inner = Real(0.5) * m_type.top_width;
         const int nside = na / 2;
         const Real da = (Real(0.5) * m_type.arm_length - inner) / nside;
-        const Real round = static_cast<Real>(pole_shape_factor(0));
+        // a wood pole's cross-arm is a rectangular timber: a flat surface's coefficient on its vertical depth
+        const Real round = m_type.is_wood() ? TowerType::flat_force_coefficient : static_cast<Real>(pole_shape_factor(0));
         for (const Real side : {Real(-1.0), Real(1.0)}) {
             for (int i = 0; i < nside; ++i) {
                 // from one tip to the other

@@ -851,6 +851,16 @@ ConductorInputs ConductorInputs::read ()
         pt.query("pole_bend_radius", t.pole_bend_radius);
         pt.queryarr("arm_tube", t.arm_tube);
         pt.query("allowable_overturning", t.allowable_overturning);
+        pt.query("wood_strength", t.wood_strength);
+        pt.query("wood_modulus", t.wood_modulus);
+        pt.query("wood_shear_modulus", t.wood_shear_modulus);
+        pt.query("wood_density", t.wood_density);
+        pt.queryarr("arm_timber", t.arm_timber);
+        pt.query("arm_strength", t.arm_strength);
+        t.char_rate_given = pt.query("char_rate", t.char_rate) != 0;
+        pt.query("char_onset_flux", t.char_onset_flux);
+        t.zero_strength_layer_given = pt.query("zero_strength_layer", t.zero_strength_layer) != 0;
+        pt.query("zero_strength_time", t.zero_strength_time);
         pt.get("arm_length", t.arm_length);
         pt.query("arm_depth", t.arm_depth);
         pt.query("peak", t.peak);

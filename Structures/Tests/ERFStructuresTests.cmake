@@ -390,6 +390,53 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                WORKING_DIRECTORY ${_sp_dir})
       set_tests_properties(Conductors_SteelPole_Release PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 600
                            PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_sp_dir}/rel/run.log")
+      # Motivation: a wood pole (conductors.<type>.structure = wood_pole) must carry the wind and the line on one
+      # foundation, be checked on its bending strength (RUS Bulletin 1724E-200) and lose section where a fire chars it.
+      # Conductors_WoodPole stands the bulletin's Douglas fir 55 ft class 1 pole in a prescribed 25 m/s wind beside a
+      # prescribed fire whose irradiance is over char_onset_flux on the five lowest segments only. check_wood_pole.py
+      # recomputes every member's irradiance and char depth, the frame's rebuilds, the foundation's loads, the governing
+      # utilisation cold and charred, and the capacity record. No gold files. The restart parity checkpoints at 270 s,
+      # after the frame has been rebuilt on reduced sections.
+      set(_wp_src ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_WoodPole)
+      set(_wp_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/Conductors_WoodPole)
+      file(MAKE_DIRECTORY ${_wp_dir})
+      file(COPY ${_wp_src}/Conductors_WoodPole.i ${_wp_src}/input_sounding DESTINATION ${_wp_dir})
+      add_test(NAME Conductors_WoodPole
+               COMMAND sh -c "rm -rf conductors S1*.dat && ${_fh_mpi} ${_fh_exe} Conductors_WoodPole.i amrex.call_addr2line=0 > run.log 2>&1 && \"${Python3_EXECUTABLE}\" -I ${_wp_src}/check_wood_pole.py"
+               WORKING_DIRECTORY ${_wp_dir})
+      set_tests_properties(Conductors_WoodPole PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 900
+                           PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_wp_dir}/run.log")
+      add_test_restart_parity(Conductors_WoodPole_Restart Conductors_WoodPole 135 150
+          COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
+          DATALOG "conductors/wood_char.dat conductors/tower_S1_t1_member_char.dat conductors/towers.dat conductors/capacities.csv"
+          DATALOG_SIGDIGITS 10 CHK_LEG_END 150)
+      set_tests_properties(Conductors_WoodPole_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
+      # a restart without the charring from a checkpoint whose frame was rebuilt on charred sections: refused
+      add_test_restart_abort(Conductors_WoodPole_RestartUncharredAbort Conductors_WoodPole 135
+          "is charred in the checkpoint, so the restart needs conductors.thermal.towers = true" RESTART_OPTIONS "conductors.thermal.towers=false")
+      set_tests_properties(Conductors_WoodPole_RestartUncharredAbort PROPERTIES LABELS "regression;conductors;fire;abort")
+      # inputs that the run does not use are named: the char keys without conductors.thermal.towers, and the steel's
+      # heating keys when the only towers the fire acts on are wood poles
+      add_test(NAME Conductors_WoodPole_UnusedKeysNamed
+               COMMAND sh -c "mkdir -p unused && cd unused && cp ../Conductors_WoodPole.i ../input_sounding . && ${_fh_mpi} ${_fh_exe} Conductors_WoodPole.i max_step=1 conductors.thermal.towers=false amrex.call_addr2line=0 > off.log 2>&1 && grep -q 'conductors.wood.char_onset_flux is not used: conductors.thermal.towers is false' off.log && grep -q 'conductors.wood.zero_strength_time is not used' off.log && ${_fh_mpi} ${_fh_exe} Conductors_WoodPole.i max_step=1 conductors.thermal.tower_emissivity=0.8 amrex.call_addr2line=0 > on.log 2>&1 && grep -q 'conductors.thermal.tower_emissivity is not used: the towers that the fire acts on are wood poles' on.log && ! grep -q 'char_onset_flux is not used' on.log"
+               WORKING_DIRECTORY ${_wp_dir})
+      set_tests_properties(Conductors_WoodPole_UnusedKeysNamed PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 600 PROCESSORS 2)
+      # Conductors_WoodSteelPoles: the same wood pole with a second line on a tubular steel pole, so that one run chars
+      # wood and heats steel. The wood pole's numbers must be those of Conductors_WoodPole; the steel pole must warm.
+      set(_ws_src ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_WoodSteelPoles)
+      set(_ws_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/Conductors_WoodSteelPoles)
+      file(MAKE_DIRECTORY ${_ws_dir})
+      file(COPY ${_ws_src}/Conductors_WoodSteelPoles.i ${_ws_src}/input_sounding DESTINATION ${_ws_dir})
+      add_test(NAME Conductors_WoodSteelPoles
+               COMMAND sh -c "rm -rf conductors S1*.dat S2*.dat && ${_fh_mpi} ${_fh_exe} Conductors_WoodSteelPoles.i amrex.call_addr2line=0 > run.log 2>&1 && \"${Python3_EXECUTABLE}\" -I ${_wp_src}/check_wood_pole.py --steel-tower S2_t1"
+               WORKING_DIRECTORY ${_ws_dir})
+      set_tests_properties(Conductors_WoodSteelPoles PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 900
+                           PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_ws_dir}/run.log")
+      add_test_restart_parity(Conductors_WoodSteelPoles_Restart Conductors_WoodSteelPoles 135 150
+          COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
+          DATALOG "conductors/wood_char.dat conductors/tower_S1_t1_member_char.dat conductors/tower_temperature.dat conductors/tower_S2_t1_member_temperature.dat conductors/towers.dat conductors/capacities.csv"
+          DATALOG_SIGDIGITS 10 CHK_LEG_END 150)
+      set_tests_properties(Conductors_WoodSteelPoles_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
       # The fire-under-a-line benchmark's switch (Structures/Exec/FireUnderLine): its own decks, shortened to 80 s
       # with a 450 m line fire lit at 5 s, 50 m upwind of the line's middle span, once with erf.fire.fire_atm_feedback = 0 and
       # once with 1. check_feedback.py requires the air at the line to warm by more than 1 K with feedback on, and
@@ -557,7 +604,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
     # a pole's inputs: each lattice-only key, a missing or too thin wall, and a pole key on a lattice type stop the run
     set(_sp_case ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_SteelPole)
     add_test_abort(Conductors_SteelPole_StructureAbort ${_sp_case} Conductors_SteelPole.i
-        "conductors.pole.structure must be lattice or pole, not .tube." "conductors.pole.structure=tube max_step=1")
+        "conductors.pole.structure must be lattice, pole or wood_pole, not .tube." "conductors.pole.structure=tube max_step=1")
     add_test_abort(Conductors_SteelPole_SolidityAbort ${_sp_case} Conductors_SteelPole.i
         "conductors.pole.solidity is not given with conductors.pole.structure = pole" "conductors.pole.solidity=0.2 max_step=1")
     add_test_abort(Conductors_SteelPole_UpliftAbort ${_sp_case} Conductors_SteelPole.i
@@ -593,6 +640,55 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                          Conductors_SteelPole_BendRadiusAbort Conductors_SteelPole_ArmTubeAbort
                          Conductors_SteelPole_OverturningRangeAbort Conductors_SteelPole_LatticeKeyAbort
                          Conductors_SteelPole_LatticeOverturningAbort
+                         PROPERTIES LABELS "regression;conductors;fire;abort")
+    # a wood pole's inputs: the other structures' keys, each wood key out of range, a missing onset flux with the
+    # charring on, and a wood key on a steel pole stop the run
+    set(_wp_case ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_WoodPole)
+    add_test_abort(Conductors_WoodPole_StructureKeyAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.yield_strength is not given with conductors.wood.structure = wood_pole" "conductors.wood.yield_strength=3e8 max_step=1")
+    add_test_abort(Conductors_WoodPole_SolidityKeyAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.solidity is not given with conductors.wood.structure = wood_pole" "conductors.wood.solidity=0.2 max_step=1")
+    add_test_abort(Conductors_WoodPole_StrengthAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.wood_strength must be finite and positive" "conductors.wood.wood_strength=0 max_step=1")
+    add_test_abort(Conductors_WoodPole_ModulusAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.wood_modulus must be finite and positive" "conductors.wood.wood_modulus=-1 max_step=1")
+    add_test_abort(Conductors_WoodPole_DensityAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.wood_density must be finite and positive" "conductors.wood.wood_density=0 max_step=1")
+    add_test_abort(Conductors_WoodPole_ShearModulusAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.wood_shear_modulus must be finite and >= 0" "conductors.wood.wood_shear_modulus=-1 max_step=1")
+    add_test_abort(Conductors_WoodPole_ArmStrengthAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.arm_strength must be finite and >= 0" "conductors.wood.arm_strength=-1 max_step=1")
+    add_test_abort(Conductors_WoodPole_ArmTimberAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.arm_timber needs two values" "conductors.wood.arm_timber=0.1 max_step=1")
+    add_test_abort(Conductors_WoodPole_SegmentsAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.segments = 2 is too few for the shaft.s taper" "conductors.wood.segments=2 max_step=1")
+    add_test_abort(Conductors_WoodPole_CharRateAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.char_rate must be in .0, 3." "conductors.wood.char_rate=3.5 max_step=1")
+    add_test_abort(Conductors_WoodPole_OnsetRangeAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.char_onset_flux must be in .1000, 200000." "conductors.wood.char_onset_flux=23 max_step=1")
+    add_test_abort(Conductors_WoodPole_OnsetNeededAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.char_onset_flux must be given with conductors.thermal.towers = true" "conductors.wood.char_onset_flux=0 max_step=1")
+    add_test_abort(Conductors_WoodPole_LayerAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.zero_strength_layer must be in .0, 0.05." "conductors.wood.zero_strength_layer=0.06 max_step=1")
+    add_test_abort(Conductors_WoodPole_LayerTimeAbort ${_wp_case} Conductors_WoodPole.i
+        "conductors.wood.zero_strength_time must be in .0, 7200." "conductors.wood.zero_strength_time=-1 max_step=1")
+    add_test_abort(Conductors_WoodPole_SteelPoleKeyAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.char_rate needs conductors.pole.structure = wood_pole" "conductors.pole.char_rate=0.65 max_step=1")
+    set_tests_properties(Conductors_WoodPole_StructureKeyAbort
+                         Conductors_WoodPole_SolidityKeyAbort
+                         Conductors_WoodPole_StrengthAbort
+                         Conductors_WoodPole_ModulusAbort
+                         Conductors_WoodPole_DensityAbort
+                         Conductors_WoodPole_ShearModulusAbort
+                         Conductors_WoodPole_ArmStrengthAbort
+                         Conductors_WoodPole_ArmTimberAbort
+                         Conductors_WoodPole_SegmentsAbort
+                         Conductors_WoodPole_CharRateAbort
+                         Conductors_WoodPole_OnsetRangeAbort
+                         Conductors_WoodPole_OnsetNeededAbort
+                         Conductors_WoodPole_LayerAbort
+                         Conductors_WoodPole_LayerTimeAbort
+                         Conductors_WoodPole_SteelPoleKeyAbort
                          PROPERTIES LABELS "regression;conductors;fire;abort")
     set_tests_properties(Conductors_Thermal_TowersNeedFrameAbort Conductors_Thermal_TowerSteelTemperatureAbort
                          Conductors_Thermal_TowerRangeAbort Conductors_Thermal_TowerMeltsAbort

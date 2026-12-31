@@ -25,7 +25,8 @@ tower types, named in ``conductors.tower_types`` with blocks
 ``conductors.<type>.*``, make a line's towers lattice towers loaded by the
 wind, which bend under their loads when the type has a ``frequency`` or a frame
 (``frame_file`` or ``frame_panels``), or with ``structure = pole`` tubular steel
-poles on one foundation, which always bend as a frame.
+poles and with ``structure = wood_pole`` wood poles on one foundation, which
+always bend as a frame.
 
 ``Structures/Tools/wire_types`` writes the diameter, mass, strength, heat capacity and
 resistance of common ACSR, AAC, AAAC and ACSS conductors as a line's inputs. It also
@@ -183,8 +184,9 @@ other types these must be set.
 | **conductors.<line>.tower_type**                          | the suspension towers of the line are towers of this     | one of the tower     | none                     |
 |                                                           | type, loaded by the wind on their members and by the     | types; needs towers  |                          |
 |                                                           | line: lattice towers on four footings or, with structure |                      |                          |
-|                                                           | = pole, tubular steel poles on one foundation            |                      |                          |
-|                                                           | (towers.dat); none: the towers are points                |                      |                          |
+|                                                           | = pole or wood_pole, tubular steel poles or wood poles   |                      |                          |
+|                                                           | on one foundation (towers.dat); none: the towers are     |                      |                          |
+|                                                           | points                                                   |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.share_towers**                        | the line hangs from the towers of this line (which has   | a line of            | none: its own towers     |
 |                                                           | the tower_type), each at its own towers point on them: a | conductors.lines     |                          |
@@ -449,13 +451,15 @@ other types these must be set.
 |                                                           | weakest node has left (conductor_strength.dat; theory:   |                      |                          |
 |                                                           | Strength lost to heating). A restart must keep the model |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.thermal.towers**                             | the towers' steel temperature: every member of every     | Boolean; needs       | false                    |
+| **conductors.thermal.towers**                             | the towers under the fire. Every member of every steel   | Boolean; needs       | false                    |
 |                                                           | tower that bends as a frame follows EN 1993-1-2's heat   | thermal_model =      |                          |
-|                                                           | balance of unprotected steel under the fire, and the     | ieee738, a frame     |                          |
-|                                                           | frame is rebuilt as the steel softens                    | tower and no         |                          |
-|                                                           | (tower_temperature.dat; theory: Tower steel temperature  | steel_temperature    |                          |
-|                                                           |                                                          | other than 20        |                          |
-|                                                           | under a fire)                                            |                      |                          |
+|                                                           | balance of unprotected steel, and the frame is rebuilt   | ieee738, a frame     |                          |
+|                                                           | as the steel softens (tower_temperature.dat; theory:     | tower, no            |                          |
+|                                                           | Tower steel temperature under a fire). Every member of   | steel_temperature    |                          |
+|                                                           | every wood pole chars at its type's char_rate while its  | other than 20, and   |                          |
+|                                                           | irradiance is at least char_onset_flux, and the frame is | char_onset_flux on   |                          |
+|                                                           | rebuilt on the sections left (wood_char.dat; theory:     | every wood pole's    |                          |
+|                                                           | Wood poles)                                              | type                 |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.tower_emissivity**                   | the steel's emissivity, also its absorptivity of the     | Real in (0, 1]       | 0.7                      |
 |                                                           | fire's radiation                                         |                      |                          |
@@ -463,10 +467,11 @@ other types these must be set.
 | **conductors.thermal.tower_convection**                   | the convection coefficient between the members and the   | Real in [0, 200]     | 25                       |
 |                                                           | air (W/(m^2 K))                                          |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.thermal.tower_reduction_tolerance**          | rebuild a tower's frame when any member's k_y or k_E     | Real in (0, 0.2]     | 0.01                     |
-|                                                           | (EN 1993-1-2 Table 3.1) has moved by more than this      |                      |                          |
-|                                                           | fraction of the larger of its two values from the        |                      |                          |
-|                                                           | frame's                                                  |                      |                          |
+| **conductors.thermal.tower_reduction_tolerance**          | rebuild a tower's frame when any member's k_y or k_E (EN | Real in (0, 0.2]     | 0.01                     |
+|                                                           | 1993-1-2 Table 3.1) has moved by more than this fraction |                      |                          |
+|                                                           | of the larger of its two values from the frame's; a wood |                      |                          |
+|                                                           | pole's, when a member's bending stiffness has moved by   |                      |                          |
+|                                                           | more than this fraction of the frame's                   |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.ground_contact**                             | the terrain holds the lines up: each line's MoorDyn      | true or false;       | false                    |
 |                                                           | system takes the anchor level's terrain under it, raised | MoorDyn's internal   |                          |
@@ -543,21 +548,31 @@ other types these must be set.
 |                                                           |                                                          |                      | and tower's height       |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.tower_types**                                | names of the tower types the lines' towers can be        | Strings (not the     | none                     |
-|                                                           | (lattice towers, or tubular steel poles with structure = | name of a line or    |                          |
-|                                                           | pole), each with its own block; needs conductors.lines   | transformer)         |                          |
+|                                                           | (lattice towers, tubular steel poles with structure =    | name of a line or    |                          |
+|                                                           | pole, or wood poles with structure = wood_pole), each    | transformer)         |                          |
+|                                                           | with its own block; needs conductors.lines               |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.<type>.structure**                           | what the tower is. lattice: a four-legged lattice tower. | lattice or pole      | lattice                  |
-|                                                           | pole: a tubular steel pole on one foundation, which      |                      |                          |
+| **conductors.<type>.structure**                           | what the tower is. lattice: a four-legged lattice tower. | lattice, pole or     | lattice                  |
+|                                                           | pole: a tubular steel pole on one foundation, which      | wood_pole            |                          |
 |                                                           | bends as a frame ERF generates from base_width,          |                      |                          |
 |                                                           | top_width, pole_wall, pole_sides, arm_tube, arm_length,  |                      |                          |
 |                                                           | peak and segments; its members are checked in bending by |                      |                          |
-|                                                           | ASCE/SEI 48-19 (theory: Tubular steel poles). A pole     |                      |                          |
-|                                                           | takes none of solidity, arm_depth, leg_spacing,          |                      |                          |
-|                                                           | allowable_uplift, allowable_compression, frequency,      |                      |                          |
-|                                                           | weight, the foundation stiffnesses, frame_file,          |                      |                          |
-|                                                           | member_file, frame_panels, leg_angle, brace_angle,       |                      |                          |
-|                                                           | bracing, angle_principal_axes, diagonal_wind_factor or   |                      |                          |
-|                                                           | arm_outside_shaft = false                                |                      |                          |
+|                                                           | ASCE/SEI 48-19 (theory: Tubular steel poles). wood_pole: |                      |                          |
+|                                                           | a solid round wood pole with a rectangular timber cross- |                      |                          |
+|                                                           | arm on one foundation, whose frame ERF generates from    |                      |                          |
+|                                                           | base_width, top_width, arm_timber, arm_length, peak,     |                      |                          |
+|                                                           | segments and the wood_* keys; its members are checked on |                      |                          |
+|                                                           | their bending strength, and a fire chars them with       |                      |                          |
+|                                                           | conductors.thermal.towers (theory: Wood poles). A pole   |                      |                          |
+|                                                           | of either kind takes none of solidity, arm_depth,        |                      |                          |
+|                                                           | leg_spacing, allowable_uplift, allowable_compression,    |                      |                          |
+|                                                           | frequency, weight, the foundation stiffnesses,           |                      |                          |
+|                                                           | frame_file, member_file, frame_panels, leg_angle,        |                      |                          |
+|                                                           | brace_angle, bracing, angle_principal_axes,              |                      |                          |
+|                                                           | diagonal_wind_factor or arm_outside_shaft = false; a     |                      |                          |
+|                                                           | wood pole also none of pole_wall, pole_sides,            |                      |                          |
+|                                                           | pole_bend_radius, arm_tube, yield_strength or            |                      |                          |
+|                                                           | steel_temperature                                        |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.base_width**                          | the tower body's width at the ground (m); a pole's       | Real > 0             | must be set              |
 |                                                           | outside diameter there, across the flats of a polygon    |                      |                          |
@@ -752,9 +767,62 @@ other types these must be set.
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.allowable_overturning**               | the overturning moment a pole's one foundation can hold  | Real >= 0 (0: not    | 0                        |
 |                                                           | (N m): flagged in towers.dat above it, and the capacity  | checked); needs      |                          |
-|                                                           | of the tower's footing_overturning component after every | structure = pole     |                          |
-|                                                           | coupling step (capacities.csv, failures.dat; a capacity  |                      |                          |
+|                                                           | of the tower's footing_overturning component after every | structure = pole or  |                          |
+|                                                           | coupling step (capacities.csv, failures.dat; a capacity  | wood_pole            |                          |
 |                                                           | for failure_stop and tower_failure)                      |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.wood_strength**                       | a wood pole's bending strength, the modulus of rupture   | Real > 0; needs      | must be set (wood pole)  |
+|                                                           | of its species (Pa); a member's utilisation is its       | structure =          |                          |
+|                                                           | largest bending and axial stress over it (RUS Bulletin   | wood_pole            |                          |
+|                                                           | 1724E-200 Table 13-1: 5.52e7 Pa, 8000 psi, for Douglas   |                      |                          |
+|                                                           | fir and southern yellow pine)                            |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.wood_modulus**                        | the wood's modulus of elasticity along the grain (Pa;    | Real > 0; needs      | must be set (wood pole)  |
+|                                                           | the same table: 1.32e10 Pa, 1920 ksi, for Douglas fir)   | structure =          |                          |
+|                                                           |                                                          | wood_pole            |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.wood_shear_modulus**                  | the wood's shear modulus (Pa), in the members' torsion;  | Real >= 0; needs     | 0 (wood_modulus / 16)    |
+|                                                           | 0: wood_modulus / 16, an assumed ratio for softwood      | structure =          |                          |
+|                                                           |                                                          | wood_pole            |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.wood_density**                        | the wood's density with its treatment (kg/m^3), for the  | Real > 0; needs      | must be set (wood pole)  |
+|                                                           | pole's weight and inertia (the bulletin's pole weights   | structure =          |                          |
+|                                                           | use 800 kg/m^3, 50 lb/ft^3, for Douglas fir)             | wood_pole            |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.arm_timber**                          | a wood pole's cross-arm: a solid rectangular timber's    | 2 Reals > 0; needs   | must be set (wood pole)  |
+|                                                           | horizontal width, along the line, and its vertical depth | structure =          |                          |
+|                                                           | (m). It runs arm_length from tip to tip through the      | wood_pole            |                          |
+|                                                           | shaft at the cross-arm's height and carries drag on its  |                      |                          |
+|                                                           | depth outside the shaft, with the flat-surface           |                      |                          |
+|                                                           | coefficient 1.5625 (0.004 / 0.00256, RUS Bulletin        |                      |                          |
+|                                                           | 1724E-200)                                               |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.arm_strength**                        | the cross-arm's bending strength (Pa); 0: wood_strength  | Real >= 0; needs     | 0 (wood_strength)        |
+|                                                           |                                                          | structure =          |                          |
+|                                                           |                                                          | wood_pole            |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.char_rate**                           | the one-dimensional char rate of a wood pole's members   | Real in (0, 3];      | 0.65                     |
+|                                                           | (mm/min) while the fire's irradiance on a member is at   | needs structure =    |                          |
+|                                                           | least char_onset_flux. The default is the rate of        | wood_pole            |                          |
+|                                                           | softwood under the standard fire (EN 1995-1-2); measured |                      |                          |
+|                                                           | rates run from 0 to 2.3 mm/min with the heat flux and    |                      |                          |
+|                                                           | the gas speed (theory: Wood poles). Used with            |                      |                          |
+|                                                           | conductors.thermal.towers                                |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.char_onset_flux**                     | the fire irradiance on a member from which it chars      | 0 (not given), or    | 0: must be set with      |
+|                                                           | (W/m^2); below it the char depth stays. Must be given    | Real in [1000,       | thermal.towers           |
+|                                                           | with conductors.thermal.towers = true; without it the    | 200000]; needs       |                          |
+|                                                           | key is not used                                          | structure =          |                          |
+|                                                           |                                                          | wood_pole            |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.zero_strength_layer**                 | the depth of heated wood under the char that is counted  | Real in [0, 0.05];   | 0.010                    |
+|                                                           | without strength (m), added to the char depth in the     | needs structure =    |                          |
+|                                                           | members' checks and in the frame's sections              | wood_pole            |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.zero_strength_time**                  | the exposure over which the zero-strength layer grows    | Real in [0, 7200];   | 0                        |
+|                                                           | linearly to its depth (s); 0: the whole layer as soon as | needs structure =    |                          |
+|                                                           | a member has charred. 0.007 m over 1200 s is the rule of | wood_pole            |                          |
+|                                                           | EN 1995-1-2 (2004)                                       |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.epsilon**                             | width of the Gaussian that spreads the drag of this      | Real > 0             | conductors.epsilon       |
 |                                                           | type's towers' drag nodes, in cells (dx); given without  |                      |                          |

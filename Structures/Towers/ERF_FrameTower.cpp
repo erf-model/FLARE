@@ -288,6 +288,10 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
     }
     m_theta = m_frame->inputs().temperature;
     if (m_theta.empty()) { m_theta.assign(nm, 20.0); }
+    m_sections0 = m_frame->inputs().sections;
+    if (m_designs && std::any_of(m_designs->begin(), m_designs->end(), [] (const MemberDesign& d) { return d.role == MemberRole::Wood; })) {
+        m_reduced.assign(nm, 0.0);
+    }
     // the static equilibrium under the frame's weight, about which it moves
     const FrameSolution s0 = m_frame->solve({}, gravity);
     m_static = s0.reaction;
@@ -305,6 +309,7 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
     double a0 = 0.0, a1 = 0.0;
     const double zeta = static_cast<double>(type.damping_ratio);
     if (zeta > 0.0) { rayleigh_coefficients(m_f1, zeta, 10.0 * m_f1, zeta, a0, a1); }
+    m_zeta = zeta;
     m_a0 = a0;
     m_a1 = a1;
     m_dyn = std::make_unique<FrameDynamics>(*m_frame, a0, a1);
@@ -415,6 +420,8 @@ std::vector<double> FrameTower::state () const
     std::vector<double> s = m_dyn->state();
     s.insert(s.end(), m_load.begin(), m_load.end());
     s.insert(s.end(), m_theta.begin(), m_theta.end());
+    // a frame with wood members: the depths its sections are reduced by
+    s.insert(s.end(), m_reduced.begin(), m_reduced.end());
     return s;
 }
 
@@ -422,12 +429,21 @@ bool FrameTower::set_state (const std::vector<double>& s)
 {
     const std::size_t n = m_frame->num_dofs();
     const std::size_t nm = m_theta.size();
-    // a state without the members' temperatures (1 + 4 num_dofs() values) keeps the present ones
-    if (s.size() != 1 + 4 * n + nm && s.size() != 1 + 4 * n) { return false; }
+    const std::size_t nr = m_reduced.size();
+    // a state without the members' temperatures (1 + 4 num_dofs() values) keeps the present ones; one of a frame with
+    // wood members ends with the depths its sections were reduced by
+    const bool with_theta = (s.size() == 1 + 4 * n + nm + nr) || (s.size() == 1 + 4 * n + nm);
+    if (!with_theta && s.size() != 1 + 4 * n) { return false; }
+    // a frame with wood members has always saved its depths: a shorter state is another structure's
+    if (nr > 0 && s.size() != 1 + 4 * n + nm + nr) { return false; }
     for (const double x : s) { if (!std::isfinite(x)) { return false; } }
-    if (s.size() == 1 + 4 * n + nm) {
-        const std::vector<double> theta(s.begin() + static_cast<long>(1 + 4 * n), s.end());
+    if (with_theta) {
+        const std::vector<double> theta(s.begin() + static_cast<long>(1 + 4 * n), s.begin() + static_cast<long>(1 + 4 * n + nm));
         if (theta != m_theta && !set_temperature(theta).empty()) { return false; }
+        if (s.size() == 1 + 4 * n + nm + nr && nr > 0) {
+            const std::vector<double> depth(s.begin() + static_cast<long>(1 + 4 * n + nm), s.end());
+            if (depth != m_reduced && !set_reduction(depth).empty()) { return false; }
+        }
     }
     if (!m_dyn->set_state(std::vector<double>(s.begin(), s.begin() + static_cast<long>(1 + 3 * n)))) { return false; }
     m_load.assign(s.begin() + static_cast<long>(1 + 3 * n), s.begin() + static_cast<long>(1 + 4 * n));
@@ -480,7 +496,54 @@ std::vector<std::array<double,12>> FrameTower::element_forces (const Tower& towe
 std::vector<MemberCheck> FrameTower::member_checks (const Tower& tower) const
 {
     if (!m_designs) { return {}; }
-    return check_members(*m_frame, *m_designs, element_forces(tower), m_check_theta.empty() ? m_theta : m_check_theta);
+    return check_members(*m_frame, *m_designs, element_forces(tower), m_check_theta.empty() ? m_theta : m_check_theta,
+                         m_check_char.empty() ? nullptr : &m_check_char);
+}
+
+void FrameTower::set_check_char (const std::vector<MemberChar>& charred)
+{
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(charred.empty() || charred.size() == m_theta.size(), "FrameTower::set_check_char: one entry per member");
+    m_check_char = charred;
+}
+
+std::string FrameTower::set_reduction (const std::vector<double>& depth)
+{
+    if (m_reduced.empty()) { return "tower " + m_name + ": " + m_source + " has no wood members to reduce"; }
+    if (depth.size() != m_reduced.size()) {
+        return "tower " + m_name + ": " + std::to_string(depth.size()) + " depths for " + std::to_string(m_reduced.size()) + " members";
+    }
+    FrameInputs in = m_frame->inputs();
+    for (std::size_t m = 0; m < depth.size(); ++m) {
+        if (!(std::isfinite(depth[m]) && depth[m] >= 0.0)) { return "tower " + m_name + ": member " + std::to_string(m + 1) + " has a depth that is not finite and >= 0"; }
+        const bool wood = ((*m_designs)[m].role == MemberRole::Wood);
+        if (!wood) {
+            if (depth[m] != 0.0) { return "tower " + m_name + ": member " + std::to_string(m + 1) + " is not wood: its section cannot be reduced"; }
+            continue;
+        }
+        // a wood member has its own property set (ERF_WoodPoleFrame.H)
+        std::size_t k = in.sections.size();
+        for (std::size_t i = 0; i < in.sections.size(); ++i) {
+            if (in.sections[i].id == in.members[m].section && in.sections[i].shape == in.members[m].shape) { k = i; break; }
+        }
+        if (k == in.sections.size()) { return "tower " + m_name + ": member " + std::to_string(m + 1) + " has no property set"; }
+        const FrameSection& s0 = m_sections0[k];
+        auto left = [&] (double x) { return std::max(x - 2.0 * depth[m], reduction_floor * x); };
+        // the member keeps its mass: the char and the heated wood stay on it, and what the char has lost is neglected
+        if (s0.shape == SectionShape::Circular && s0.t == 0.0) {
+            in.sections[k].D = left(s0.D);
+            in.sections[k].rho = s0.rho * (s0.D * s0.D) / (in.sections[k].D * in.sections[k].D);
+        } else if (s0.shape == SectionShape::Rectangular && s0.t == 0.0) {
+            in.sections[k].Sa = left(s0.Sa);
+            in.sections[k].Sb = left(s0.Sb);
+            in.sections[k].rho = s0.rho * (s0.Sa * s0.Sb) / (in.sections[k].Sa * in.sections[k].Sb);
+        } else {
+            return "tower " + m_name + ": member " + std::to_string(m + 1) + " is not a solid round or rectangular section";
+        }
+    }
+    const std::string err = rebuild(in, true);
+    if (!err.empty()) { return err; }
+    m_reduced = depth;
+    return std::string();
 }
 
 void FrameTower::set_check_temperature (const std::vector<double>& theta)
@@ -498,12 +561,20 @@ std::vector<double> FrameTower::node_displacements () const
 
 std::string FrameTower::set_temperature (const std::vector<double>& theta)
 {
-    const std::size_t n = m_frame->num_dofs();
     if (theta.size() != m_theta.size()) {
         return "tower " + m_name + ": " + std::to_string(theta.size()) + " temperatures for " + std::to_string(m_theta.size()) + " members";
     }
     FrameInputs in = m_frame->inputs();
     in.temperature = theta;
+    const std::string err = rebuild(in);
+    if (!err.empty()) { return err; }
+    m_theta = theta;
+    return std::string();
+}
+
+std::string FrameTower::rebuild (const FrameInputs& in, bool keep_forces)
+{
+    const std::size_t n = m_frame->num_dofs();
     std::string err;
     std::shared_ptr<const Frame> frame(Frame::create(in, err));
     if (!frame) { return "tower " + m_name + ": " + m_source + ": " + err; }
@@ -511,19 +582,30 @@ std::string FrameTower::set_temperature (const std::vector<double>& theta)
     err = frame_modes(*frame, 1, modes);
     if (!err.empty()) { return "tower " + m_name + ": " + m_source + ": " + err; }
     const FrameSolution s0 = frame->solve({}, m_gravity);
-    // the same position and velocity: the motion about the heated frame's static equilibrium makes up the change in sag
     std::vector<double> u = m_dyn->displacement();
-    for (std::size_t i = 0; i < n; ++i) { u[i] += m_sag[i] - s0.displacement[i]; }
-    auto dyn = std::make_unique<FrameDynamics>(*frame, m_a0, m_a1);
+    double a0 = m_a0, a1 = m_a1;
+    if (keep_forces) {
+        // the same motion about the equilibrium under the present loads: K u, the member forces, is the same before
+        // and after, as on the path of a section that chars away slowly; the position moves by the change of the
+        // static deflection. The damping ratio holds at the new first frequency.
+        const FrameSolution before = m_frame->solve(m_load, 0.0), after = frame->solve(m_load, 0.0);
+        for (std::size_t i = 0; i < n; ++i) { u[i] += after.displacement[i] - before.displacement[i]; }
+        if (m_zeta > 0.0) { rayleigh_coefficients(modes.frequency[0], m_zeta, 10.0 * modes.frequency[0], m_zeta, a0, a1); }
+    } else {
+        // the same position and velocity: the motion about the new frame's static equilibrium makes up the change in sag
+        for (std::size_t i = 0; i < n; ++i) { u[i] += m_sag[i] - s0.displacement[i]; }
+    }
+    auto dyn = std::make_unique<FrameDynamics>(*frame, a0, a1);
     err = dyn->start(u, m_dyn->velocity(), m_load, 0.0, m_dyn->time());
     if (!err.empty()) { return "tower " + m_name + ": " + m_source + ": " + err; }
     m_dyn = std::move(dyn);
+    m_a0 = a0;
+    m_a1 = a1;
     m_frame = frame;
     m_static = s0.reaction;
     m_static_force = s0.element_force;
     m_sag = s0.displacement;
     m_f1 = modes.frequency[0];
-    m_theta = theta;
     return std::string();
 }
 

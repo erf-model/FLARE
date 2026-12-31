@@ -1343,6 +1343,10 @@ and existing logs are unchanged, and it writes ``capacities.csv`` and
      - utilisation times the yield force, :math:`u\,F_y A`
        (:doc:`TowerFrame`, "Tubular steel poles")
      - yield force :math:`F_y A` at the member's temperature
+   * - member of a wood pole (one per member)
+     - utilisation times the bending strength on the area left,
+       :math:`u\,F_b A` (:doc:`TowerFrame`, "Wood poles")
+     - :math:`F_b A` on the section the fire has left
    * - footing overturning (one per pole)
      - overturning moment about the base centre, :math:`\sqrt{M_x^2 + M_y^2}`
      - ``conductors.<type>.allowable_overturning`` (N m)
@@ -4827,7 +4831,10 @@ selected with ``conductors.thermal.towers = true``, which needs
 ``conductors.thermal_model = ieee738`` (the fire's sources and the air
 temperature come from the same pass) and at least one tower that bends as a
 frame model (``frame_file`` or ``frame_panels``, see :ref:`sec:TowerFrame`). Every
-such tower is heated. Without it nothing changes.
+such steel tower is heated. A wood pole (``structure = wood_pole``) has no steel
+temperature: the same key chars its members instead, from the same fire
+irradiance (:doc:`TowerFrame`, "Wood poles"; class ``WoodChar``). Without the key
+nothing changes.
 
 Heat balance of a member
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -5142,7 +5149,7 @@ statistics of every span, of each line's strings, of every pair of lines,
 transformer and tower, the gusts' per-span means (started afresh when the
 checkpoint has none), the random gusts' processes (drawn afresh at the
 restart's first step when the checkpoint has none, or other ones: another
-number, or lines taking each other's gusts differently), each moving tower's sway, the capacity records (see `Component capacities and first failure`_), the intensity records (see `Wind intensity beside the peak demand`_), the spans' ground-contact records (see `Ground contact`_), the releases of the lines in order and the failed towers (see `Release of a line at a capacity exceedance`_), the conductors' temperatures (see `Conductor temperature under a fire`_), the strength their heating has left them (see `Strength lost to heating`_), the towers' member temperatures (see `Tower steel temperature under a fire`_), the step count and the time.
+number, or lines taking each other's gusts differently), each moving tower's sway, the capacity records (see `Component capacities and first failure`_), the intensity records (see `Wind intensity beside the peak demand`_), the spans' ground-contact records (see `Ground contact`_), the releases of the lines in order and the failed towers (see `Release of a line at a capacity exceedance`_), the conductors' temperatures (see `Conductor temperature under a fire`_), the strength their heating has left them (see `Strength lost to heating`_), the towers' member temperatures (see `Tower steel temperature under a fire`_), the wood poles' char depths (:doc:`TowerFrame`, "Wood poles"), the step count and the time.
 On a restart the line is created from the same inputs, initialised without the initial-shape solve and given that state, so
 it continues blown out exactly where the checkpoint left it, on MoorDyn's
 clock; the statistics go on accumulating, and the diagnostics continue on the

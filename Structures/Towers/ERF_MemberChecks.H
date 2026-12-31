@@ -42,7 +42,8 @@ enum class MemberRole {
     Leg,        //!< a main member bolted in both faces at its connections (the legs, the cross-arm's chords): KL/r = L/r, L/r <= 150
     Bracing,    //!< a member carrying load between the main members: KL/r from its end conditions, KL/r <= 200
     Redundant,  //!< a member bracing others, with no calculated load of its own: KL/r from its end conditions, KL/r <= 250
-    Pole        //!< a tubular pole's shaft or cross-arm: a beam checked in bending, axial force, shear and torsion (ERF_PoleChecks.H)
+    Pole,       //!< a tubular pole's shaft or cross-arm: a beam checked in bending, axial force, shear and torsion (ERF_PoleChecks.H)
+    Wood        //!< a wood pole's solid shaft or cross-arm: a beam checked in bending and axial force on the section a fire leaves (ERF_WoodChecks.H)
 };
 
 /** How a bracing or redundant member's ends are loaded, for L/r <= 120 (ASCE 10-15 curves 1 to 3). */
@@ -81,6 +82,15 @@ struct MemberDesign
     double pole_wall{0.0};                          //!< and its wall thickness (m)
     int pole_sides{0};                              //!< 0: round; 8, 12 or 16: a regular polygon
     double pole_bend_radius{0.0};                   //!< the inside bend radius at a polygon's corners (m)
+    double wood_width{0.0};                         //!< a rectangular wood member's width along its local x axis (m; 0: round, pole_diameter)
+    double wood_depth{0.0};                         //!< and its depth along its local y axis (m)
+};
+
+/** What a fire has taken off a wood member's faces: the depth the checks remove (char and zero-strength layer) and the char depth itself (m). */
+struct MemberChar
+{
+    double depth{0.0};
+    double char_depth{0.0};
 };
 
 /** The result of checking one member under one set of loads. */
@@ -103,7 +113,8 @@ struct MemberCheck
     double compression{0.0};        //!< the largest compression along the member (N, >= 0)
     double utilisation{0.0};        //!< max(tension / tension_capacity, compression / compression_capacity)
     bool slender{false};            //!< the slenderness exceeds the role's limit
-    bool thin{false};               //!< w/t exceeds 25, ASCE 10-15's largest for angles
+    bool thin{false};               //!< w/t exceeds 25, ASCE 10-15's largest for angles; a wood member: narrower than the one-dimensional char rate covers
+    bool through{false};            //!< a wood member charred through: nothing is left of one of its dimensions
 };
 
 /** The effective slenderness KL/r of a member of the role, end loading and restraint, at slenderness L/r (ASCE 10-15). */
@@ -148,10 +159,13 @@ MemberCheck check_member (const MemberDesign& d, double length, double A, double
  * The checks of every member of a frame under the element forces f (one per element, as
  * FrameSolution::element_force: the forces on the element at its nodes in its local axes, N).
  * designs holds one row per frame member in the frame's member order (match_designs()); theta the
- * members' temperatures (C, one per member; empty: 20 C).
+ * members' temperatures (C, one per member; empty: 20 C); charred, when not null, what a fire has
+ * taken off each member (one per member; used by the wood members only, whose section in the frame
+ * may already be a reduced one: they are checked on the design's own dimensions).
  */
 std::vector<MemberCheck> check_members (const Frame& frame, const std::vector<MemberDesign>& designs,
-                                        const std::vector<std::array<double,12>>& f, const std::vector<double>& theta);
+                                        const std::vector<std::array<double,12>>& f, const std::vector<double>& theta,
+                                        const std::vector<MemberChar>* charred = nullptr);
 
 /**
  * Put designs in the order of in.members and check them: one row per member, every row a member of
@@ -177,7 +191,7 @@ std::string read_member_designs (const std::string& path, std::vector<MemberDesi
  */
 bool write_member_designs (const std::string& path, const std::vector<MemberDesign>& designs, const std::string& title);
 
-/** The word a member file uses for a role: leg, bracing or redundant (pole: a generated pole's members, which no member file gives). */
+/** The word a member file uses for a role: leg, bracing or redundant (pole and wood: a generated pole's members, which no member file gives). */
 const char* role_name (MemberRole role);
 
 } // namespace erf_towers

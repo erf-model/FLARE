@@ -102,7 +102,7 @@ namespace erf_towers {
  *                                          drag nodes into the flow, in units of the anchor level's x spacing dx;
  *                                          default conductors.epsilon; needs conductors.drag_on_flow = true
  *                                          as that key does, a warning with drag_on_flow = false given)
- *   conductors.lattice.structure = lattice   (lattice or pole; default lattice. pole: a tubular steel pole on
+ *   conductors.lattice.structure = lattice   (lattice, pole or wood_pole; default lattice. pole: a tubular steel pole on
  *                                          one foundation, which takes base_width and top_width as its
  *                                          shaft's outside diameters and has the keys below; it takes none
  *                                          of the lattice's solidity, arm_depth, weight, leg_spacing,
@@ -117,6 +117,28 @@ namespace erf_towers {
  *                                          for a pole)
  *   conductors.pole.allowable_overturning = 0.  (N m; >= 0; 0: not checked; the one foundation's capacity)
  *   A pole's segments must be at least (base_width - top_width) / (0.3 top_width).
+ *   conductors.wood.structure = wood_pole    (a solid round wood pole on one foundation with a rectangular timber
+ *                                          cross-arm; base_width and top_width are its shaft's diameters. It takes
+ *                                          the pole's allowable_overturning, segments, peak, arm_length,
+ *                                          drag_coefficient (0: 1, a round shaft) and damping_ratio, none of a steel
+ *                                          pole's pole_wall, pole_sides, pole_bend_radius, arm_tube, yield_strength
+ *                                          or steel_temperature, none of the lattice's keys, and the keys below)
+ *   conductors.wood.wood_strength = 5.516e7  (Pa; the shaft's designated ultimate bending stress, its modulus of
+ *                                          rupture; > 0; must be set for a wood pole)
+ *   conductors.wood.wood_modulus = 1.324e10  (Pa; the wood's modulus of elasticity; > 0; must be set)
+ *   conductors.wood.wood_density = 800.      (kg/m^3; > 0; must be set)
+ *   conductors.wood.wood_shear_modulus = 0.  (Pa; >= 0; default 0: wood_modulus / 16)
+ *   conductors.wood.arm_timber = 0.092 0.238 (m; the cross-arm's horizontal width, along the line, and its vertical
+ *                                          depth; both > 0; must be set)
+ *   conductors.wood.arm_strength = 0.        (Pa; the cross-arm's bending strength; >= 0; default 0: wood_strength)
+ *   conductors.wood.char_rate = 0.65         (mm/min; the one-dimensional char rate while a member's fire irradiance
+ *                                          is at least char_onset_flux; in (0, 3]; default 0.65)
+ *   conductors.wood.char_onset_flux = 0.     (W/m^2; 0, the default: not given, or in [1000, 200000]. Must be given
+ *                                          with conductors.thermal.towers = true, which chars the pole)
+ *   conductors.wood.zero_strength_layer = 0.010 (m; the layer without strength under the char; in [0, 0.05];
+ *                                          default 0.010)
+ *   conductors.wood.zero_strength_time = 0.  (s; the exposure over which that layer builds up linearly; in
+ *                                          [0, 7200]; default 0: the whole layer once a face has charred)
  *
  * Every value must also be finite. The members mirror the keys, with the same units.
  */
@@ -162,16 +184,34 @@ struct TowerType
     std::vector<amrex::Real> arm_tube;                 //!< m: the pole's round cross-arm, outside diameter and wall thickness
     amrex::Real allowable_overturning{0.0};            //!< N m; 0: not checked (a pole's one foundation)
     bool diagonal_given{false};                        //!< diagonal_wind_factor was given (a lattice shaft's)
+    amrex::Real wood_strength{0.0};                    //!< Pa: a wood pole shaft's bending strength (modulus of rupture)
+    amrex::Real wood_modulus{0.0};                     //!< Pa: the wood's modulus of elasticity
+    amrex::Real wood_shear_modulus{0.0};               //!< Pa; 0: wood_modulus / 16
+    amrex::Real wood_density{0.0};                     //!< kg/m^3
+    std::vector<amrex::Real> arm_timber;               //!< m: a wood pole's cross-arm, horizontal width and vertical depth
+    amrex::Real arm_strength{0.0};                     //!< Pa; 0: wood_strength
+    amrex::Real char_rate{0.65};                       //!< mm/min: the one-dimensional char rate under a fire
+    bool char_rate_given{false};                       //!< char_rate was given (a wood pole's)
+    amrex::Real char_onset_flux{0.0};                  //!< W/m^2; 0: not given
+    amrex::Real zero_strength_layer{0.010};            //!< m
+    bool zero_strength_layer_given{false};             //!< zero_strength_layer was given (a wood pole's)
+    amrex::Real zero_strength_time{0.0};               //!< s; 0: the whole layer at once
 
     /** The number of drag nodes on the cross-arm, one per equal segment at its face's centroid (half on each side). */
     static constexpr int arm_segments = 4;
     static_assert(arm_segments % 2 == 0, "the cross-arm's drag nodes come in pairs, one per side");
 
-    /** Whether the tower is a tubular pole on one foundation (structure = pole) and not a four-legged lattice. */
-    bool is_pole () const { return structure == "pole"; }
-    /** The depth of the cross-arm's face (m): arm_depth, or top_width when arm_depth is 0; a pole's is its arm tube's diameter. */
+    /** The force coefficient of a wood pole's rectangular cross-arm: a flat surface's wind pressure over a cylinder's, 0.004 / 0.00256 (RUS Bulletin 1724E-200, Appendix E). */
+    static constexpr amrex::Real flat_force_coefficient = amrex::Real(1.5625);
+
+    /** Whether the tower is a solid wood pole (structure = wood_pole). */
+    bool is_wood () const { return structure == "wood_pole"; }
+    /** Whether the tower is a pole on one foundation (structure = pole, a steel tube, or wood_pole) and not a four-legged lattice. */
+    bool is_pole () const { return structure == "pole" || is_wood(); }
+    /** The depth of the cross-arm's face (m): arm_depth, or top_width when arm_depth is 0; a pole's is its arm tube's diameter, a wood pole's its timber's depth. */
     amrex::Real arm_face () const
     {
+        if (is_wood()) { return arm_timber.size() < 2 ? amrex::Real(0.0) : arm_timber[1]; }
         if (is_pole()) { return arm_tube.empty() ? amrex::Real(0.0) : arm_tube[0]; }
         return arm_depth > 0.0 ? arm_depth : top_width;
     }
@@ -181,6 +221,10 @@ struct TowerType
     bool has_frame () const { return !frame_file.empty() || frame_panels > 0 || is_pole(); }
     /** Whether the tower bends under its loads (a frequency or a frame model is given) or stands still. */
     bool moves () const { return frequency > 0.0 || has_frame(); }
+    /** A wood pole's shear modulus (Pa): wood_shear_modulus, or wood_modulus / 16 when it is 0. */
+    amrex::Real wood_shear () const { return wood_shear_modulus > 0.0 ? wood_shear_modulus : wood_modulus / amrex::Real(16.0); }
+    /** A wood pole's cross-arm's bending strength (Pa): arm_strength, or wood_strength when it is 0. */
+    amrex::Real arm_bending_strength () const { return arm_strength > 0.0 ? arm_strength : wood_strength; }
     /** The generated frame's yield strength (Pa): yield_strength, or 3.45e8 when it is 0. */
     amrex::Real yield () const { return yield_strength > 0.0 ? yield_strength : amrex::Real(3.45e8); }
     /**
@@ -195,6 +239,10 @@ struct TowerType
     std::string validate () const;
     /** validate() for structure = pole: the pole's own keys in range, and no key of a lattice tower or of a one-mode tower. */
     std::string validate_pole () const;
+    /** validate() for structure = wood_pole: its own keys in range, and no key of a lattice tower, a one-mode tower or a steel pole. */
+    std::string validate_wood () const;
+    /** The first wood pole key given on a type that is not one (an empty string: none). */
+    std::string wood_key_given () const;
     /** With frequency = 0 given and no frame, the keys of a tower's motion that are given but unused (a warning). */
     std::string unused_on_a_still_tower () const;
 };
