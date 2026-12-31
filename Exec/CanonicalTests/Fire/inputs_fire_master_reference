@@ -250,6 +250,10 @@ erf.fire.prescribed_wind_y = 0.0
 # use_waf, use_terrain_wind and the 10 m scaling still act on it (GUST resolves
 # the terrain, so use_terrain_wind counts it twice). Not with prescribed_wind
 # or structures.wind_open_columns (Exec/RegTests/FireFrozenWind).
+# With erf.advance_atmosphere = false (an ERF input) the atmosphere is held and
+# each step advances the fire only: needs erf.fixed_dt, amr.max_level = 0,
+# coupling_type = passive, smoke_enable = false and no rain from the
+# atmosphere; not with dust, structures or flood (deck inputs_held there).
 # Unset = off; an empty string aborts.
 # erf.fire.frozen_wind.file = gust_hill_plt
 

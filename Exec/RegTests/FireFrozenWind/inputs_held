@@ -1,0 +1,6 @@
+# FireFrozenWind with the atmosphere held (erf.advance_atmosphere = false): ERF
+# keeps its state as initialized or restarted and each step advances the fire
+# only. A held atmosphere needs erf.fire.coupling_type = passive, which
+# inputs_base sets.
+erf.advance_atmosphere = false
+FILE = inputs_plt
