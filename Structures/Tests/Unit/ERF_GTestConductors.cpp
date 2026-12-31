@@ -164,6 +164,10 @@
 // TheThermalModelsStartAndRestartAreReported: with a reference temperature the first step's length change is printed,
 //     with a warning when it is checked against a capacity; a restart without the thermal model removes the
 //     temperature log and names the thermal keys it does not use; a checkpoint a full disk does not take is refused.
+// AHeatedSpansCapacityIsItsStrengthLeft: with conductors.thermal.strength_loss a span held hot by its current is checked
+//     against its rated strength times the fraction Morgan's formula leaves at its temperature, exceeds that and not
+//     the rated strength, and keeps the loss across a restart; the option without the thermal model or without a
+//     strand_diameter is refused; a restart without the option says so and removes the strength log.
 
 #include <algorithm>
 #include <array>
@@ -4634,4 +4638,174 @@ TEST(Conductors, TheThermalModelsStartAndRestartAreReported)
     for (const char* k : {"absorptivity", "emissivity", "heat_capacity", "thermal_expansion", "rated_breaking_strength"}) { pl.remove(k); }
     pp.remove("capacity_check_start");
     pt.remove("reference_temperature");
+}
+
+TEST(Conductors, AHeatedSpansCapacityIsItsStrengthLeft)
+{
+    const std::string dir = scratch("strength_loss");
+    set_still_air(dir, "Tsl");
+    amrex::ParmParse pp("conductors"), pt("conductors.thermal"), pl("conductors.Tsl");
+    // ParmParse is global to the test binary: this test's keys go when it ends, also at an ASSERT that returns early
+    struct Cleanup {
+        ~Cleanup ()
+        {
+            amrex::ParmParse p("conductors"), t("conductors.thermal"), l("conductors.Tsl");
+            for (const char* k : {"absorptivity", "emissivity", "heat_capacity", "thermal_expansion", "current", "resistance", "strand_diameter",
+                                  "aluminum_strength_fraction"}) { l.remove(k); }
+            p.remove("thermal_model");
+            p.remove("diagnostics_int");
+            t.remove("strength_loss");
+            clear_capacities("Tsl");
+        }
+    } cleanup;
+    pl.add("rated_breaking_strength", 1.0e6);
+    // the option needs the thermal model
+    pt.add("strength_loss", std::string("morgan"));
+    std::string msg = erf_gtest::abort_message([] { Conductors::create(0); });
+    EXPECT_NE(msg.find("conductors.thermal.strength_loss = morgan needs conductors.thermal_model = ieee738"), std::string::npos) << msg;
+    pp.add("thermal_model", std::string("ieee738"));
+    pl.add("absorptivity", 0.5);
+    pl.add("emissivity", 0.5);
+    pl.add("heat_capacity", 1310.0);
+    pl.add("thermal_expansion", 0.0);   // the span keeps its length, so its tension, as it heats
+    // 1700 A in still air holds the conductor above 200 C
+    pl.add("current", 1700.0);
+    pl.addarr("resistance", std::vector<Real>{Real(7.283e-5), Real(8.688e-5)});
+    // and the strand's data
+    msg = erf_gtest::abort_message([] { Conductors::create(0); });
+    EXPECT_NE(msg.find("conductors.Tsl.strand_diameter is needed with conductors.thermal.strength_loss"), std::string::npos) << msg;
+    pl.add("strand_diameter", 4.44e-3);
+    pl.add("aluminum_strength_fraction", 0.8);
+    Mesh m(false);
+    amrex::MultiFab cons(m.ba, m.dm, RhoKE_comp + 1, 1);
+    cons.setVal(0.0);
+    const Real rho = p_0 / (R_d * Real(300.0));
+    cons.setVal(rho, Rho_comp, 1, 1);
+    cons.setVal(rho * Real(300.0), RhoTheta_comp, 1, 1);
+    const double dt = 10.0;
+    auto make = [&] (const std::string& chk = std::string()) {
+        ::testing::internal::CaptureStdout();
+        std::unique_ptr<Conductors> c;
+        try {
+            c = Conductors::create(0);
+            c->set_ground(nullptr, m.geom, chk);
+        } catch (...) { ::testing::internal::GetCapturedStdout(); throw; }
+        return std::make_pair(std::move(c), ::testing::internal::GetCapturedStdout());
+    };
+    auto run = [&] (Conductors& c, int from, int to) {
+        ::testing::internal::CaptureStdout();
+        try {
+            for (int n = from; n < to; ++n) { c.advance(0, n * dt, dt, m.u, m.v, m.w, nullptr, nullptr, m.geom, &cons); }
+        } catch (...) { ::testing::internal::GetCapturedStdout(); throw; }
+        return ::testing::internal::GetCapturedStdout();
+    };
+    // 6 min against a strength far above the tension: the span's tension, its temperature and its loss
+    double demand = 0.0, T_hot = 0.0, left = 0.0;
+    {
+        auto c = make();
+        ASSERT_TRUE(c.first->strength_loss() != nullptr);
+        EXPECT_NE(c.second.find("strength lost to heating by Morgan (1979) on Tsl"), std::string::npos) << c.second;
+        run(*c.first, 0, 36);
+        ASSERT_EQ(c.first->capacities().size(), 1u);
+        const auto& comp = c.first->capacities().component(0);
+        demand = comp.demand;
+        const auto& line = *c.first->lines().front();
+        unsigned at = 0;
+        left = c.first->strength_loss()->span_remaining(0, 0, c.first->lines(), &at);
+        T_hot = c.first->thermal()->temperature(0, at);
+        EXPECT_GT(T_hot, 200.0) << "the current holds the conductor hot";
+        EXPECT_LT(T_hot, 300.0);
+        // the conductor starts at its steady temperature and stays there: 0.1 h at T_hot by eq (20b), 80 % of the
+        // strength in the aluminium (the temperature moves by less than the solver's tolerance over the run)
+        const double W = erf_conductors::morgan_loss_after(T_hot, 0.1, erf_conductors::StrandAlloy::EC1350, 78.156675900277);
+        EXPECT_GT(W, 0.12) << "a loss the check can see";
+        EXPECT_NEAR(left, 1.0 - 0.8 * W, 1e-4);
+        EXPECT_DOUBLE_EQ(comp.capacity, left * 1.0e6) << "the span is checked against its strength left";
+        EXPECT_FALSE(comp.exceeded);
+        EXPECT_GT(demand, 1.0e3);
+        EXPECT_EQ(line.num_spans(), 1);
+        // the log's last row holds the fraction
+        const auto rows = data_rows(dir + "/conductor_strength.dat");
+        ASSERT_EQ(rows.size(), 37u) << "a header and one row a step";
+        std::istringstream is(rows.back());
+        double t = 0.0, f = 0.0;
+        std::string name;
+        int k = -1;
+        ASSERT_TRUE(static_cast<bool>(is >> t >> name >> k >> f));
+        EXPECT_EQ(t, 360.0);
+        EXPECT_EQ(name, "Tsl");
+        EXPECT_NEAR(f, left, 1e-9);
+    }
+    // a rated strength 5 % above the tension: the heated span fails, the same span without the option does not
+    pl.remove("rated_breaking_strength");
+    // as the model holds it (a Real)
+    const double rbs = static_cast<double>(static_cast<Real>(1.05 * demand));
+    pl.add("rated_breaking_strength", static_cast<Real>(rbs));
+    ASSERT_LT(left, 1.0 / 1.06);
+    const std::string chk = dir + "/chk00018";
+    std::filesystem::create_directories(chk);
+    double capacity_end = 0.0, first_time = 0.0, first_capacity = 0.0;
+    {
+        auto c = make();
+        run(*c.first, 0, 18);
+        c.first->write_checkpoint(chk);
+        const std::string out = run(*c.first, 18, 36);
+        const auto& comp = c.first->capacities().component(0);
+        EXPECT_TRUE(comp.exceeded);
+        EXPECT_LT(comp.first_demand, rbs) << "the tension is below the rated strength";
+        EXPECT_GT(comp.first_demand, comp.first_capacity);
+        EXPECT_LT(comp.first_capacity, rbs);
+        EXPECT_NEAR(comp.capacity, left * rbs, 1e-9 * demand);
+        capacity_end = comp.capacity;
+        first_time = comp.first_time;
+        first_capacity = comp.first_capacity;
+        EXPECT_GT(first_time, 0.0);
+    }
+    // the restart continues the loss: the capacity at the end to the bit, and the failure where it was or kept
+    {
+        auto c = make(chk);
+        EXPECT_TRUE(c.first->restored());
+        ASSERT_TRUE(c.first->strength_loss()->started());
+        run(*c.first, 18, 36);
+        const auto& comp = c.first->capacities().component(0);
+        EXPECT_EQ(comp.capacity, capacity_end);
+        EXPECT_TRUE(comp.exceeded);
+        EXPECT_EQ(comp.first_time, first_time);
+        EXPECT_EQ(comp.first_capacity, first_capacity);
+        // the log continues from the checkpoint's time: the rows after it are not there twice
+        EXPECT_EQ(data_rows(dir + "/conductor_strength.dat").size(), 37u);
+    }
+    // a row every fifth step, and at the first
+    pp.add("diagnostics_int", 5);
+    {
+        auto c = make();
+        run(*c.first, 0, 36);
+        EXPECT_EQ(data_rows(dir + "/conductor_strength.dat").size(), 9u) << "a header, the first step and steps 5 to 35";
+    }
+    pp.remove("diagnostics_int");
+    // a restart without the option: said, the earlier run's log removed, and the rated strength checked
+    EXPECT_TRUE(std::filesystem::exists(dir + "/conductor_strength.dat"));
+    pt.remove("strength_loss");
+    {
+        auto c = make(chk);
+        EXPECT_TRUE(c.first->strength_loss() == nullptr);
+        EXPECT_NE(c.second.find("WARNING the checkpoint's conductor strength is not used in this run"), std::string::npos) << c.second;
+        for (const char* key : {"strand_diameter", "aluminum_strength_fraction"}) {
+            EXPECT_NE(c.second.find(std::string("WARNING conductors.Tsl.") + key + " is not used: conductors.thermal.strength_loss is none"),
+                      std::string::npos) << c.second;
+        }
+        EXPECT_FALSE(std::filesystem::exists(dir + "/conductor_strength.dat"));
+        run(*c.first, 18, 36);
+        EXPECT_DOUBLE_EQ(c.first->capacities().component(0).capacity, rbs);
+    }
+    // and from the start without it: the span never exceeds its rated strength, and an earlier run's log is not left
+    { std::ofstream stale(dir + "/conductor_strength.dat"); stale << "# an earlier run's\n"; }
+    {
+        auto c = make();
+        run(*c.first, 0, 36);
+        EXPECT_FALSE(std::filesystem::exists(dir + "/conductor_strength.dat"));
+        const auto& comp = c.first->capacities().component(0);
+        EXPECT_FALSE(comp.exceeded);
+        EXPECT_DOUBLE_EQ(comp.capacity, rbs);
+    }
 }

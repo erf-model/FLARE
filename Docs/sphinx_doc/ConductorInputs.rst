@@ -101,6 +101,9 @@ other types these must be set.
 | **conductors.<line>.rated_breaking_strength**             | the conductor's rated breaking strength (N), checked     | Real > 0             | none: not checked        |
 |                                                           | against the largest tension of every span after every    |                      |                          |
 |                                                           | coupling step (capacities.csv, failures.dat)             |                      |                          |
+|                                                           | With thermal.strength_loss the strength of the new       |                      |                          |
+|                                                           | conductor: a span is checked against what its heating    |                      |                          |
+|                                                           | has left of it                                           |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.insulator_rated_load**                | the rated mechanical load (specified mechanical load, or | Real > 0; needs      | none: not checked        |
 |                                                           | the M&E rating of one unit) of each insulator string     | towers and           |                          |
@@ -150,6 +153,27 @@ other types these must be set.
 |                                                           | The utility's operating limit, not the temperature at    |                      |                          |
 |                                                           | which the conductor is damaged; it changes nothing in    |                      |                          |
 |                                                           | the run                                                  |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.strand_diameter**                     | the diameter of one aluminium strand (m), for the        | Real in [0.001,      | none                     |
+|                                                           | strength the conductor loses to heating (theory:         | 0.006]; needed with  |                          |
+|                                                           | Strength lost to heating)                                | thermal.strength_los |                          |
+|                                                           |                                                          | s on a line with a r |                          |
+|                                                           |                                                          | ated_breaking_streng |                          |
+|                                                           |                                                          | th                   |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.aluminum_strength_fraction**          | the aluminium strands' share of the rated breaking       | Real in (0, 1];      | none                     |
+|                                                           | strength: 1 for a conductor without a steel core, less   | needed as            |                          |
+|                                                           | for ACSR (the steel core keeps its strength)             | strand_diameter      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.strand_alloy**                        | the aluminium strands' alloy: 1350 (EC grade, hard       | 1350 or 6201         | 1350                     |
+|                                                           | drawn) or 6201; selects the constants of the strength-   |                      |                          |
+|                                                           | loss model                                               |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.draw_rod_diameter**                   | the diameter of the rod the strands were drawn from (m), | Real in [0.005,      | 0.0095                   |
+|                                                           | for Morgan's reduction in area 100 [1 - (strand /        | 0.02]; the reduction |                          |
+|                                                           | rod)^2]; 12.7 mm rod is often used above 3.5 mm strands, | in area in [70, 99]  |                          |
+|                                                           | and a run that takes the default for one says so. Not    | %                    |                          |
+|                                                           | used with strength_loss = harvey                         |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.tower_type**                          | the suspension towers of the line are lattice towers of  | one of the tower     | none                     |
 |                                                           | this type, loaded by the wind on their members and by    | types; needs towers  |                          |
@@ -407,6 +431,16 @@ other types these must be set.
 |                                                           | The lines start at their input lengths: the first step   |                      | the first step (it       |
 |                                                           | changes them, at once; see capacity_check_start. A       |                      | starts at its input      |
 |                                                           | restart must give the same value or none                 |                      | length)                  |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.thermal.strength_loss**                      | the strength the conductors' aluminium loses by          | none, morgan or      | none                     |
+|                                                           | annealing: none keeps every span's                       | harvey; not none     |                          |
+|                                                           | rated_breaking_strength; morgan (Morgan 1979,            | needs thermal_model  |                          |
+|                                                           | untensioned wires, bounded by the fully annealed         | = ieee738 and a line |                          |
+|                                                           | strength) or harvey (Harvey 1972; IEEE Std 1283-2013     | with a rated_breakin |                          |
+|                                                           | Annex C; tested at 100 to 175 C) lowers each span's      | g_strength           |                          |
+|                                                           | capacity to the rated strength times the fraction its    |                      |                          |
+|                                                           | weakest node has left (conductor_strength.dat; theory:   |                      |                          |
+|                                                           | Strength lost to heating). A restart must keep the model |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.towers**                             | the towers' steel temperature: every member of every     | Boolean; needs       | false                    |
 |                                                           | tower that bends as a frame follows EN 1993-1-2's heat   | thermal_model =      |                          |

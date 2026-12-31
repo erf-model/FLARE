@@ -307,6 +307,27 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
           COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
           DATALOG "conductors/conductor_temperature.dat conductors/conductor_rating.dat S1.dat" DATALOG_SIGDIGITS 10 CHK_LEG_END 40)
       set_tests_properties(Conductors_FireHeating_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
+      # The strength a span loses over a fire (conductors.thermal.strength_loss = morgan): the deck of
+      # Conductors_FireHeating with ten times the heat release, so that the conductor's middle passes 250 C, and a
+      # rated strength (a test value) a little above the span's tension. check_strength_loss.py recomputes the
+      # aluminium's loss at the weakest node from its logged temperatures with Morgan's (1979) equivalent-time rule
+      # (strength_loss_reference.py, no code shared with FLARE), and requires the failure at the step where the
+      # tension first passes the heated strength, with that capacity, while the tension stays below the rated one.
+      # The restart parity checkpoints at 75 s, where the aluminium has lost about 17 %, and ends at 95 s, after the
+      # failure: the restarted run starts from a weakened span and must fail in the same step.
+      set(_sl_src ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_StrengthLoss)
+      set(_sl_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/Conductors_StrengthLoss)
+      file(MAKE_DIRECTORY ${_sl_dir})
+      file(COPY ${_sl_src}/Conductors_StrengthLoss.i ${_sl_src}/input_sounding DESTINATION ${_sl_dir})
+      add_test(NAME Conductors_StrengthLoss
+               COMMAND sh -c "rm -rf conductors S1*.dat && ${_fh_mpi} ${_fh_exe} Conductors_StrengthLoss.i amrex.call_addr2line=0 > run.log 2>&1 && \"${Python3_EXECUTABLE}\" -I ${_sl_src}/check_strength_loss.py --dt 0.5"
+               WORKING_DIRECTORY ${_sl_dir})
+      set_tests_properties(Conductors_StrengthLoss PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 600
+                           PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_sl_dir}/run.log")
+      add_test_restart_parity(Conductors_StrengthLoss_Restart Conductors_StrengthLoss 150 190
+          COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
+          DATALOG "conductors/conductor_strength.dat conductors/conductor_temperature.dat conductors/failures.dat S1.dat" DATALOG_SIGDIGITS 10 CHK_LEG_END 190)
+      set_tests_properties(Conductors_StrengthLoss_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
       # A lattice tower that bends as a generated frame (310 members), heated by a prescribed fire disc under it
       # (conductors.thermal.towers, EN 1993-1-2), in still air with passive coupling. check_tower_heating.py
       # recomputes every member's temperature from the frame the run wrote and the fire cells, with its own steel
@@ -447,6 +468,34 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   add_test_abort(Conductors_Rating_RangeAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
       Conductors_PrescribedWind.i "conductors.S1.max_operating_temperature must be in .0, 300."
       "conductors.thermal_model=ieee738 conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5 conductors.S1.max_operating_temperature=400")
+  # The strength lost to heating: without the thermal model, an unknown model, no rated strength to lower, the two
+  # keys without a default, and values out of range
+  set(_sl_thermal "conductors.thermal_model=ieee738 conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
+  set(_sl_wind ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind)
+  add_test_abort(Conductors_StrengthLoss_NeedsModelAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.thermal.strength_loss = harvey needs conductors.thermal_model = ieee738" "conductors.thermal.strength_loss=harvey")
+  add_test_abort(Conductors_StrengthLoss_UnknownModelAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.thermal.strength_loss must be none, morgan or harvey, got .larson." "${_sl_thermal} conductors.thermal.strength_loss=larson")
+  add_test_abort(Conductors_StrengthLoss_NeedsStrengthAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.thermal.strength_loss = morgan needs a line with a rated_breaking_strength" "${_sl_thermal} conductors.thermal.strength_loss=morgan")
+  add_test_abort(Conductors_StrengthLoss_NeedsStrandAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.strand_diameter is needed with conductors.thermal.strength_loss"
+      "${_sl_thermal} conductors.thermal.strength_loss=morgan conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.aluminum_strength_fraction=0.5")
+  add_test_abort(Conductors_StrengthLoss_NeedsShareAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.aluminum_strength_fraction is needed with conductors.thermal.strength_loss"
+      "${_sl_thermal} conductors.thermal.strength_loss=harvey conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.strand_diameter=4.44e-3")
+  add_test_abort(Conductors_StrengthLoss_StrandRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.strand_diameter must be in .0.001, 0.006. m"
+      "${_sl_thermal} conductors.thermal.strength_loss=morgan conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.strand_diameter=4.44 conductors.S1.aluminum_strength_fraction=0.5")
+  add_test_abort(Conductors_StrengthLoss_ShareRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.aluminum_strength_fraction must be in .0, 1."
+      "${_sl_thermal} conductors.thermal.strength_loss=harvey conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.strand_diameter=4.44e-3 conductors.S1.aluminum_strength_fraction=46")
+  add_test_abort(Conductors_StrengthLoss_RodRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.strand_diameter and draw_rod_diameter must give a reduction in area"
+      "${_sl_thermal} conductors.thermal.strength_loss=morgan conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.strand_diameter=4.44e-3 conductors.S1.aluminum_strength_fraction=0.5 conductors.S1.draw_rod_diameter=5.0e-3")
+  add_test_abort(Conductors_StrengthLoss_AlloyAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.strand_alloy must be 1350 or 6201, got .7075."
+      "${_sl_thermal} conductors.thermal.strength_loss=morgan conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.strand_diameter=4.44e-3 conductors.S1.aluminum_strength_fraction=0.5 conductors.S1.strand_alloy=7075")
   # The towers' heating: without the conductors' thermal model, without a frame tower, with a type's steel_temperature,
   # a value out of range, and a member that reaches 1200 C (a fire 500 times the case's).
   add_test_abort(Conductors_Thermal_TowersNeedModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
@@ -949,6 +998,11 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                        Conductors_Thermal_ClearSkyElevationAbort
                        Conductors_Thermal_TowersNeedModelAbort
                        Conductors_Rating_NeedsModelAbort Conductors_Rating_RangeAbort
+                       Conductors_StrengthLoss_NeedsModelAbort Conductors_StrengthLoss_UnknownModelAbort
+                       Conductors_StrengthLoss_NeedsStrengthAbort Conductors_StrengthLoss_NeedsStrandAbort
+                       Conductors_StrengthLoss_NeedsShareAbort Conductors_StrengthLoss_StrandRangeAbort
+                       Conductors_StrengthLoss_ShareRangeAbort Conductors_StrengthLoss_RodRangeAbort
+                       Conductors_StrengthLoss_AlloyAbort
                        PROPERTIES LABELS "regression;conductors")
 endif()
 

@@ -122,6 +122,13 @@ function(erf_structures_unit_tests target)
     ${_erf_structures_tests_dir}/ERF_GTestLineThermal.cpp
     ${_erf_structures_tests_dir}/ERF_GTestTowerThermal.cpp
   )
+  # Motivation: the strength a heated conductor has left (conductors.thermal.strength_loss) must be the one Morgan
+  # (1979) and Harvey (1972) print in their worked examples, must not depend on how a history is cut into steps, must
+  # stay when the conductor cools, must take a span's weakest node and the aluminium's share of the strength, must
+  # refuse every out-of-range key by name, and must come back from a checkpoint to the bit.
+  target_sources(${target} PRIVATE
+    ${_erf_structures_tests_dir}/ERF_GTestStrengthLoss.cpp
+  )
   # Motivation: the span rating must be the ampacity a manufacturer prints for common ACSR, AAC, AAAC
   # and ACSS sizes in the catalog's weather, from the table Structures/Tools/wire_types writes inputs from.
   target_sources(${target} PRIVATE

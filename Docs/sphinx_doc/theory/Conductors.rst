@@ -1312,7 +1312,9 @@ and existing logs are unchanged, and it writes ``capacities.csv`` and
    * - conductor (one per span)
      - largest tension in the span, :math:`\max_s T_s`, over its nodes and
        its two ends
-     - rated breaking strength, ``conductors.<line>.rated_breaking_strength``
+     - rated breaking strength, ``conductors.<line>.rated_breaking_strength``;
+       with ``conductors.thermal.strength_loss`` times the fraction the span's
+       weakest node has left (`Strength lost to heating`_)
    * - insulator (one per string)
      - tension at the top of the string, :math:`T_{\mathrm{top}}`
      - rated mechanical load, ``conductors.<line>.insulator_rated_load``
@@ -4165,9 +4167,9 @@ Limitations
 * The air temperature uses the equation of state for dry air. Moisture
   changes it by well under 1 K.
 * The conductor is one temperature across its section: no radial gradient
-  between the aluminium strands and the steel core. Annealing and loss of
-  strength above about 93 °C (aluminium) are not modelled; the temperatures are
-  reported so that they can be checked against such limits.
+  between the aluminium strands and the steel core. The strength the
+  aluminium loses by annealing is followed only with
+  ``conductors.thermal.strength_loss`` (`Strength lost to heating`_).
 * One expansion coefficient serves at every temperature. An ACSR conductor
   passes a knee point above which the aluminium carries no
   tension and the steel core's smaller expansion and stiffness govern, so above
@@ -4380,6 +4382,348 @@ References
   Distribution Line Conductors*, Bulletin 1724E-152.
 * Farr, H. H. (1980). *Transmission Line Design Manual*. U.S. Department of the
   Interior, Water and Power Resources Service (Bureau of Reclamation), Denver.
+
+Strength lost to heating
+------------------------
+
+Hard-drawn aluminium owes part of its strength to the cold work of drawing.
+Heat removes it (annealing), and the loss stays when the conductor cools. The
+capacity check (`Component capacities and first failure`_) compares a
+span's largest tension with ``conductors.<line>.rated_breaking_strength``,
+which is the strength of the new conductor. With
+``conductors.thermal.strength_loss = morgan`` or ``harvey`` the model follows
+the strength every node of a span has left, from the node's temperature
+history, and the span's capacity is the rated strength times the fraction its
+weakest node has left. The default, ``none``, keeps the rated strength for the
+whole run. The option needs ``conductors.thermal_model = ieee738`` and acts on
+the lines with a ``rated_breaking_strength``.
+
+The loss of a strand
+~~~~~~~~~~~~~~~~~~~~
+
+**Morgan (1979).** For hard-drawn wires without tension, Morgan fits the loss
+of tensile strength :math:`W` (per cent of the strength before heating) after
+:math:`t` hours at a temperature :math:`T` (°C) as
+
+.. math::
+   :label: sl-morgan
+
+   W = W_a \left[ 1 - \exp\left( -\exp\left( A_3 + B_3 T + n_1 \ln t + K_{13} \ln\frac{R}{80} \right) \right) \right] ,
+   \qquad R = 100 \left[ 1 - \left( \frac{D}{D_0} \right)^2 \right] ,
+
+his eqs (20b) and (21). :math:`W_a` is the loss of the fully annealed wire,
+:math:`R` the reduction in area in drawing (per cent), :math:`D` the strand's
+diameter (``strand_diameter``) and :math:`D_0` the diameter of the rod it was
+drawn from (``draw_rod_diameter``, 9.5 mm by default). Morgan notes that
+9.5 mm rod is common up to 3.5 mm wire and that 12.7 mm rod is often used above
+it; Harvey writes that most wire, also of 4.6 mm, is drawn from 9.5 mm rod. A
+run that takes the default for a strand above 3.5 mm says so. :math:`R` must
+lie in 70 to 99 %, the range of Morgan's Fig. 3, so a strand above 5.2 mm needs
+its rod given. The constants are those of his Table I:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 12 12 16 12 12
+
+   * - ``strand_alloy``
+     - :math:`W_a`
+     - :math:`A_3`
+     - :math:`B_3` (1/°C)
+     - :math:`n_1`
+     - :math:`K_{13}`
+   * - ``1350`` (EC grade aluminium)
+     - 56
+     - -8.3
+     - 0.035
+     - 0.285
+     - 9
+   * - ``6201`` (aluminium alloy)
+     - 60
+     - -14.5
+     - 0.060
+     - 0.79
+     - 18
+
+**A changing temperature.** For a history of temperatures Morgan moves the
+loss so far to the new temperature: he finds the time at the new temperature
+that gives the same loss, adds the new period, and evaluates :eq:`sl-morgan`.
+With :math:`S = \ln[1/(1 - W/W_a)]`, :eq:`sl-morgan` reads :math:`S = (k t)^{n_1}`
+with the rate
+
+.. math::
+   :label: sl-rate
+
+   k(T) = \exp\left( \frac{A_3 + B_3 T + K_{13} \ln(R/80)}{n_1} \right) \quad [1/\mathrm{h}] ,
+
+and his rule is then the sum of :math:`k\,\Delta t` over the periods. The model
+holds this sum, :math:`Z`, for every node and adds to it every step:
+
+.. math::
+   :label: sl-step
+
+   Z_n^{m+1} = Z_n^m + k(T_n^{m+1})\, \Delta t , \qquad W_n = W_a \left[ 1 - \exp\left( -Z_n^{\,n_1} \right) \right] ,
+
+with :math:`T_n^{m+1}` the node's temperature at the end of the step
+(:eq:`lt-balance`) and :math:`\Delta t` in hours. **Why this form:** at a
+constant temperature the sum does not depend on how a history is cut into
+steps, so steps of a second and of a minute give the same loss, and :math:`W`
+can never pass :math:`W_a`. It is Morgan's equivalent-time rule (his Appendix)
+in another form, not a sum of the periods' losses. The rate has no threshold:
+at 50 °C it is small (:math:`W` = 2.1 % after :math:`10^5` h, Morgan's
+Appendix) but not zero. **What the step costs:** the sum is first order in
+time and takes each step at its end temperature, so it runs ahead while a
+conductor heats and behind while it cools. :math:`k` doubles every 5.6 °C for
+``1350`` strands. On a ramp from 60 to 300 °C in 100 s the loss at the end of
+the ramp is 0.2, 1.2, 4.6 and 18 % (relative) too large with steps of 0.1,
+0.5, 2 and 10 s.
+
+**Harvey (1972).** For conductors held at 10 to 20 % of their strength, Harvey
+fits the strength remaining :math:`RS` (per cent) after :math:`t` hours as
+
+.. math::
+   :label: sl-harvey
+
+   RS = \min\left[ 100,\ m(T)\, t^{-n(T)} \right] , \qquad m = \min(100,\ a T + b) , \qquad n = (c T - e)\, \frac{0.1\ \mathrm{in}}{D} ,
+
+with :math:`a, b, c, e` = -0.24, 134, 0.001, 0.095 for ``1350`` strands (his
+model 1) and -0.52, 176, 0.0012, 0.118 for ``6201`` strands (model 2). IEEE Std
+1283-2013 (Annex C) gives the same equations. There is no loss where
+:math:`n \le 0`, below 95 °C and 98.3 °C. For a changing temperature Harvey
+uses the same rule as Morgan: the time at the new temperature that gives the
+strength so far, plus the new period. The model holds :math:`RS` for every node
+and applies the rule every step. :eq:`sl-harvey` has no lower bound, so the
+model stops it at the strength of the fully annealed strand,
+:math:`100 - W_a` with Morgan's :math:`W_a` (44 % for ``1350``, 40 % for
+``6201``).
+
+**The formula's time without loss.** :eq:`sl-harvey` gives 100 % up to the time
+:math:`t_0 = m^{1/n}`: one hour where :math:`m` is capped (below 141.7 °C for
+``1350``), 32 minutes at 150 °C and 2 minutes at 250 °C for a 4.44 mm strand.
+Harvey's tests start at one hour, so this start is not data. A rule that began
+every step at :math:`t = 0` would never leave it with steps of seconds. The
+model therefore takes the equivalent time of a conductor without loss as
+:math:`t_0`: the time without loss counts as spent. **What this costs:** at a
+constant temperature the model's strength after :math:`t` hours is the
+formula's after :math:`t_0 + t`, which is lower by at most a factor
+:math:`2^{-n}` below 141.7 °C (1.2 % at 125 °C and 1.8 % at 141 °C for a
+4.44 mm strand) and :math:`(1 + 1/t_0)^{-n}` above it, largest at :math:`t = t_0`,
+where it is also :math:`2^{-n}` (2.2 % at 150 °C, 6.0 % at 250 °C). The
+difference is 0.0004 % in Harvey's own examples of 1000 h.
+
+The conductor
+~~~~~~~~~~~~~
+
+The steel core of an ACSR conductor keeps its strength at these temperatures
+(IEEE Std 1283-2013, 4.2: steel is not affected below about 250 °C; Morgan:
+up to 200 °C). With :math:`f` the share of the rated strength that the
+aluminium strands carry (``aluminum_strength_fraction``), the conductor has the
+fraction
+
+.. math::
+   :label: sl-conductor
+
+   \eta = f \left( 1 - \frac{W}{100} \right) + (1 - f) \quad \text{(morgan)} , \qquad
+   \eta = \min\left[ 1,\ f\, \frac{RS}{100} + 1.09\, (1 - f) \right] \quad \text{(harvey)}
+
+of its rated strength left. The factor 1.09 is Harvey's (model 4): the steel
+carries more at the conductor's failure than at the 1 % extension its share of
+the rated strength is taken at. With it a small loss of the aluminium does not
+lower the conductor's strength at all: for :math:`f` = 0.68 (his 954 kcmil 45/7
+example) the conductor is below its rated strength only once the aluminium has
+lost 4.2 %, and for :math:`f` = 0.46 once it has lost 10.6 %. Harvey ties the
+factor to heating under tension over hours. Morgan's form has no such factor
+and is the lower of the two. :math:`f` has no default: it is 1 for a conductor without a steel
+core (AAC, AAAC), and for ACSR it follows from the strands' strengths, which
+the wire table of ``Structures/Tools/wire_types`` does not hold.
+
+The capacity of span :math:`k` at a check is
+
+.. math::
+   :label: sl-capacity
+
+   C_k = \eta_k\, \mathrm{RBS} , \qquad \eta_k = \eta\left( \max_{n \in k} W_n \right) ,
+
+the strength at the span's weakest node. The temperatures are stepped before
+the lines in each coupling step, and the strength after them, so a step's
+tensions are checked against the strength at the end of that step. That
+holds for the checks inside a step too (``conductors.capacity_check_interval``
+and lines on moving towers): their rows in ``failures.dat`` carry the time of
+the check and the capacity of the step's end. A span that has let go at an end
+(``conductors.failure_break``) is not followed further: it keeps the strength
+it had. Everything
+that uses the check uses :math:`C_k`: ``failures.dat``, ``capacities.csv``,
+``conductors.failure_stop`` and the release of a line with
+``conductors.failure_break``.
+
+Outputs and restart
+~~~~~~~~~~~~~~~~~~~
+
+``<diagnostics_dir>/conductor_strength.dat`` has one row per span of a
+followed line and output step (``conductors.diagnostics_int``): the time, the
+line and span, :math:`\eta_k`, the aluminium's loss at the weakest node (per
+cent), that node (numbered from 0 over all the line's nodes) and its
+temperature at that time. The node's temperature in the row is not the
+temperature that caused the loss: a cooled span keeps its loss.
+
+The checkpoint holds the model's name, each line's alloy and every node's
+:math:`Z` or :math:`RS` (``<chk>/conductors/strength_loss``). A restart restores
+them and continues to the bit. It refuses a checkpoint written with the other
+model or another alloy, naming the key, since the two models do not share
+their state. ``strand_diameter``, ``draw_rod_diameter`` and
+``aluminum_strength_fraction`` are not held: a restart that changes them
+continues the saved state with the new values. A checkpoint without the file
+starts every span at its rated strength and says so. A run without the option that restarts from a checkpoint
+with it says that the strengths are not used, and removes
+``conductor_strength.dat`` of the earlier run.
+
+Limitations
+~~~~~~~~~~~
+
+* Both fits give the strength at room temperature after the heating. The
+  strength of the hot conductor, which is lower still, is not modelled, so the
+  capacity of a span that is still hot is too high. Above about 200 °C this
+  may be the larger of the two effects.
+* Every conductor starts the run as new: the loss of earlier service is not
+  an input.
+* The two models differ widely over a fire's minutes, which lie below both
+  papers' times (Morgan's fit of :math:`n_1` covers 1 to :math:`10^4` h at 75
+  to 150 °C, Harvey's tests 1 to 500 h). Loss of the aluminium's strength
+  (per cent) for a 4.44 mm ``1350`` strand:
+
+  .. list-table::
+     :header-rows: 1
+     :widths: 28 24 24 24
+
+     * - Exposure
+       - ``morgan``, 9.5 mm rod
+       - ``morgan``, 12.7 mm rod
+       - ``harvey``
+     * - 1 min at 200 °C
+       - 3.7
+       - 9.9
+       - 1.1
+     * - 10 s at 250 °C
+       - 11.8
+       - 27.5
+       - 0.7
+     * - 1 min at 250 °C
+       - 18.3
+       - 37.8
+       - 3.5
+     * - 6 min at 250 °C
+       - 27.0
+       - 47.4
+       - 11.5
+     * - 1 min at 300 °C
+       - 50.3
+       - 55.9
+       - 7.7
+
+  With :math:`n_1` = 0.285 Morgan's rate is unbounded at the start: one second
+  at 200, 250 and 300 °C gives 1.2, 6.5 and 28 %.
+* Morgan's constants are for wires without tension, and he calls them
+  tentative; tension speeds the loss. His data reach about 250 °C. Above it
+  :eq:`sl-morgan` is used beyond its data, bounded by :math:`W_a`: a 4.44 mm
+  strand loses 18, 27 and 40 % after 1 min, 6 min and 1 h at 250 °C, and 50
+  and 55 % after 1 and 6 min at 300 °C.
+* Harvey's tests cover 100 to 175 °C, 1 to 500 h and losses of up to about
+  20 %. :eq:`sl-harvey` has no lower bound, and no strength at all where
+  :math:`aT + b \le 0` (558 °C for ``1350``, 338 °C for ``6201``). The model
+  holds it at the fully annealed strand's strength, which a 4.44 mm ``1350``
+  strand reaches after 26 min at 400 °C, 266 s at 450 °C and 25 s at 500 °C,
+  and names the first node that reaches it in a warning, once per run. The
+  floor is Morgan's number, not Harvey's. Fire exposures of minutes lie
+  outside Harvey's data, and the time without loss above is a choice of this
+  model, not of the paper.
+* The steel core's loss of strength above about 200 to 250 °C is not modelled,
+  nor is the loss of its zinc coating. The first node that passes the end of a
+  model's data (250 °C for ``morgan``, 175 °C for ``harvey``) is named in a
+  warning, once per run, and so is the first node of a steel-cored conductor
+  (:math:`f < 1`) that passes 200 °C. A restarted run prints them again.
+* The conductor has one temperature across its section (`Conductor temperature
+  under a fire`_). The strands of a hot conductor differ by some degrees.
+* Splices, dead-end fittings and other hardware are not followed. IEEE Std
+  1283-2013 treats them separately; ``conductors.<line>.hardware_rated_load``
+  stays as given.
+* Creep at high temperature, which adds permanent sag, is not modelled.
+* With ``morgan`` the loss depends on the strand's reduction in drawing. The
+  wire table does not hold the rod size: 9.5 mm against 12.7 mm rod moves
+  :math:`R` from 78 to 88 % for a 4.44 mm strand, and the loss after 6 min at
+  200 °C from 6.1 to 16 %. The default, 9.5 mm, gives the smaller loss.
+
+Verification of the strength loss
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 42 58
+
+   * - Test
+     - What is pinned
+   * - ``StrengthLoss.MorgansAppendixIsReproduced``
+     - Morgan's worked example: wires reduced by 80 %, :math:`10^5` h at 50 °C,
+       :math:`10^4` h at 70 °C, :math:`10^3` h at 100 °C, :math:`10^3` h at
+       120 °C and 10 h at 150 °C lose 2.091, 3.563, 6.469 and 7.01 % after the
+       first, third, fourth and fifth period, and 27.93 % for a reduction of
+       96 %, to the paper's digits. The paper prints 2.534 % after the second
+       period; its formula with its numbers gives 2.594 %, and its later values
+       follow from 2.594 %.
+   * - ``StrengthLoss.MorgansEquationGivesTheLossAfterOneExposure``, ``MorgansLossDoesNotDependOnTheSteps``
+     - :eq:`sl-morgan` at 150 to 400 °C for 1 min to 1 h against an independent
+       Python calculation
+       (``Tests/test_files/Conductors_StrengthLoss/strength_loss_reference.py``)
+       to twelve digits; the bound :math:`W_a`; 3600 steps of 0.1 s against one
+       of 6 min; a history that heats, cools and heats again against Morgan's
+       equivalent-time rule.
+   * - ``StrengthLoss.HarveysExamplesAreReproduced``
+     - Harvey's Examples 1 to 4: 954 kcmil 61-strand SAC 97, 89 and 88 %;
+       927.2 kcmil 37-strand AAAC 99, 91 and 88 %; 832.5 kcmil 18/19 ACAR
+       88 %; 954 kcmil 45/7 ACSR 88 % for the aluminium and 95 % for the
+       conductor, to the paper's digits.
+   * - ``StrengthLoss.HarveysRuleHoldsForShortSteps``
+     - 360 steps of 1 s lose what one step of 6 min loses; no loss below 95 °C;
+       a cooler period gives no strength back; the floor at the fully
+       annealed strand's strength, also where the formula has no strength.
+   * - ``StrengthLoss.TheConductorKeepsItsSteelCoresShare``, ``EveryKeyIsRangeChecked``, ``TheInputsAreReadAndTheMissingOnesNamed``
+     - :eq:`sl-conductor`; every key's range and the keys without a default,
+       by name.
+   * - ``StrengthLoss.ASpanTakesItsWeakestNodeAndTheLogHoldsIt``, ``OnlyTheSpansConductorIsFollowed``
+     - :eq:`sl-capacity`'s weakest node on a two-span line, the log's rows, the
+       three warnings, a released span and an insulator string that are not
+       followed.
+   * - ``StrengthLoss.ARestartContinuesToTheBit``, ``ARestartWithOtherLinesIsTakenOrRefused``
+     - A checkpoint that restores both models' state to the bit and refuses
+       another model or alloy, other lines or nodes and a malformed state.
+   * - ``Conductors.AHeatedSpansCapacityIsItsStrengthLeft``
+     - Through the conductor model: a span heated by its current is checked
+       against :math:`\eta_k\,\mathrm{RBS}`, fails against it and not against
+       the rated strength, and a restart keeps the loss.
+   * - ``Conductors_StrengthLoss`` (CTest, 2 ranks), ``Conductors_StrengthLoss_Restart``
+     - A span over a prescribed fire: the loss at the weakest node from its
+       logged temperatures with the paper's rule, the capacity
+       :math:`\eta_k\,\mathrm{RBS}`, and the time, demand and capacity of the
+       failure (85 s, with 35 % of the aluminium's strength lost at the
+       weakest node; the tension never passes the rated strength); restart
+       parity of ``conductor_strength.dat`` and ``failures.dat`` from a
+       checkpoint at 75 s, where the loss is 17 %.
+   * - ``Conductors_StrengthLoss_*Abort`` (CTests)
+     - The option without the thermal model, an unknown model or alloy, no
+       line with a rated strength, a missing ``strand_diameter`` or
+       ``aluminum_strength_fraction`` and a value out of range stop the run,
+       naming the key.
+
+References
+~~~~~~~~~~
+
+* Morgan, V. T. (1979). The loss of tensile strength of hard-drawn conductors
+  by annealing in service. *IEEE Transactions on Power Apparatus and Systems*,
+  PAS-98(3), 700-709.
+* Harvey, J. R. (1972). Effect of elevated temperature operation on the
+  strength of aluminum conductors. *IEEE Transactions on Power Apparatus and
+  Systems*, PAS-91(5), 1769-1772.
+* IEEE (2013). *IEEE Guide for Determining the Effects of High-Temperature
+  Operation on Conductors, Connectors, and Accessories*, IEEE Std 1283-2013.
+  IEEE, New York.
 
 Tower steel temperature under a fire
 ------------------------------------
@@ -4704,7 +5048,7 @@ statistics of every span, of each line's strings, of every pair of lines,
 transformer and tower, the gusts' per-span means (started afresh when the
 checkpoint has none), the random gusts' processes (drawn afresh at the
 restart's first step when the checkpoint has none, or other ones: another
-number, or lines taking each other's gusts differently), each moving tower's sway, the capacity records (see `Component capacities and first failure`_), the intensity records (see `Wind intensity beside the peak demand`_), the spans' ground-contact records (see `Ground contact`_), the releases of the lines in order and the failed towers (see `Release of a line at a capacity exceedance`_), the conductors' temperatures (see `Conductor temperature under a fire`_), the towers' member temperatures (see `Tower steel temperature under a fire`_), the step count and the time.
+number, or lines taking each other's gusts differently), each moving tower's sway, the capacity records (see `Component capacities and first failure`_), the intensity records (see `Wind intensity beside the peak demand`_), the spans' ground-contact records (see `Ground contact`_), the releases of the lines in order and the failed towers (see `Release of a line at a capacity exceedance`_), the conductors' temperatures (see `Conductor temperature under a fire`_), the strength their heating has left them (see `Strength lost to heating`_), the towers' member temperatures (see `Tower steel temperature under a fire`_), the step count and the time.
 On a restart the line is created from the same inputs, initialised without the initial-shape solve and given that state, so
 it continues blown out exactly where the checkpoint left it, on MoorDyn's
 clock; the statistics go on accumulating, and the diagnostics continue on the
