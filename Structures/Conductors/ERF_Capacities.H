@@ -21,14 +21,18 @@ namespace erf_conductors {
 /** What a monitored component is, which names its capacity in the inputs. */
 enum class ComponentKind {
     Conductor,            //!< a span's conductor: its largest tension against conductors.<line>.rated_breaking_strength
+                          //!< (times the fraction left with conductors.thermal.strength_loss)
     Insulator,            //!< a suspension string: the tension at its top against conductors.<line>.insulator_rated_load
     Hardware,             //!< a dead end or a tower attachment: the line's pull there against conductors.<line>.hardware_rated_load
     FootingUplift,        //!< a tower's footings: the largest leg uplift against conductors.<type>.allowable_uplift
     FootingCompression,   //!< a tower's footings: the largest leg compression against conductors.<type>.allowable_compression
-    Member                //!< a frame tower's member: its axial force against its ASCE 10-15 design strength
+    Member,               //!< a frame tower's member: its axial force against its ASCE 10-15 design strength; a pole's member:
+                          //!< its utilisation (ASCE/SEI 48-19) times its yield force, against that force
+    FootingOverturning    //!< a pole's one foundation: the overturning moment against conductors.<type>.allowable_overturning
+                          //!< (the last kind: checkpoints hold the kinds as numbers, so new kinds are added at the end)
 };
 
-/** The name of a kind as the logs write it: conductor, insulator, hardware, footing_uplift, footing_compression, member. */
+/** The name of a kind as the logs write it: conductor, insulator, hardware, footing_uplift, footing_compression, member, footing_overturning. */
 const char* kind_name (ComponentKind kind);
 
 /** One monitored component and what the run has seen of it. */

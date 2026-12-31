@@ -152,8 +152,9 @@ std::string StrengthLoss::check (StrengthLossModel model, const std::string& lin
         return k + "strand_diameter must be in [0.001, 0.006] m (one aluminium strand's diameter; needed with conductors.thermal.strength_loss)";
     }
     if (!(std::isfinite(p.aluminum_strength_fraction) && p.aluminum_strength_fraction > 0.0 && p.aluminum_strength_fraction <= 1.0)) {
-        return k + "aluminum_strength_fraction must be in (0, 1] (the aluminium strands' share of the rated breaking strength, 1 without a "
-                   "steel core; needed with conductors.thermal.strength_loss)";
+        // (0 is taken where the inputs are read: that line is not followed, and a followed line has a share above 0)
+        return k + "aluminum_strength_fraction must be in [0, 1] (the aluminium strands' share of the rated breaking strength, 1 without a "
+                   "steel core, 0 for a conductor the model does not follow; needed with conductors.thermal.strength_loss)";
     }
     if (model == StrengthLossModel::Morgan) {
         if (!in_range(p.draw_rod_diameter, 5.0e-3, 2.0e-2)) { return k + "draw_rod_diameter must be in [0.005, 0.02] m (the rod the strands were drawn from)"; }
@@ -185,12 +186,25 @@ std::vector<StrengthLossProps> read_props (StrengthLossModel model, const std::v
             }
             continue;
         }
-        if (pl.query("strand_diameter", p.strand_diameter) == 0) {
-            Abort(k + "strand_diameter is needed with conductors.thermal.strength_loss (m, one aluminium strand's diameter)");
-        }
         if (pl.query("aluminum_strength_fraction", p.aluminum_strength_fraction) == 0) {
             Abort(k + "aluminum_strength_fraction is needed with conductors.thermal.strength_loss (the aluminium strands' share of the "
-                      "rated breaking strength; 1 for a conductor without a steel core)");
+                      "rated breaking strength; 1 for a conductor without a steel core; 0 for a conductor whose strength the model "
+                      "does not follow, such as a steel wire or ACSS)");
+        }
+        if (p.aluminum_strength_fraction == 0.0) {
+            // the line keeps its rated strength: none of its other keys is needed or read
+            p.on = false;
+            p.exempt = true;
+            for (const char* key : {"strand_diameter", "strand_alloy", "draw_rod_diameter"}) {
+                if (pl.contains(key)) {
+                    Print() << "conductors: WARNING " << k << key << " is not used: " << k << "aluminum_strength_fraction = 0, so the "
+                            << "line's strength is not followed\n";
+                }
+            }
+            continue;
+        }
+        if (pl.query("strand_diameter", p.strand_diameter) == 0) {
+            Abort(k + "strand_diameter is needed with conductors.thermal.strength_loss (m, one aluminium strand's diameter)");
         }
         std::string alloy = "1350";
         pl.query("strand_alloy", alloy);
@@ -218,6 +232,11 @@ StrengthLoss::StrengthLoss (StrengthLossModel model, const std::vector<std::stri
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_model != StrengthLossModel::None, "StrengthLoss: created without a model");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_names.size() == m_p.size(), "StrengthLoss: one set of data per line");
     if (std::none_of(m_p.begin(), m_p.end(), [] (const StrengthLossProps& p) { return p.on; })) {
+        if (std::any_of(m_p.begin(), m_p.end(), [] (const StrengthLossProps& p) { return p.exempt; })) {
+            Abort(std::string("conductors.thermal.strength_loss = ") + strength_loss_name(m_model) + ": every line with a "
+                  "rated_breaking_strength has aluminum_strength_fraction = 0, so the model has nothing to follow; give a line its "
+                  "aluminium's share, or set conductors.thermal.strength_loss = none");
+        }
         Abort(std::string("conductors.thermal.strength_loss = ") + strength_loss_name(m_model) + " needs a line with a "
               "rated_breaking_strength: the strength it lowers");
     }
@@ -237,6 +256,12 @@ StrengthLoss::StrengthLoss (StrengthLossModel model, const std::vector<std::stri
                 << 100.0 * m_p[i].aluminum_strength_fraction << " % of the rated strength";
         if (m_model == StrengthLossModel::Morgan) { Print() << ", reduction in area " << m_p[i].reduction_in_area() << " %"; }
         Print() << ")";
+    }
+    if (std::any_of(m_p.begin(), m_p.end(), [] (const StrengthLossProps& p) { return p.exempt; })) {
+        Print() << "; not followed (aluminum_strength_fraction = 0, rated strength kept):";
+        for (std::size_t i = 0; i < m_p.size(); ++i) {
+            if (m_p[i].exempt) { Print() << " " << m_names[i]; }
+        }
     }
     Print() << "; each span's capacity is its rated_breaking_strength times the fraction its weakest node has left ("
             << m_dir << "/conductor_strength.dat)\n";
@@ -381,8 +406,8 @@ void StrengthLoss::restore (const std::string& dir, const std::vector<std::uniqu
     m_restored = true;
     const std::string fname = dir + "/strength_loss";
     if (!erf_actuator::file_exists_everywhere(fname)) {
-        Print() << "conductors: the checkpoint '" << dir << "' holds no conductor strength; every span starts the restart at its "
-                << "rated_breaking_strength\n";
+        Print() << "conductors: WARNING the checkpoint '" << dir << "' holds no conductor strength; every span starts the restart at its "
+                << "rated_breaking_strength, also a conductor that is already hot\n";
         return;
     }
     Vector<char> chars;

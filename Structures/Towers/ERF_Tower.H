@@ -35,9 +35,11 @@ struct FoundationLoad
     amrex::Real vertical{0.0};                          //!< the downward load on the footings, the weight included (N)
     /** each leg's axial force, compression positive, in the order given at Tower::foundation() (N) */
     std::array<amrex::Real,4> legs{{0.0, 0.0, 0.0, 0.0}};
-    amrex::Real max_compression{0.0};                   //!< the largest leg compression (N)
-    amrex::Real max_uplift{0.0};                        //!< the largest leg tension, 0 when no leg is in tension (N)
-    bool over_allowable{false};                         //!< the largest uplift or compression exceeds its allowable (where one is given)
+    amrex::Real max_compression{0.0};                   //!< the largest leg compression; a pole's: the vertical load on its one foundation (N)
+    amrex::Real max_uplift{0.0};                        //!< the largest leg tension, 0 when no leg is in tension; a pole's: its net upward load (N)
+    /** the largest uplift or compression exceeds its allowable, or a pole's overturning moment its own (where one is given) */
+    bool over_allowable{false};
+    bool single_base{false};                            //!< a pole on one foundation: legs holds no leg forces (all 0)
 };
 
 /**

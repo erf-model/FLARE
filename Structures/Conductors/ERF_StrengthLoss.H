@@ -31,7 +31,8 @@
  * time without loss, at most 1 h, counts as spent. The class holds RS / 100 per node.
  *
  * The conductor: with f the share of the rated strength that the aluminium strands carry
- * (conductors.<line>.aluminum_strength_fraction, 1 for a conductor without a steel core), the conductor has
+ * (conductors.<line>.aluminum_strength_fraction, 1 for a conductor without a steel core; 0 leaves the line out
+ * of the model, at its rated strength: a steel wire, or ACSS, whose aluminium is annealed already), the conductor has
  * f (1 - W / 100) + (1 - f) left with morgan (the steel core keeps its strength) and
  * min(1, f RS / 100 + 1.09 (1 - f)) with harvey (his factor 1.09 for the load the core takes over).
  *
@@ -65,6 +66,7 @@ const char* strength_loss_name (StrengthLossModel model);
 struct StrengthLossProps
 {
     bool   on{false};                       //!< the line has a rated_breaking_strength, so its spans' strength is followed
+    bool   exempt{false};                   //!< aluminum_strength_fraction = 0 was given: the line keeps its rated strength
     double strand_diameter{0.0};            //!< D: the diameter of one aluminium strand [m]
     double draw_rod_diameter{9.5e-3};       //!< D_0: the rod the strands were drawn from [m] (morgan)
     double aluminum_strength_fraction{0.0}; //!< f: the aluminium strands' share of the rated strength [-]
@@ -113,6 +115,8 @@ public:
      * Read conductors.<line>.strand_diameter, aluminum_strength_fraction, strand_alloy and (morgan)
      * draw_rod_diameter for every line with a rated breaking strength (has_strength) and abort, naming the key,
      * on a missing or out-of-range value. A line without one is not followed; no line with one is an abort.
+     * A line with aluminum_strength_fraction = 0 (a steel wire, ACSS) is not followed either and keeps its rated
+     * strength: its other keys are not needed, and a run where every line with a rated strength has 0 is an abort.
      */
     StrengthLoss (StrengthLossModel model, const std::vector<std::string>& line_names, const std::vector<bool>& has_strength,
                   const std::string& diagnostics_dir);

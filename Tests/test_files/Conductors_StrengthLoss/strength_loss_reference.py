@@ -25,8 +25,11 @@ def morgan_loss(T, hours, R=80.0, alloy="1350"):
 
 
 def morgan_time(W, T, R=80.0, alloy="1350"):
-    """The hours at T that give the loss W [%]."""
+    """The hours at T that give the loss W [%]; infinite once W has reached W_a, the fully annealed wire's loss,
+    which eq (20b) approaches but does not reach (morgan_loss() of an infinite time is W_a again)."""
     Wa, A3, B3, n1, K13 = MORGAN[alloy]
+    if W >= Wa:
+        return float("inf")
     return exp((log(log(1.0 / (1.0 - W / Wa))) - (A3 + B3 * T + K13 * log(R / 80.0))) / n1)
 
 

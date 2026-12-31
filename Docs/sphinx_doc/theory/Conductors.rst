@@ -533,8 +533,9 @@ load and the closest conductor.
 Towers
 ------
 
-The suspension towers of a line with a ``tower_type`` are lattice towers
-loaded by the wind (``conductors.tower_types``, a block of its own per
+The suspension towers of a line with a ``tower_type`` are lattice towers, or
+tubular steel poles (``structure = pole``; :doc:`TowerFrame`, "Tubular steel
+poles"), loaded by the wind (``conductors.tower_types``, a block of its own per
 type). A tower stands on the terrain under its suspension point: a square
 lattice body tapering linearly from ``base_width`` at the ground to
 ``top_width`` at the cross-arm (with an optional ``peak`` above it at the top
@@ -638,6 +639,10 @@ footing's bearing and pull-out capacity (0, the default, is not checked). A
 pull along the diagonal loads the corner leg :math:`\sqrt{2}` times more
 than the same pull face-on.
 
+A tubular pole (``structure = pole``) has one foundation and no legs. Its
+vertical load is :math:`P`, and its overturning moment
+:math:`\sqrt{M_x^2 + M_y^2}` is flagged against ``allowable_overturning``.
+
 Every ``diagnostics_int`` steps ``<diagnostics_dir>/towers.dat`` gets, for
 each tower ``<line>_t<k>``, the drag ``drag_Fx``, ``drag_Fy``, ``drag_Fz``,
 the line's pull ``line_Fx``, ``line_Fy``, ``line_Fz``, the ``shear``, the
@@ -650,8 +655,12 @@ in ``<diagnostics_dir>/tower_<line>_t<k>_stats.csv`` (``k`` from 1 at the
 tower next to ``end_a``). In ``towers.dat`` all vectors are in ERF's frame,
 in N and N m: ``drag_F*`` is the force of the air on the tower's members,
 ``line_F*`` the force of the lines on the tower, ``vertical`` is positive
-down and ``max_uplift`` is a positive tension. The start-up log prints
-each tower's still-air pull and leg loads. With ``drag_on_flow`` the
+down and ``max_uplift`` is a positive tension. For a pole, which has no
+legs, ``max_compression`` is the vertical load on its one foundation,
+``max_uplift`` the net upward load (0 when the load is downward) and ``over``
+flags the overturning moment above ``allowable_overturning``. The start-up log
+prints each tower's still-air pull and leg loads, or a pole's foundation
+loads. With ``drag_on_flow`` the
 towers' drag goes into the momentum sources with the lines', and
 ``total_load.dat`` counts both. A checkpoint carries the statistics and the
 last node forces, so the drag a restart puts into the flow is the
@@ -1330,6 +1339,13 @@ and existing logs are unchanged, and it writes ``capacities.csv`` and
    * - member (one per frame member with design data)
      - axial force on the governing side, Eq. :eq:`cap-member`
      - ASCE 10-15 design strength on that side
+   * - member of a pole (one per pole member)
+     - utilisation times the yield force, :math:`u\,F_y A`
+       (:doc:`TowerFrame`, "Tubular steel poles")
+     - yield force :math:`F_y A` at the member's temperature
+   * - footing overturning (one per pole)
+     - overturning moment about the base centre, :math:`\sqrt{M_x^2 + M_y^2}`
+     - ``conductors.<type>.allowable_overturning`` (N m)
 
 **Conductor.** :math:`T_s` (N) is the tension in segment :math:`s` of the
 span as MoorDyn reports it. MoorDyn-C reports segment (mid-segment)
@@ -1454,8 +1470,9 @@ Assumptions and limitations
   (`Checks inside a step`_).
 * **Axial loads only.** Conductor, insulator and hardware demands are force
   magnitudes. Bending, torsion and fatigue of the hardware and the conductor
-  at the clamp are not checked. Member checks are the axial checks of
-  ASCE 10-15, without combined bending.
+  at the clamp are not checked. A lattice tower's member checks are the axial
+  checks of ASCE 10-15, without combined bending; a pole's members are checked
+  in bending, axial force, shear and torsion by ASCE/SEI 48-19.
 * **Rigid-cap footings.** Eq. :eq:`cap-legs` assumes a rigid cap on four
   identical legs. Foundation stiffness and soil-structure interaction enter
   only through the tower models, not the split.
@@ -1476,14 +1493,17 @@ and name, the last demand and capacity, the peak ratio :math:`\hat r_c` with
 its demand, capacity and time, and, once it has exceeded its capacity,
 :math:`t_c^{*}` with the demand and capacity then. It is rewritten every
 ``diagnostics_int`` steps, at each first exceedance, at each checkpoint and on
-a restart.
+a restart. With ``conductors.thermal.strength_loss`` the capacity columns of
+the conductor rows hold the heated strength at that time, not the rated
+strength (`Strength lost to heating`_).
 ``<diagnostics_dir>/failures.dat`` appends one row,
 ``time kind component demand capacity ratio``, at each component's first
 exceedance, and the run prints the same line, at most five a step (a frame
 tower can have dozens of members over their strength at once). Component names are
 ``<line>`` or ``<line>_span<k>`` (conductor), ``<line>_string<j>``,
 ``<line>_end_a``, ``<line>_tower<j>``, ``<line>_end_b``,
-``<tower>_footing_uplift``, ``<tower>_footing_compression`` and
+``<tower>_footing_uplift``, ``<tower>_footing_compression``,
+``<tower>_footing_overturning`` (a pole's one foundation) and
 ``<tower>_m<id>``.
 
 A checkpoint stores every component's record (17 significant digits) under
@@ -1688,7 +1708,10 @@ without the k-equation RANS, the first exceedance of a component that never
 exceeded, the wind of a component never recorded, the largest of a run
 shorter than :math:`T`). Both files are rewritten at the first step, every
 ``diagnostics_int`` steps, at each first exceedance, at each checkpoint and on
-a restart, as ``capacities.csv`` is.
+a restart, as ``capacities.csv`` is. With
+``conductors.thermal.strength_loss`` the capacity columns of the conductor
+rows hold the heated strength at that time, not the rated strength
+(`Strength lost to heating`_).
 Point names are ``<line>`` or ``<line>_span<k>``, ``<line>_end_a``,
 ``<line>_tower<j>``, ``<line>_end_b`` and ``tower_<tower>``. A tower
 attachment's point and its tower's point stand at nearly the same place and
@@ -3102,7 +3125,8 @@ Tower failure
 
 With ``conductors.tower_failure = release`` a tower fails when one of its
 checked components first exceeds its capacity: the footings' largest uplift
-or compression against the tower type's allowable values, or a frame tower's
+or compression against the tower type's allowable values, a pole's
+overturning moment against ``allowable_overturning``, or a frame tower's
 member against its design strength (`Component capacities and first
 failure`_). With :math:`c \in t` the checked components of tower :math:`t`,
 its failure time is
@@ -4475,7 +4499,11 @@ time and takes each step at its end temperature, so it runs ahead while a
 conductor heats and behind while it cools. :math:`k` doubles every 5.6 °C for
 ``1350`` strands. On a ramp from 60 to 300 °C in 100 s the loss at the end of
 the ramp is 0.2, 1.2, 4.6 and 18 % (relative) too large with steps of 0.1,
-0.5, 2 and 10 s.
+0.5, 2 and 10 s. On a ramp of 5 °C/s from 60 °C to between 150 and 300 °C the
+loss runs ahead by about 3 to 4 % of its value with a step of 0.5 s and by 10
+to 17 % with 2 s for ``1350`` strands (about 7.5 % and 31 to 32 % for
+``6201``). It largely cancels over a pulse that heats and cools at the same
+rate: 0.2 % and 3 % remain for ``1350`` at 0.5 and 2 s.
 
 **Harvey (1972).** For conductors held at 10 to 20 % of their strength, Harvey
 fits the strength remaining :math:`RS` (per cent) after :math:`t` hours as
@@ -4506,7 +4534,7 @@ model therefore takes the equivalent time of a conductor without loss as
 constant temperature the model's strength after :math:`t` hours is the
 formula's after :math:`t_0 + t`, which is lower by at most a factor
 :math:`2^{-n}` below 141.7 °C (1.2 % at 125 °C and 1.8 % at 141 °C for a
-4.44 mm strand) and :math:`(1 + 1/t_0)^{-n}` above it, largest at :math:`t = t_0`,
+4.44 mm strand) and :math:`(1 + t_0/t)^{-n}` for :math:`t \ge t_0` above it, largest at :math:`t = t_0`,
 where it is also :math:`2^{-n}` (2.2 % at 150 °C, 6.0 % at 250 °C). The
 difference is 0.0004 % in Harvey's own examples of 1000 h.
 
@@ -4534,7 +4562,17 @@ lost 4.2 %, and for :math:`f` = 0.46 once it has lost 10.6 %. Harvey ties the
 factor to heating under tension over hours. Morgan's form has no such factor
 and is the lower of the two. :math:`f` has no default: it is 1 for a conductor without a steel
 core (AAC, AAAC), and for ACSR it follows from the strands' strengths, which
-the wire table of ``Structures/Tools/wire_types`` does not hold.
+the wire table of ``Structures/Tools/wire_types`` does not hold. The tool
+writes ``strand_diameter`` and ``strand_alloy`` for AAC, AAAC and ACSR, and
+:math:`f` = 1 for AAC and AAAC, 0 for ACSS and a comment for ACSR.
+
+A line with ``aluminum_strength_fraction = 0`` is not followed and keeps its
+rated strength for the whole run: a steel shield wire, which has no aluminium
+to anneal. Its ``strand_diameter`` is not needed, and the run names the line
+at start-up. ACSS is delivered with annealed aluminium and its catalog
+strength already reflects that, so an ACSS line should be given 0. A run
+where every line with a ``rated_breaking_strength`` has 0 stops at start-up,
+since the model would have nothing to follow.
 
 The capacity of span :math:`k` at a check is
 
@@ -4563,7 +4601,12 @@ followed line and output step (``conductors.diagnostics_int``): the time, the
 line and span, :math:`\eta_k`, the aluminium's loss at the weakest node (per
 cent), that node (numbered from 0 over all the line's nodes) and its
 temperature at that time. The node's temperature in the row is not the
-temperature that caused the loss: a cooled span keeps its loss.
+temperature that caused the loss: a cooled span keeps its loss. The loss
+accumulates from the first step, also before
+``conductors.capacity_check_start``. With the option, the console line of a
+conductor's first exceedance ends with
+``[heated strength: conductors.thermal.strength_loss]`` when heating has
+lowered that span's capacity.
 
 The checkpoint holds the model's name, each line's alloy and every node's
 :math:`Z` or :math:`RS` (``<chk>/conductors/strength_loss``). A restart restores
@@ -4574,7 +4617,13 @@ their state. ``strand_diameter``, ``draw_rod_diameter`` and
 continues the saved state with the new values. A checkpoint without the file
 starts every span at its rated strength and says so. A run without the option that restarts from a checkpoint
 with it says that the strengths are not used, and removes
-``conductor_strength.dat`` of the earlier run.
+``conductor_strength.dat`` of the earlier run. Such a restart keeps the
+capacity records of the checkpoint (peaks and first exceedances), which were
+found against the heated strength. A line that is followed in the checkpoint
+and has ``aluminum_strength_fraction = 0`` on the restart returns to its
+rated strength, and one that is followed only on the restart starts there
+without loss, as a line whose ``rated_breaking_strength`` is taken away or
+added.
 
 Limitations
 ~~~~~~~~~~~
@@ -4619,6 +4668,32 @@ Limitations
        - 55.9
        - 7.7
 
+  The same for a 4.44 mm ``6201`` strand from 9.5 mm rod:
+
+  .. list-table::
+     :header-rows: 1
+     :widths: 28 36 36
+
+     * - Exposure
+       - ``morgan``, 9.5 mm rod
+       - ``harvey``
+     * - 1 min at 200 °C
+       - 0.1
+       - 7.0
+     * - 1 min at 250 °C
+       - 2.5
+       - 29.8
+     * - 6 min at 250 °C
+       - 9.7
+       - 41.6
+     * - 1 min at 300 °C
+       - 34.5
+       - 60.0 (the floor)
+
+  For ``1350`` strands ``harvey`` gives the smaller loss over a fire's
+  minutes, for ``6201`` the larger, so the order of the two models depends on
+  the alloy.
+
   With :math:`n_1` = 0.285 Morgan's rate is unbounded at the start: one second
   at 200, 250 and 300 °C gives 1.2, 6.5 and 28 %.
 * Morgan's constants are for wires without tension, and he calls them
@@ -4635,6 +4710,19 @@ Limitations
   floor is Morgan's number, not Harvey's. Fire exposures of minutes lie
   outside Harvey's data, and the time without loss above is a choice of this
   model, not of the paper.
+* With ``harvey``, for exposures under about one hour above 141.7 °C a thicker
+  strand loses more than a thinner one (``1350``, 60 s at 250 °C: 1.4 % at
+  1 mm, 3.5 % at 4.44 mm, 6.2 % at 6 mm). This is the reverse of the paper's
+  statement for long exposures: :math:`t^{-n}` exceeds 1 for :math:`t` under
+  one hour, and :math:`n` falls with the diameter. It is the formula outside
+  its data (1 to 500 h).
+* Harvey's rule depends on the order of the periods, and the model applies
+  them in time order: for a 4.44 mm ``1350`` strand, 60 s at 250 °C and then
+  60 s at 150 °C leave 0.9645 of the strength, the reverse order 0.9642.
+  ``morgan`` does not depend on the order.
+* A line with ``aluminum_strength_fraction = 0`` (a steel shield wire, ACSS)
+  is not followed at all: its capacity stays the rated strength at every
+  temperature, also above the 200 to 250 °C from which steel loses strength.
 * The steel core's loss of strength above about 200 to 250 °C is not modelled,
   nor is the loss of its zinc coating. The first node that passes the end of a
   model's data (250 °C for ``morgan``, 175 °C for ``harvey``) is named in a
@@ -4813,6 +4901,12 @@ The peak of 5000 J/(kg K) at 735 °C is the steel's phase change.
      - :math:`S_a S_b - (S_a - 2t)(S_b - 2t)`
      - :math:`2(S_a + S_b)`
      - :math:`2(S_a + S_b)/\pi`
+   * - A pole's tube (``structure = pole``), :math:`D_o` across the flats, wall
+       :math:`t`, :math:`n_s` sides; :math:`k = n_s\tan(\pi/n_s)`, or :math:`\pi`
+       for a round tube
+     - :math:`k\,(D_o - t)\,t`
+     - :math:`k\,D_o`
+     - :math:`k\,D_o/\pi`
 
 :math:`P_{x,m}` is EN 1993-1-2's box perimeter, the shadow factor
 :math:`k_{sh}` times the section's perimeter; for an angle the box and the

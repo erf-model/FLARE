@@ -652,7 +652,8 @@ private:
     std::vector<std::vector<std::size_t>> m_cap_span;               //!< per line, per span: its conductor in m_cap (no_component: none)
     std::vector<std::vector<std::size_t>> m_cap_string;             //!< per line, per string: the string in m_cap
     std::vector<std::vector<std::size_t>> m_cap_hardware;           //!< per line, per attachment (end_a, the towers, end_b) in m_cap
-    std::vector<std::array<std::size_t,2>> m_cap_footing;           //!< per tower: its footings' uplift and compression in m_cap
+    std::vector<char> m_cap_lowered;                                //!< per component of m_cap: 1 once heating has lowered a span's capacity (strength_loss)
+    std::vector<std::array<std::size_t,3>> m_cap_footing;           //!< per tower: its footings' uplift and compression, and a pole's overturning, in m_cap
     std::vector<std::vector<std::size_t>> m_cap_member;             //!< per tower, per member: in m_cap (empty: members not checked)
     std::vector<std::size_t> m_step_fresh;                          //!< the components first exceeding in this step, every group's
     erf_conductors::GroundContactLog m_ground_log;                  //!< with ground_contact: each span on the ground

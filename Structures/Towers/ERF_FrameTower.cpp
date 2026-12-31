@@ -76,7 +76,9 @@ std::array<double,3> times (const std::array<double,9>& m, const std::array<doub
 
 } // namespace
 
-RigidLink::RigidLink (const Frame& frame, const std::array<double,3>& p, std::size_t count, const std::vector<std::size_t>* candidates)
+RigidLink::RigidLink (const Frame& frame, const std::array<double,3>& p, std::size_t count, const std::vector<std::size_t>* candidates,
+                      bool turning)
+    : m_turning(turning)
 {
     std::vector<std::size_t> order;
     if (candidates != nullptr && !candidates->empty()) {
@@ -112,6 +114,37 @@ RigidLink::RigidLink (const Frame& frame, const std::array<double,3>& p, std::si
     }
     m_r = {{p[0] - c[0], p[1] - c[1], p[2] - c[2]}};
     m_iinv = pseudo_inverse(inertia);
+    if (m_turning) {
+        // 1 - I I^+: the projector on the directions of zero inertia (every direction for one node, the nodes' line for two)
+        for (int a = 0; a < 3; ++a) {
+            for (int b = 0; b < 3; ++b) {
+                double s = (a == b) ? 1.0 : 0.0;
+                for (int q = 0; q < 3; ++q) { s -= inertia[static_cast<std::size_t>(3 * a + q)] * m_iinv[static_cast<std::size_t>(3 * q + b)]; }
+                m_null[static_cast<std::size_t>(3 * a + b)] = s;
+            }
+        }
+    }
+}
+
+std::vector<std::size_t> nearest_member_nodes (const Frame& frame, const std::array<double,3>& p)
+{
+    const auto& members = frame.inputs().members;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!members.empty(), "nearest_member_nodes: the frame has no member");
+    double best = std::numeric_limits<double>::max();
+    std::vector<std::size_t> ends;
+    for (const auto& m : members) {
+        const std::size_t na = frame.node_of_joint(m.joint_a), nb = frame.node_of_joint(m.joint_b);
+        const auto& a = frame.node_position(na);
+        const auto& b = frame.node_position(nb);
+        double ab2 = 0.0, ap_ab = 0.0;
+        for (std::size_t d = 0; d < 3; ++d) { ab2 += (b[d] - a[d]) * (b[d] - a[d]); ap_ab += (p[d] - a[d]) * (b[d] - a[d]); }
+        const double s = (ab2 > 0.0) ? std::min(std::max(ap_ab / ab2, 0.0), 1.0) : 0.0;
+        double d2 = 0.0;
+        for (std::size_t d = 0; d < 3; ++d) { const double e = p[d] - a[d] - s * (b[d] - a[d]); d2 += e * e; }
+        // the first of equally near members (a point at a joint): strictly nearer only
+        if (d2 < best) { best = d2; ends = {na, nb}; }
+    }
+    return ends;
 }
 
 void RigidLink::add_load (const std::array<double,3>& force, std::vector<double>& loads) const
@@ -121,6 +154,12 @@ void RigidLink::add_load (const std::array<double,3>& force, std::vector<double>
     for (std::size_t j = 0; j < k; ++j) {
         const std::array<double,3> extra = cross(w, m_d[j]);
         for (std::size_t d = 0; d < 3; ++d) { loads[6 * m_nodes[j] + d] += force[d] / static_cast<double>(k) + extra[d]; }
+    }
+    if (m_turning) {
+        const std::array<double,3> rest = times(m_null, cross(m_r, force));
+        for (std::size_t j = 0; j < k; ++j) {
+            for (std::size_t d = 0; d < 3; ++d) { loads[6 * m_nodes[j] + 3 + d] += rest[d] / static_cast<double>(k); }
+        }
     }
 }
 
@@ -135,7 +174,13 @@ std::array<double,3> RigidLink::motion (const std::vector<double>& u) const
         const std::array<double,3> t = cross(m_d[j], du);
         for (std::size_t d = 0; d < 3; ++d) { s[d] += t[d]; }
     }
-    const std::array<double,3> theta = times(m_iinv, s);
+    std::array<double,3> theta = times(m_iinv, s);
+    if (m_turning) {
+        std::array<double,3> rot{{0.0, 0.0, 0.0}};
+        for (const std::size_t i : m_nodes) { for (std::size_t d = 0; d < 3; ++d) { rot[d] += u[6 * i + 3 + d] / static_cast<double>(k); } }
+        const std::array<double,3> about = times(m_null, rot);
+        for (std::size_t d = 0; d < 3; ++d) { theta[d] += about[d]; }
+    }
     const std::array<double,3> turn = cross(theta, m_r);
     return {{mean[0] + turn[0], mean[1] + turn[1], mean[2] + turn[2]}};
 }
@@ -156,21 +201,37 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
     auto local_point = [&] (const std::array<Real,3>& p) {
         return to_local({{p[0] - base[0], p[1] - base[1], p[2] - base[2]}});
     };
-    const double reach = static_cast<double>(type.base_width);
+    // a lattice's drag nodes and attachments lie within a base width of a joint, and are tied to the four nearest;
+    // a pole's joints lie on its shaft's and its cross-arm's axes, a shaft segment or half an arm's side apart, and a
+    // point is tied to the two ends of the member nearest to it (the lever rule along the member), with the moment
+    // those two cannot carry as forces (about their line: a point off the axis, another line's attachment) as moments
+    m_single_base = type.is_pole();
+    const double reach = m_single_base ? std::max({static_cast<double>(type.base_width),
+                                                   static_cast<double>(tower.arm_height()) / type.segments,
+                                                   0.5 * static_cast<double>(type.arm_length)})
+                                       : static_cast<double>(type.base_width);
+    const std::size_t ties = m_single_base ? 2 : 4;
+    const std::string within = m_single_base ? "more than a shaft segment or half the cross-arm" : "more than the base width";
+    // a pole's point: among the ends of its nearest member; a lattice's: among the frame's link nodes
+    auto link_to = [&] (const std::array<double,3>& p) {
+        if (!m_single_base) { return RigidLink(*m_frame, p, ties, &link_nodes); }
+        const std::vector<std::size_t> ends = nearest_member_nodes(*m_frame, p);
+        return RigidLink(*m_frame, p, ties, &ends, true);
+    };
     for (std::size_t i = 0; i < tower.nodes().size(); ++i) {
-        m_drag.emplace_back(*m_frame, local_point(tower.nodes()[i].pos), 4, &link_nodes);
+        m_drag.push_back(link_to(local_point(tower.nodes()[i].pos)));
         if (!(m_drag.back().distance() <= reach)) {
             amrex::Abort("tower " + m_name + ": drag node " + std::to_string(i) + " lies " + std::to_string(m_drag.back().distance()) +
-                         " m from the nearest node of " + key + ", more than the base width; the frame's axes must be "
+                         " m from the nearest node of " + key + ", " + within + "; the frame's axes must be "
                          "tower-local (origin at the base centre, x along the line, y along the cross-arm, z up)");
         }
     }
     for (std::size_t a = 0; a < tower.attachments().size(); ++a) {
-        m_attach.emplace_back(*m_frame, local_point(tower.attachments()[a]), 4, &link_nodes);
+        m_attach.push_back(link_to(local_point(tower.attachments()[a])));
         if (!(m_attach.back().distance() <= reach)) {
             amrex::Abort("tower " + m_name + ": the line attachment " + std::to_string(a) + " lies " +
                          std::to_string(m_attach.back().distance()) + " m from the nearest node of " + key +
-                         ", more than the base width; the cross-arm of the frame must be where the lines hang");
+                         ", " + within + "; the cross-arm of the frame must be where the lines hang");
         }
     }
     {
@@ -192,12 +253,23 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
         }
     }
     // the cross-arm's centre, on the tower's axis, for the cross-arm's displacement in the logs
-    m_arm.emplace_back(*m_frame, std::array<double,3>{{0.0, 0.0, static_cast<double>(tower.arm_height())}}, 4, &link_nodes);
-    // the four supports, one per quadrant of the base, at z = 0
+    m_arm.push_back(link_to(std::array<double,3>{{0.0, 0.0, static_cast<double>(tower.arm_height())}}));
     const auto& sup = m_frame->inputs().supports;
-    if (sup.size() != 4) { amrex::Abort("tower " + m_name + ": " + key + " has " + std::to_string(sup.size()) + " supports; a lattice tower stands on four legs"); }
+    if (m_single_base) {
+        // a pole's one support: the base centre, fixed in every direction (its foundation holds the moment)
+        if (sup.size() != 1) { amrex::Abort("tower " + m_name + ": " + key + " has " + std::to_string(sup.size()) + " supports; a pole stands on one"); }
+        const auto& x = m_frame->node_position(m_frame->node_of_joint(sup[0].joint));
+        const bool fixed = std::all_of(sup[0].fixed.begin(), sup[0].fixed.end(), [] (bool f) { return f; });
+        if (!(std::abs(x[0]) <= 1.0e-6 && std::abs(x[1]) <= 1.0e-6 && std::abs(x[2]) <= 1.0e-6 && fixed)) {
+            amrex::Abort("tower " + m_name + ": support joint " + std::to_string(sup[0].joint) + " of " + key +
+                         " must be the base centre, fixed in all six directions (a pole's foundation)");
+        }
+    } else if (sup.size() != 4) {
+        // the four supports, one per quadrant of the base, at z = 0
+        amrex::Abort("tower " + m_name + ": " + key + " has " + std::to_string(sup.size()) + " supports; a lattice tower stands on four legs");
+    }
     std::array<int,4> seen{{-1, -1, -1, -1}};
-    for (std::size_t s = 0; s < 4; ++s) {
+    for (std::size_t s = 0; !m_single_base && s < 4; ++s) {
         const auto& x = m_frame->node_position(m_frame->node_of_joint(sup[s].joint));
         if (!(std::abs(x[2]) <= 1.0e-6 && x[0] != 0.0 && x[1] != 0.0)) {
             amrex::Abort("tower " + m_name + ": support joint " + std::to_string(sup[s].joint) + " of " + key +
@@ -489,7 +561,7 @@ bool FrameTower::foundation (const Tower& tower, FoundationLoad& L) const
         const std::array<double,3> f{{r[0], r[1], r[2]}};
         const std::array<double,3> m = cross(x, f);
         for (std::size_t d = 0; d < 3; ++d) { force[d] += f[d]; moment[d] += m[d] + r[3 + d]; }
-        for (std::size_t leg = 0; leg < 4; ++leg) { if (m_leg_support[leg] == s) { up[leg] = r[2] + m_static[s][2]; } }
+        for (std::size_t leg = 0; !m_single_base && leg < 4; ++leg) { if (m_leg_support[leg] == s) { up[leg] = r[2] + m_static[s][2]; } }
     }
     // the loads on the tower but its weight balance the dynamic reactions
     const auto F = to_erf({{-force[0], -force[1], -force[2]}});
@@ -499,12 +571,21 @@ bool FrameTower::foundation (const Tower& tower, FoundationLoad& L) const
     L.moment = M;
     L.shear = std::hypot(L.force[0], L.force[1]);
     L.overturning = std::hypot(L.moment[0], L.moment[1]);
+    const TowerType& type = tower.type();
+    if (m_single_base) {
+        // one foundation: it carries the whole vertical load and the overturning moment
+        L.single_base = true;
+        L.vertical = static_cast<Real>(force[2] + m_static[0][2]);
+        L.max_compression = std::max(L.vertical, Real(0.0));
+        L.max_uplift = std::max(-L.vertical, Real(0.0));
+        L.over_allowable = type.allowable_overturning > 0.0 && L.overturning > type.allowable_overturning;
+        return true;
+    }
     double vertical = 0.0;
     for (std::size_t leg = 0; leg < 4; ++leg) { L.legs[leg] = static_cast<Real>(up[leg]); vertical += up[leg]; }
     L.vertical = static_cast<Real>(vertical);
     L.max_compression = std::max({L.legs[0], L.legs[1], L.legs[2], L.legs[3], Real(0.0)});
     L.max_uplift = std::max(Real(0.0), -std::min({L.legs[0], L.legs[1], L.legs[2], L.legs[3]}));
-    const TowerType& type = tower.type();
     L.over_allowable = (type.allowable_uplift > 0.0 && L.max_uplift > type.allowable_uplift) ||
                        (type.allowable_compression > 0.0 && L.max_compression > type.allowable_compression);
     return true;

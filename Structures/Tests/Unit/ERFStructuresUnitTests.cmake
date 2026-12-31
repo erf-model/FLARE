@@ -113,6 +113,14 @@ function(erf_structures_unit_tests target)
     ${_erf_structures_tests_dir}/ERF_GTestBrokenWire.cpp
     ${_erf_structures_tests_dir}/ERF_GTestTransformer.cpp
   )
+  # Motivation: a tubular steel pole (conductors.<type>.structure = pole) must have the section properties of
+  # ASCE/SEI 48-19 Appendix B and the permitted stresses of its Section 5.2, its generated frame must deflect as a
+  # stepped cantilever and return the groundline shear and moment of RUS Bulletin 1724E-205 Example 1, its one
+  # foundation must carry the whole weight and the overturning moment (not four legs), and every lattice-only
+  # key must be refused on it.
+  target_sources(${target} PRIVATE
+    ${_erf_structures_tests_dir}/ERF_GTestPole.cpp
+  )
   # Motivation: a conductor's temperature under a fire (conductors.thermal_model = ieee738) must use the
   # IEEE 738-2023 terms as an independent Python calculation writes them out
   # (Tests/test_files/Conductors_FireHeating/check_fire_heating.py), its point-source irradiance must give

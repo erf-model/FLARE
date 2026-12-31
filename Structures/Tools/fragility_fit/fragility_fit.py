@@ -38,7 +38,7 @@ TOOL = "fragility_fit"
 PLAN_KEYS = ("demand_table", "output_dir", "intensity", "by_direction", "capacity", "groups", "types",
              "resamples", "seed", "confidence", "damage_states")
 INTENSITIES = ("max_speed", "peak_speed", "stripe")
-KINDS = ("conductor", "insulator", "hardware", "footing_uplift", "footing_compression", "member")
+KINDS = ("conductor", "insulator", "hardware", "footing_uplift", "footing_compression", "member", "footing_overturning")
 NEEDED = ("member", "stripe", "nominal_direction", "seed", "kind", "component", "peak_ratio", "peak_speed",
           "max_speed")
 CURVES = "fragility_curves.csv"

@@ -63,7 +63,7 @@ A JSON object. Paths are relative to the plan file.
 | `output_dir` | `fragility` | a directory name | where the two output tables go |
 | `intensity` | `max_speed` | `max_speed`, `peak_speed` or `stripe` | the wind a member contributes for a component: the largest averaged wind its point recorded, the wind at the component's peak demand, or the member's nominal stripe |
 | `by_direction` | `false` | `true` or `false` | one curve per nominal direction instead of one over all directions |
-| `capacity` | `{}` (nominal capacities) | `{kind: {"cov": [0.001, 1], "mean_factor": [0.1, 10]}}`; kinds `conductor`, `insulator`, `hardware`, `footing_uplift`, `footing_compression`, `member`; `mean_factor` is 1 when left out | the kind's capacity is lognormal with mean `mean_factor` x nominal and coefficient of variation `cov`; a member's outcome is then the probability that the capacity lies below its peak demand |
+| `capacity` | `{}` (nominal capacities) | `{kind: {"cov": [0.001, 1], "mean_factor": [0.1, 10]}}`; kinds `conductor`, `insulator`, `hardware`, `footing_uplift`, `footing_compression`, `member`, `footing_overturning` (a pole's foundation, in N m); `mean_factor` is 1 when left out | the kind's capacity is lognormal with mean `mean_factor` x nominal and coefficient of variation `cov`; a member's outcome is then the probability that the capacity lies below its peak demand |
 | `groups` | `{}` | `{name: {"components": regular expression, "kinds": [..]}}`, at least one of the two; a name that is no component's, holds no comma or line break and has no space at either end; the group must match a component | a curve for the group: a member exceeds when any of the group's components does; the expression is searched in the name (`^L1` for names that start with L1; `S1` also finds S10 and S11, `S1$` does not), every member must hold every component of the group, and the curve is fitted against the nominal stripe whatever `intensity` is |
 | `types` | `{}` | `{name: {"components": regular expression, "kinds": [..]}}`, at least one of the two; a name that is no component's and no group's, holds no comma or line break and has no space at either end; the type must match a component, and components of one kind only; a component may be in one type only | a curve for the type: every component of the type, in every member, is one observation at its own wind (`intensity`), so the curve is the chance that one component of the type exceeds (see below) |
 | `resamples` | 1000 | integer in [0, 100000] | simulated sets for the spread of the estimates; 0 leaves the spread out; the spread is given only for curves whose outcomes are all 0 or 1 (no capacity distribution) |
@@ -98,7 +98,8 @@ grows. A type's curve is that of one component. Two spans can have no fit each (
 one whose outcomes do not rise with the wind) while their type has one.
 
 A type holds components of one kind: a wire type its `conductor` spans, and a tower type one of
-`member`, `footing_uplift` or `footing_compression` per type name. The kinds have different
+`member`, `footing_uplift`, `footing_compression` or `footing_overturning` per type name. A
+pole's `member` rows hold its utilisation times the yield force against the yield force. The kinds have different
 capacities and demands, and one curve through two of them would describe neither. A regular
 expression for the spans of a line often matches the hardware at their ends too (`S1` and
 `S1_end_a`), so give `kinds` with it.
@@ -232,7 +233,9 @@ conductor carries most of the tension.
 
 With nominal capacities (`{"demand_table": "ensemble/demand_table_all.csv"}`) every curve is
 `separated`: no member exceeds up to 15.50 m/s and all do from 16.00 m/s on, for the span and for
-both dead ends. This is the RANS result described above.
+both dead ends. This is the RANS result described above. A table from a run with
+`conductors.thermal.strength_loss` already holds the heated capacity as the nominal capacity of
+its conductor rows, not the rated breaking strength.
 
 With a lognormal capacity of the conductor, `"capacity": {"conductor": {"cov": 0.1}}` (the
 coefficient of variation Mazaheri and Alipour 2025 use; a mean equal to the nominal value is an

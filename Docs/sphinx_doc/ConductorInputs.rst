@@ -24,7 +24,8 @@ Transformers, named in ``conductors.transformers`` with blocks
 tower types, named in ``conductors.tower_types`` with blocks
 ``conductors.<type>.*``, make a line's towers lattice towers loaded by the
 wind, which bend under their loads when the type has a ``frequency`` or a frame
-(``frame_file`` or ``frame_panels``).
+(``frame_file`` or ``frame_panels``), or with ``structure = pole`` tubular steel
+poles on one foundation, which always bend as a frame.
 
 ``Structures/Tools/wire_types`` writes the diameter, mass, strength, heat capacity and
 resistance of common ACSR, AAC, AAAC and ACSS conductors as a line's inputs. It also
@@ -161,9 +162,13 @@ other types these must be set.
 |                                                           |                                                          | ated_breaking_streng |                          |
 |                                                           |                                                          | th                   |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.<line>.aluminum_strength_fraction**          | the aluminium strands' share of the rated breaking       | Real in (0, 1];      | none                     |
+| **conductors.<line>.aluminum_strength_fraction**          | the aluminium strands' share of the rated breaking       | Real in [0, 1];      | none                     |
 |                                                           | strength: 1 for a conductor without a steel core, less   | needed as            |                          |
-|                                                           | for ACSR (the steel core keeps its strength)             | strand_diameter      |                          |
+|                                                           | for ACSR (the steel core keeps its strength); 0 leaves   | strand_diameter      |                          |
+|                                                           | the line out of the model, at its rated strength (a      |                      |                          |
+|                                                           | steel wire; ACSS, whose aluminium is annealed already    |                      |                          |
+|                                                           | and whose catalog strength holds that); its other        |                      |                          |
+|                                                           | strength-loss keys are then not used                     |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.strand_alloy**                        | the aluminium strands' alloy: 1350 (EC grade, hard       | 1350 or 6201         | 1350                     |
 |                                                           | drawn) or 6201; selects the constants of the strength-   |                      |                          |
@@ -175,10 +180,11 @@ other types these must be set.
 |                                                           | and a run that takes the default for one says so. Not    | %                    |                          |
 |                                                           | used with strength_loss = harvey                         |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.<line>.tower_type**                          | the suspension towers of the line are lattice towers of  | one of the tower     | none                     |
-|                                                           | this type, loaded by the wind on their members and by    | types; needs towers  |                          |
-|                                                           | the line, on four footings (towers.dat); none: the       |                      |                          |
-|                                                           | towers are points                                        |                      |                          |
+| **conductors.<line>.tower_type**                          | the suspension towers of the line are towers of this     | one of the tower     | none                     |
+|                                                           | type, loaded by the wind on their members and by the     | types; needs towers  |                          |
+|                                                           | line: lattice towers on four footings or, with structure |                      |                          |
+|                                                           | = pole, tubular steel poles on one foundation            |                      |                          |
+|                                                           | (towers.dat); none: the towers are points                |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.share_towers**                        | the line hangs from the towers of this line (which has   | a line of            | none: its own towers     |
 |                                                           | the tower_type), each at its own towers point on them: a | conductors.lines     |                          |
@@ -340,10 +346,11 @@ other types these must be set.
 |                                                           | step (a string leaves the cross-arm, a clamped line      | failure_break = true |                          |
 |                                                           | leaves the tower on both sides); the tower stays and     | and a tower's        |                          |
 |                                                           | carries no line (tower_failures.dat, breaks.dat; theory: | capacity             |                          |
-|                                                           | Tower failure)                                           | (allowable_uplift,   |                          |
-|                                                           |                                                          | allowable_compressio |                          |
-|                                                           |                                                          | n or member design   |                          |
-|                                                           |                                                          | data)                |                          |
+|                                                           | Tower failure)                                           | (allowable_uplift, a |                          |
+|                                                           |                                                          | llowable_compression |                          |
+|                                                           |                                                          | , a pole's allowable |                          |
+|                                                           |                                                          | _overturning, or     |                          |
+|                                                           |                                                          | member design data)  |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.intensity_measure**                          | wind: beside every component checked against a capacity, | none or wind; wind   | none                     |
 |                                                           | keep the wind at intensity_height above the ground where | needs a capacity (as |                          |
@@ -535,38 +542,64 @@ other types these must be set.
 |                                                           | scale is L_u / U                                         | gust_type = random   | 61400-1 at each span's   |
 |                                                           |                                                          |                      | and tower's height       |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.tower_types**                                | names of the lattice tower types the lines' towers can   | Strings (not the     | none                     |
-|                                                           | be, each with its own block; needs conductors.lines      | name of a line or    |                          |
-|                                                           |                                                          | transformer)         |                          |
+| **conductors.tower_types**                                | names of the tower types the lines' towers can be        | Strings (not the     | none                     |
+|                                                           | (lattice towers, or tubular steel poles with structure = | name of a line or    |                          |
+|                                                           | pole), each with its own block; needs conductors.lines   | transformer)         |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.<type>.base_width**                          | the tower body's width at the ground (m)                 | Real > 0             | must be set              |
+| **conductors.<type>.structure**                           | what the tower is. lattice: a four-legged lattice tower. | lattice or pole      | lattice                  |
+|                                                           | pole: a tubular steel pole on one foundation, which      |                      |                          |
+|                                                           | bends as a frame ERF generates from base_width,          |                      |                          |
+|                                                           | top_width, pole_wall, pole_sides, arm_tube, arm_length,  |                      |                          |
+|                                                           | peak and segments; its members are checked in bending by |                      |                          |
+|                                                           | ASCE/SEI 48-19 (theory: Tubular steel poles). A pole     |                      |                          |
+|                                                           | takes none of solidity, arm_depth, leg_spacing,          |                      |                          |
+|                                                           | allowable_uplift, allowable_compression, frequency,      |                      |                          |
+|                                                           | weight, the foundation stiffnesses, frame_file,          |                      |                          |
+|                                                           | member_file, frame_panels, leg_angle, brace_angle,       |                      |                          |
+|                                                           | bracing, angle_principal_axes, diagonal_wind_factor or   |                      |                          |
+|                                                           | arm_outside_shaft = false                                |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.base_width**                          | the tower body's width at the ground (m); a pole's       | Real > 0             | must be set              |
+|                                                           | outside diameter there, across the flats of a polygon    |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.top_width**                           | its width at the cross-arm (m), the body tapering        | Real in (0,          | must be set              |
-|                                                           | linearly between                                         | base_width]          |                          |
+|                                                           | linearly between; a pole's outside diameter there, which | base_width]          |                          |
+|                                                           | its peak keeps                                           |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.<type>.solidity**                            | the members' area over the outline of a face, of the     | Real in (0, 1)       | must be set              |
-|                                                           | body and the cross-arm (-)                               |                      |                          |
+| **conductors.<type>.solidity**                            | the members' area over the outline of a face, of the     | Real in (0, 1); not  | must be set (lattice)    |
+|                                                           | body and the cross-arm (-)                               | with structure =     |                          |
+|                                                           |                                                          | pole                 |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.arm_length**                          | the cross-arm's length across the line, centred on the   | Real > 0; with       | must be set              |
 |                                                           | body (m)                                                 | arm_outside_shaft >  |                          |
 |                                                           |                                                          | the body's width at  |                          |
 |                                                           |                                                          | the middle of the    |                          |
 |                                                           |                                                          | arm's face (at least |                          |
-|                                                           |                                                          | top_width)           |                          |
+|                                                           |                                                          | top_width); a pole's |                          |
+|                                                           |                                                          | > top_width          |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.arm_depth**                           | the depth of the cross-arm's face at the body (m); it    | Real >= 0 (0:        | top_width                |
 |                                                           | tapers linearly to 0 at the tips                         | top_width); with     |                          |
 |                                                           |                                                          | arm_outside_shaft    |                          |
 |                                                           |                                                          | under twice the      |                          |
-|                                                           |                                                          | cross-arm's height   |                          |
+|                                                           |                                                          | cross-arm's height;  |                          |
+|                                                           |                                                          | not with structure = |                          |
+|                                                           |                                                          | pole                 |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.peak**                                | the body above the cross-arm, at the top width (m)       | Real >= 0            | 0                        |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.<type>.drag_coefficient**                    | the force coefficient on the members' area (-); 0: 4     | Real >= 0            | 0                        |
-|                                                           | phi^2 - 5.9 phi + 4 from the solidity phi (square        |                      |                          |
-|                                                           | lattice tower)                                           |                      |                          |
+| **conductors.<type>.drag_coefficient**                    | the force coefficient on the members' area (-); 0: 4     | Real >= 0; > 0 is    | 0                        |
+|                                                           | phi^2 - 5.9 phi + 4 from the solidity phi (square        | needed with          |                          |
+|                                                           | lattice tower). On a pole's shaft, on its diameter; 0:   | pole_sides = 16      |                          |
+|                                                           | the shape factor of pole_sides (round and 12 sides 1.0,  |                      |                          |
+|                                                           | 8 sides 1.4; RUS Bulletin 1724E-204)                     |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.<type>.segments**                            | drag nodes along the body up to the cross-arm (count)    | Integer >= 1         | 10                       |
+| **conductors.<type>.segments**                            | drag nodes along the body up to the cross-arm (count);   | Integer >= 1; a      | 10                       |
+|                                                           | of a pole also the shaft's beam elements, each with the  | pole's in [1, 200]   |                          |
+|                                                           | section at its mid-height                                | and at least         |                          |
+|                                                           |                                                          | (base_width -        |                          |
+|                                                           |                                                          | top_width) / (0.3    |                          |
+|                                                           |                                                          | top_width)           |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.diagonal_wind_factor**                | the body's and the peak's drag times 1 + g sin^2(2       | Boolean              | true                     |
 |                                                           | theta), theta the wind's angle from a face's normal and  |                      |                          |
@@ -606,11 +639,11 @@ other types these must be set.
 |                                                           | attachments are fixed MoorDyn points                     |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.damping_ratio**                       | the structural damping ratio (-, fraction of critical):  | Real in [0, 1); > 0  | 0.02                     |
-|                                                           | of the one mode with frequency; with frame_file or       | with frame_file or   |                          |
-|                                                           | frame_panels, the frame's Rayleigh damping at its first  | frame_panels; needs  |                          |
-|                                                           | natural frequency and at ten times it. On a tower that   | frequency,           |                          |
-|                                                           | stands still it stops the run, or with frequency = 0     | frame_file or        |                          |
-|                                                           | given is ignored with a warning                          | frame_panels         |                          |
+|                                                           | of the one mode with frequency; with frame_file,         | with frame_file,     |                          |
+|                                                           | frame_panels or structure = pole, the frame's Rayleigh   | frame_panels or      |                          |
+|                                                           | damping at its first natural frequency and at ten times  | structure = pole;    |                          |
+|                                                           | it. On a tower that stands still it stops the run, or    | needs one of them or |                          |
+|                                                           | with frequency = 0 given is ignored with a warning       | frequency            |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.foundation_rotational_stiffness**     | the footing's resistance to tilting (N m/rad); on a      | Real >= 0 (0:        | 0                        |
 |                                                           | tower that stands still as damping_ratio                 | rigid); > 0 needs    |                          |
@@ -665,9 +698,10 @@ other types these must be set.
 |                                                           | diagonals per panel face, bolted where they cross) or    | needs frame_panels   |                          |
 |                                                           | single (one diagonal, alternating from panel to panel)   |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.<type>.yield_strength**                      | the yield strength of the generated frame's steel (Pa)   | Real >= 0 (0:        | 3.45e8                   |
-|                                                           |                                                          | 3.45e8); needs       |                          |
-|                                                           |                                                          | frame_panels         |                          |
+| **conductors.<type>.yield_strength**                      | the yield strength of the generated frame's or pole's    | Real >= 0 (0:        | 3.45e8                   |
+|                                                           | steel (Pa)                                               | 3.45e8); needs       |                          |
+|                                                           |                                                          | frame_panels or      |                          |
+|                                                           |                                                          | structure = pole     |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.angle_principal_axes**                | turn each generated angle (MSpin) so that its axis of    | Boolean; only with   | true                     |
 |                                                           | symmetry, its major principal axis, lies as on a tower:  | frame_panels         |                          |
@@ -677,11 +711,50 @@ other types these must be set.
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.steel_temperature**                   | the steel's temperature (C): it lowers the frame's       | Real in (-273.15,    | 20                       |
 |                                                           | stiffness and its members' yield strength by EN 1993-1-2 | 1200); not 20 needs  |                          |
-|                                                           | Table 3.1                                                | frame_file or        |                          |
-|                                                           |                                                          | frame_panels; a      |                          |
+|                                                           | Table 3.1                                                | frame_file,          |                          |
+|                                                           |                                                          | frame_panels or      |                          |
+|                                                           |                                                          | structure = pole; a  |                          |
 |                                                           |                                                          | restart cannot       |                          |
 |                                                           |                                                          | change it; not with  |                          |
 |                                                           |                                                          | thermal.towers       |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.pole_wall**                           | the wall thickness of a pole's shaft (m), the same from  | Real > 0, under a    | must be set (pole)       |
+|                                                           | the ground to the top                                    | quarter of           |                          |
+|                                                           |                                                          | top_width, and thick |                          |
+|                                                           |                                                          | enough for ASCE/SEI  |                          |
+|                                                           |                                                          | 48-19's equations at |                          |
+|                                                           |                                                          | 20 C: (w/t)          |                          |
+|                                                           |                                                          | sqrt(Fy/E) <= 2.06   |                          |
+|                                                           |                                                          | (8 sides), 2.20 (12) |                          |
+|                                                           |                                                          | or 2.42 (16), w the  |                          |
+|                                                           |                                                          | flat width; D/t <=   |                          |
+|                                                           |                                                          | 0.414 E/Fy for a     |                          |
+|                                                           |                                                          | round shaft; needs   |                          |
+|                                                           |                                                          | structure = pole     |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.pole_sides**                          | the shaft's cross-section: 0 a round tube, 8, 12 or 16 a | 0, 8, 12 or 16;      | 0                        |
+|                                                           | regular polygon. It sets the section's properties        | needs structure =    |                          |
+|                                                           | (ASCE/SEI 48-19 Appendix B), its permitted compressive   | pole                 |                          |
+|                                                           | stress (eqs 5.2-6 to 5.2-16) and its wind shape factor   |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.pole_bend_radius**                    | the inside bend radius at a polygonal shaft's corners    | Real in [0, 4        | 0                        |
+|                                                           | (m): the flat width is tan(pi/n) (D - 2 t - 2 BR), so 0  | pole_wall]; 0 for a  |                          |
+|                                                           | (sharp corners) gives the widest flat and the lowest     | round shaft; needs   |                          |
+|                                                           | permitted stress                                         | structure = pole     |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.arm_tube**                            | a pole's cross-arm: a round tube's outside diameter and  | 2 Reals > 0:         | must be set (pole)       |
+|                                                           | wall thickness (m). It runs arm_length from tip to tip   | diameter <=          |                          |
+|                                                           | through the shaft at the cross-arm's height and carries  | top_width, wall      |                          |
+|                                                           | drag on its parts outside the shaft (shape factor 1.0)   | under a quarter of   |                          |
+|                                                           |                                                          | the diameter, D/t <= |                          |
+|                                                           |                                                          | 0.414 E/Fy; needs    |                          |
+|                                                           |                                                          | structure = pole     |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.allowable_overturning**               | the overturning moment a pole's one foundation can hold  | Real >= 0 (0: not    | 0                        |
+|                                                           | (N m): flagged in towers.dat above it, and the capacity  | checked); needs      |                          |
+|                                                           | of the tower's footing_overturning component after every | structure = pole     |                          |
+|                                                           | coupling step (capacities.csv, failures.dat; a capacity  |                      |                          |
+|                                                           | for failure_stop and tower_failure)                      |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.epsilon**                             | width of the Gaussian that spreads the drag of this      | Real > 0             | conductors.epsilon       |
 |                                                           | type's towers' drag nodes, in cells (dx); given without  |                      |                          |

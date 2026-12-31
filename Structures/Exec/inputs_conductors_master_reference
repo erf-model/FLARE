@@ -321,9 +321,12 @@ conductors.L1.max_operating_temperature = 100.0  # Real in [0, 300] (C). The con
 # with a rated_breaking_strength; with none, as above, a run names each of these keys as not used)
 conductors.L1.strand_diameter = 4.44e-3      # Real in [0.001, 0.006] (m). One aluminium strand's diameter. Needed
                                                #   with thermal.strength_loss. Default: none
-conductors.L1.aluminum_strength_fraction = 0.46  # Real in (0, 1]. The aluminium strands' share of the rated breaking
+conductors.L1.aluminum_strength_fraction = 0.46  # Real in [0, 1]. The aluminium strands' share of the rated breaking
                                                #   strength: 1 without a steel core, less for ACSR (the steel core keeps
-                                               #   its strength). Needed with thermal.strength_loss. Default: none
+                                               #   its strength). 0 leaves the line out of the model, at its rated
+                                               #   strength (a steel wire; ACSS, whose aluminium is annealed already);
+                                               #   strand_diameter is then not needed. Needed with
+                                               #   thermal.strength_loss. Default: none
 conductors.L1.strand_alloy = 1350            # 1350 or 6201. The aluminium strands' alloy. Default: 1350
 conductors.L1.draw_rod_diameter = 9.5e-3     # Real in [0.005, 0.02] (m). The rod the strands were drawn from, for
                                                #   Morgan's reduction in area 100 [1 - (strand / rod)^2], which must be
@@ -399,6 +402,9 @@ conductors.T2.size             = 8.0 5.0 6.0
 #   - one-mode bending tower: frequency > 0 (8b)
 #   - frame tower: frame_file (8c) or frame_panels (8d); MoorDyn moves its
 #     cross-arm as a coupled point in every moving case
+# A type with structure = pole (8e) is a tubular steel pole on one foundation
+# instead: it always bends as a frame ERF generates. A restart must keep a
+# pole's structure, diameters, wall, sides and segments.
 
 # --- 8a: the outline, drag and footings (every tower type)
 conductors.lattice.base_width       = 6.0     # Real > 0 (m). The body's width at the ground. Must be set
@@ -491,3 +497,38 @@ conductors.lattice.steel_temperature = 20.0      # Real in (-273.15, 1200) (C). 
 conductors.lattice.epsilon = 2.0                 # Real > 0 (cells). Width of the Gaussian that spreads the drag of
                                                      #   this type's towers. Needs drag_on_flow = true, as
                                                      #   conductors.epsilon does. Default: conductors.epsilon
+
+# --- 8e: a tubular steel pole (its own type; none of solidity, arm_depth, leg_spacing, allowable_uplift,
+#     allowable_compression, frequency, weight, the foundation stiffnesses, frame_file, member_file,
+#     frame_panels, leg_angle, brace_angle, bracing, angle_principal_axes, diagonal_wind_factor or
+#     arm_outside_shaft = false). Its members are checked in bending by ASCE/SEI 48-19 Section 5.2.
+#     To use it, add "pole" to conductors.tower_types and set conductors.<line>.tower_type = pole.
+#conductors.pole.structure      = pole        # lattice or pole. Default: lattice
+#conductors.pole.base_width     = 0.9         # Real > 0 (m). The shaft's outside diameter at the ground, across
+#                                             #   the flats of a polygon. Must be set
+#conductors.pole.top_width      = 0.4         # Real in (0, base_width] (m). Its diameter at the cross-arm; the
+#                                             #   peak keeps it. Must be set
+#conductors.pole.pole_wall      = 0.010       # Real > 0 (m), under a quarter of top_width, and thick enough for
+#                                             #   ASCE/SEI 48-19's equations at 20 C: (w/t) sqrt(Fy/E) <= 2.06
+#                                             #   (8 sides), 2.20 (12), 2.42 (16); D/t <= 0.414 E/Fy (round).
+#                                             #   Must be set with structure = pole
+#conductors.pole.pole_sides     = 12          # 0 (round), 8, 12 or 16. Default: 0
+#conductors.pole.pole_bend_radius = 0.02      # Real in [0, 4 pole_wall] (m). Inside bend radius at a polygon's
+#                                             #   corners; 0 for a round shaft. Default: 0 (sharp corners)
+#conductors.pole.arm_length     = 6.0         # Real > top_width (m). The cross-arm from tip to tip. Must be set
+#conductors.pole.arm_tube       = 0.25 0.008  # 2 Reals > 0 (m). The round cross-arm's outside diameter (at most
+#                                             #   top_width) and wall (under a quarter of it; D/t <= 0.414 E/Fy).
+#                                             #   Must be set with structure = pole
+#conductors.pole.peak           = 2.0         # Real >= 0 (m). The shaft above the cross-arm. Default: 0
+#conductors.pole.segments       = 10          # Integer in [1, 200], and at least (base_width - top_width) /
+#                                             #   (0.3 top_width). The shaft's beams and drag nodes up to the
+#                                             #   cross-arm, each beam with the section at its mid-height. Default: 10
+#conductors.pole.drag_coefficient = 0.0       # Real >= 0. On the shaft's diameter; 0: the shape factor of
+#                                             #   pole_sides (round and 12 sides 1.0, 8 sides 1.4); must be > 0
+#                                             #   with 16 sides. Default: 0
+#conductors.pole.yield_strength = 4.48e8      # Real >= 0 (Pa); 0: 3.45e8. Default: 3.45e8
+#conductors.pole.damping_ratio  = 0.02        # Real in (0, 1). The frame's Rayleigh damping. Default: 0.02
+#conductors.pole.steel_temperature = 20.0     # Real in (-273.15, 1200) (C). As 8c and 8d. Default: 20
+#conductors.pole.allowable_overturning = 0.0  # Real >= 0 (N m). The one foundation's overturning capacity,
+#                                             #   flagged above it and a capacity (footing_overturning); 0: not
+#                                             #   checked. Default: 0

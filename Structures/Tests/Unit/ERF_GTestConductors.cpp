@@ -4671,9 +4671,9 @@ TEST(Conductors, AHeatedSpansCapacityIsItsStrengthLeft)
     // 1700 A in still air holds the conductor above 200 C
     pl.add("current", 1700.0);
     pl.addarr("resistance", std::vector<Real>{Real(7.283e-5), Real(8.688e-5)});
-    // and the strand's data
+    // and the strand's data (the aluminium's share is read first: 0 leaves a line out)
     msg = erf_gtest::abort_message([] { Conductors::create(0); });
-    EXPECT_NE(msg.find("conductors.Tsl.strand_diameter is needed with conductors.thermal.strength_loss"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("conductors.Tsl.aluminum_strength_fraction is needed with conductors.thermal.strength_loss"), std::string::npos) << msg;
     pl.add("strand_diameter", 4.44e-3);
     pl.add("aluminum_strength_fraction", 0.8);
     Mesh m(false);
@@ -4747,11 +4747,14 @@ TEST(Conductors, AHeatedSpansCapacityIsItsStrengthLeft)
     double capacity_end = 0.0, first_time = 0.0, first_capacity = 0.0;
     {
         auto c = make();
-        run(*c.first, 0, 18);
+        std::string out = run(*c.first, 0, 18);
         c.first->write_checkpoint(chk);
-        const std::string out = run(*c.first, 18, 36);
+        out += run(*c.first, 18, 36);
         const auto& comp = c.first->capacities().component(0);
         EXPECT_TRUE(comp.exceeded);
+        // the console says that the capacity it names is the heated one
+        EXPECT_NE(out.find("CAPACITY EXCEEDED"), std::string::npos) << out;
+        EXPECT_NE(out.find(") [heated strength: conductors.thermal.strength_loss]"), std::string::npos) << out;
         EXPECT_LT(comp.first_demand, rbs) << "the tension is below the rated strength";
         EXPECT_GT(comp.first_demand, comp.first_capacity);
         EXPECT_LT(comp.first_capacity, rbs);

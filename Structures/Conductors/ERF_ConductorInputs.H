@@ -340,7 +340,8 @@ std::string first_nonfinite (const std::vector<T>& v, std::size_t per_point, con
  *                                                   coupling step where a component's demand exceeds its capacity:
  *                                                   a conductor's rated_breaking_strength, an insulator string's or the
  *                                                   hardware's rated load, a tower type's allowable_uplift or
- *                                                   allowable_compression, or a frame member's design strength. The
+ *                                                   allowable_compression, a pole's allowable_overturning, or a
+ *                                                   frame member's design strength. The
  *                                                   peaks go to <diagnostics_dir>/capacities.csv and each component's
  *                                                   first exceedance to <diagnostics_dir>/failures.dat with or without
  *                                                   it; default false; true needs at least one capacity)

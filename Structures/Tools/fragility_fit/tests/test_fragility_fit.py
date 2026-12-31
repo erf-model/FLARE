@@ -896,6 +896,19 @@ class Refused(Case):
                 self.assertIn(expect, err)
                 self.assertFalse(os.path.exists(os.path.join(self.tmp, "fragility")), "a refused plan writes nothing")
 
+    def test_a_poles_overturning_kind_is_read(self):
+        # the conductor model's seventh kind, a pole's footing_overturning (N m), is a kind of the table
+        self.assertIn("footing_overturning", ff.KINDS)
+        self.assertEqual(len(ff.KINDS), 7)
+        path = self.plan()
+        with open(os.path.join(self.tmp, "ensemble.csv")) as f:
+            good = f.read()
+        self.assertIn("conductor,S1,", good)
+        with open(os.path.join(self.tmp, "ensemble.csv"), "w") as f:
+            f.write(good.replace("conductor,S1,", "footing_overturning,S1,"))
+        code, _, err = self.call(path)
+        self.assertEqual(code, 0, err)
+
     def test_the_table(self):
         path = self.plan()
         with open(os.path.join(self.tmp, "ensemble.csv")) as f:

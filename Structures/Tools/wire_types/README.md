@@ -96,6 +96,9 @@ copied to it.
 | Input | From |
 |---|---|
 | `diameter`, `mass_per_length`, `rated_breaking_strength` | converted from inches, lb per 1000 ft and lbf |
+| `strand_diameter` | AAC, AAAC, ACSR: the diameter of a round strand, from the aluminium area over the number of aluminium strands (the first number of 26/7) |
+| `strand_alloy` | AAC, ACSR: 1350; AAAC: 6201 |
+| `aluminum_strength_fraction` | AAC, AAAC: 1; ACSS: 0 (not followed); ACSR: a comment, the table does not hold it |
 | `axial_stiffness` | the final modulus times the total area of aluminium and steel |
 | `thermal_expansion` | as printed, per °C |
 | `heat_capacity` | 955 J/(kg K) times the aluminium's mass plus 476 J/(kg K) times the steel's, per metre |
@@ -105,7 +108,18 @@ What to know before using them:
 
 - `rated_breaking_strength` turns the model's capacity check on. Remove the line to leave it off. The
   strength is the catalog's for a new conductor: ACSR with the regular-strength galvanized core (GA2)
-  and ACSS with the regular-strength MA2 core. It does not fall when the conductor is heated.
+  and ACSS with the regular-strength MA2 core. With `conductors.thermal.strength_loss = morgan` or
+  `harvey` the model lowers a span's capacity from it as the aluminium anneals; the tool writes the
+  keys for that (`strand_diameter`, `strand_alloy`, `aluminum_strength_fraction`).
+- The strength-loss keys are read only with `conductors.thermal.strength_loss`. Without it FLARE
+  prints a note at start-up for each one and does not use it. The strand diameter is that of
+  equal round strands filling the aluminium area; the 29 sizes give 2.89 to 4.71 mm, inside FLARE's
+  range of 1 to 6 mm, and a size outside it would get a comment instead of a value. For ACSR the
+  aluminium's share of the strength is not in the table: set `aluminum_strength_fraction` from a
+  source, or FLARE stops at start-up with `strength_loss`. ACSS gets 0: its aluminium is annealed
+  when delivered and the catalog strength already has that, so the model leaves the line at its
+  rated strength. The rod the strands were drawn from (`draw_rod_diameter`, for `morgan`) is not
+  written; FLARE's default is 9.5 mm.
 - The final modulus is the slope of the unloading curve: that of a conductor that has already carried
   its highest tension. A new conductor stretches more on its first loading and then creeps; neither is
   modelled. Give `length` or `stringing_tension` for the final condition: with a new conductor's
