@@ -937,6 +937,21 @@ endif()
 if(NOT WIN32)
     add_test_fire_script(FireFrozenWind_restart FireFrozenWind run_restart.sh NRANKS 2)
 endif()
+# The atmosphere held (erf.advance_atmosphere = false, erf-model/ERF#5768): the fire on the
+# frozen wind equals, bit for bit, the fire of a run that advances the atmosphere; the held
+# atmosphere at step 20 equals the one at step 0; a held restart equals the straight held run.
+if(NOT WIN32)
+    add_test_fire_script(FireFrozenWind_held FireFrozenWind run_held.sh NRANKS 2)
+endif()
+# ERF's start-up checks for a held atmosphere that need a fire engine to be reached
+add_test_fire_abort(FireFrozenWind_held_coupling_abort FireFrozenWind inputs_held
+    "erf.advance_atmosphere = false needs erf.fire.coupling_type = passive, got .lagged." "erf.fire.coupling_type=lagged")
+add_test_fire_abort(FireFrozenWind_held_smoke_abort FireFrozenWind inputs_held
+    "erf.advance_atmosphere = false cannot be combined with erf.fire.smoke_enable = true" "erf.fire.smoke_enable=true")
+# the engine must say that it wants the atmosphere's rain before it is initialized, when ERF asks
+add_test_fire_abort(FireFrozenWind_held_rain_abort FireFrozenWind inputs_held
+    "erf.advance_atmosphere = false cannot give the fire engine .* the rain it asks for"
+    "erf.fire.precip_source=atmosphere erf.fire.moisture_dynamic=true")
 add_test_fire_abort(FireFrozenWind_prescribed_abort FireFrozenWind inputs_plt
     "erf.fire.frozen_wind.file and erf.fire.prescribed_wind = true both set the reference wind" "erf.fire.prescribed_wind=true")
 add_test_fire_abort(FireFrozenWind_no_header_abort FireFrozenWind inputs_plt

@@ -5,7 +5,8 @@
 Checks `erf.fire.frozen_wind.file`. The fire layer reads the wind once, at
 start-up, from a GUST-CFD plotfile or checkpoint and holds it for the whole run.
 The fire's own state (front, fuel, moisture) still changes in time. ERF still
-advances the atmosphere, but the fire does not read its wind.
+advances the atmosphere, but the fire does not read its wind. `inputs_held`
+checks the same fire with the atmosphere held (`erf.advance_atmosphere = false`).
 
 It also checks `erf.fire.spotting.drift_wind = frozen`: ember brands drift on
 u and v of the frozen 3-D GUST field at their height above the ground, instead
@@ -41,6 +42,7 @@ frozen-wind setups.
 | `inputs_base` | What the decks share: domain, terrain, sounding, fire settings |
 | `inputs_plt` | Frozen wind from `gust_hill_plt` |
 | `inputs_chk` | Frozen wind from `gust_hill_chk`; must give the same reference wind as `inputs_plt` |
+| `inputs_held` | `inputs_plt` with the atmosphere held (`erf.advance_atmosphere = false`): each step advances the fire only |
 | `inputs_nearest_log` | Variant: nearest column, 2 m above the ground (below every first cell centre), log profile below it |
 | `inputs_sample_ht` | Variant: checkpoint wind sampled at 20 m and brought to 6.1 m with a log profile (z0 = 0.1 m, GUST's) |
 | `inputs_spot3d` | Ember spotting with `drift_wind = frozen`: every front cell launches a brand every step (fixed seed) |
@@ -54,6 +56,7 @@ frozen-wind setups.
 | `check_spot3d.py` | Replays the flight of every brand launched at step 20 and compares its landing distance with `fire_spot_max_dist` |
 | `run_spot3d.sh` | Runs the four spotting decks and checks each with `check_spot3d.py` |
 | `run_restart.sh`, `compare_restart.py` | Restart from step 10 and compare with a straight run |
+| `run_held.sh` | Runs `inputs_plt` and `inputs_held` and compares the two fires bit for bit; checks that the held atmosphere does not change, and a held restart |
 
 ## Data and acknowledgements
 
@@ -79,6 +82,10 @@ python3 check_spot3d.py --drift frozen_uvw
 ```
 
 `run_spot3d.sh /path/to/flare` runs the four spotting pairs.
+
+`run_held.sh /path/to/flare` runs `inputs_plt` and `inputs_held` and compares
+them. Set `FCOMPARE` to AMReX's `amrex_fcompare` to also compare the held
+atmosphere at steps 0 and 20; CTest sets it.
 
 `check_frozen_wind.py` needs `erf_plotfile.py` (from `Submodules/ERF/Exec/Tools`)
 next to it. CTest copies it there.
@@ -134,6 +141,67 @@ The check was shown to fail on four mutants:
   by 0.20 m/s and 1.27 m/s in the two variants);
 - the nearest column shifted by half a GUST cell (wind off by 0.46 m/s,
   height by 6.2 m).
+
+### Atmosphere held
+
+`inputs_held` sets `erf.advance_atmosphere = false` (erf-model/ERF#5768): ERF
+keeps its state as initialized or restarted, and each step advances the time
+and the fire. The fire of this deck reads the frozen GUST wind and nothing else
+from the atmosphere (its fuel moisture is fixed), so it does not depend on
+whether the atmosphere advances. `run_held.sh` checks this:
+
+| Check | Result on the Mac (Release, 2 ranks) |
+|-------|--------------------------------------|
+| Held fire vs the fire of `inputs_plt`, step 20: reference wind, sampling height, level set, arrival time | 0 for each |
+| Held atmosphere, step 20 vs step 0 (density, rho theta, u, v, w, pressure) | 0 for each |
+| Step 20 of the held run | ends at t = 10 s with dt = 0.5 s |
+| Held restart from step 10 vs the straight held run, step 20 | 0 for each fire field; the atmosphere equals the one at step 0 |
+
+The check was shown to fail on two mutants: `inputs_held` with the atmosphere
+advancing (the run does not report a held atmosphere, and its state changes),
+and a held step that does not advance the fire (level set off by 29.5 m,
+arrival time by 10.4 s).
+
+Run to 100 s (`stop_time=100`) on one rank, the held deck takes 0.9 s of wall
+time and `inputs_plt` 14.9 s (Apple M2 Pro, Release build).
+
+ERF does not bound `erf.fixed_dt` in a held run, and the fire is advanced with
+it. The fire of this deck at 100 s (`stop_time=100` and `erf.fixed_dt` as in
+the table), against a held run with a 0.25 s step:
+
+| `erf.fixed_dt` | Burned fire cells | Arrival time, mean difference | Arrival time, largest difference |
+|----------------|-------------------|-------------------------------|----------------------------------|
+| 0.5 s | 97 (the same) | 0.21 s | 3.6 s |
+| 1 s | 97 (the same) | 0.33 s | 5.9 s |
+| 2 s | 97 (the same) | 0.39 s | 7.0 s |
+| 5 s | 97 (the same) | 0.39 s | 7.0 s |
+
+The 0.25 s run is a reference for the comparison, not a converged solution:
+the level set is reinitialised every 5 fire substeps, so the number of
+reinitialisations changes with the step. The fire substep of this deck is at
+most 2.65 s (`levelset.cfl` times the cell size over the largest rate of
+spread), so steps of 2 s and 5 s give nearly the same fire.
+
+With `erf.fire.moisture_dynamic = true`, threshold ignition or
+`balbi.use_surface_temp` the fire also reads the air temperature and humidity
+at the ground. A held run keeps their first values and an advancing run changes
+them, so the two fires then differ. `fire_surface_temp_K` and `fire_surface_rh`
+in the fire plotfile differ for the same reason, in this deck too.
+
+Rules of the fire that act once per step change with `erf.fixed_dt`:
+dynamic fuel moisture (one forward-Euler step per step), ember launches with
+`spotting.launch_rate = 0` (one draw per cell per step), scheduled ignitions
+(start of the first step after their time) and the legacy acceleration clock.
+None is active in this deck. A step of more than 1000 fire substeps stops the
+run.
+
+A held atmosphere needs `erf.fixed_dt`, `amr.max_level = 0`,
+`erf.fire.coupling_type = passive`, `erf.fire.smoke_enable = false` and a
+fire that does not ask for the atmosphere's rain
+(`erf.fire.precip_source = atmosphere`). It cannot be combined with
+`erf.dust.enable`, `erf.structures.model` or `erf.flood.enable`. ERF stops at
+start-up otherwise (three of these stops are CTests here); the note on
+`erf.advance_atmosphere` in ERF's inputs lists every stop.
 
 ### Ember spotting
 
@@ -210,6 +278,10 @@ the plotfile's w, to 2.0e-13 m.
 | `FireFrozenWind_variants` | Nearest column with the log profile below the first centre, and the 20 m resampling from the checkpoint, against the independent sampling (2 ranks) |
 | `FireFrozenWind_spot3d` | Ember landings with `drift_wind = frozen`, `frozen_uvw` and `profile`, and frozen with the nearest column and the log profile, against the replayed flights (2 ranks) |
 | `FireFrozenWind_restart` | The restart re-reads the file; step 20 equals the straight run bit for bit (2 ranks) |
+| `FireFrozenWind_held` | With the atmosphere held, the fire equals that of `inputs_plt` bit for bit, the atmosphere does not change, and a held restart equals the straight held run (2 ranks) |
+| `FireFrozenWind_held_coupling_abort` | A held atmosphere with `coupling_type = lagged` stops the run |
+| `FireFrozenWind_held_smoke_abort` | A held atmosphere with `smoke_enable = true` stops the run |
+| `FireFrozenWind_held_rain_abort` | A held atmosphere with `precip_source = atmosphere` stops the run: no rain accumulates |
 | `FireFrozenWind_prescribed_abort` | `prescribed_wind = true` with a frozen file stops the run |
 | `FireFrozenWind_no_header_abort` | A path that is not a GUST directory stops the run |
 | `FireFrozenWind_coverage_abort` | A fire region wider than GUST's domain (1300 m vs 1280 m) stops the run |

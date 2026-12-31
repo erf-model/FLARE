@@ -224,7 +224,10 @@ public:
     void fill_fluxes(FireFluxes& fluxes) override;
 
     /// erf.fire.precip_source = atmosphere: the rain per column comes from the forcing.
-    bool wants_surface_precip() const override { return m_precip_accum_prev != nullptr; }
+    /// Answered from the input, not from the accumulation initialize() allocates: ERF also
+    /// asks before initialize(), in its start-up check of a held atmosphere
+    /// (erf.advance_atmosphere = false).
+    bool wants_surface_precip() const override { return m_params.precip_source == "atmosphere"; }
 
     /// Open fraction of every atmospheric column (erf.fire.heat_open_fraction), or nullptr.
     const amrex::MultiFab* heat_open_fraction_atm() const override { return m_open_frac_atm.get(); }

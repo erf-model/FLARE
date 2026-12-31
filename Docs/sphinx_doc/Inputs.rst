@@ -6754,6 +6754,24 @@ Wind
 |                                                | prescribed_wind or structures.wind_open_columns            |                                |                        |
 |                                                | (Exec/RegTests/FireFrozenWind). Ember brands drift in the  |                                |                        |
 |                                                | 3-D field with spotting.drift_wind = frozen or frozen_uvw. |                                |                        |
+|                                                | With erf.advance_atmosphere = false ERF holds its state    |                                |                        |
+|                                                | as initialized or restarted and each step advances the     |                                |                        |
+|                                                | fire only. With moisture_dynamic = false the fire's wind,  |                                |                        |
+|                                                | level set and arrival times equal those of a run that      |                                |                        |
+|                                                | advances the atmosphere with the same erf.fixed_dt. With   |                                |                        |
+|                                                | dynamic fuel moisture, threshold ignition or               |                                |                        |
+|                                                | balbi.use_surface_temp the fire reads the air              |                                |                        |
+|                                                | temperature and humidity of the held state, which an       |                                |                        |
+|                                                | advancing run changes. A held run needs erf.fixed_dt,      |                                |                        |
+|                                                | amr.max_level = 0, coupling_type = "passive",              |                                |                        |
+|                                                | smoke_enable = false and no rain from the atmosphere       |                                |                        |
+|                                                | (precip_source), and cannot be combined with               |                                |                        |
+|                                                | erf.dust.enable, erf.structures.model or erf.flood.enable  |                                |                        |
+|                                                | (erf.advance_atmosphere in ERF's inputs lists every        |                                |                        |
+|                                                | stop). ERF no longer bounds erf.fixed_dt: the              |                                |                        |
+|                                                | fire is advanced with it, its result changes with the      |                                |                        |
+|                                                | step, and a step of more than 1000 fire substeps stops     |                                |                        |
+|                                                | the run (deck inputs_held).                                |                                |                        |
 |                                                | Unset = off;                                               |                                |                        |
 |                                                | an empty string aborts                                     |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
