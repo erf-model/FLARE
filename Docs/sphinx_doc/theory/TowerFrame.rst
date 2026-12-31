@@ -23,7 +23,9 @@ member is checked against its strength in tension and compression (section
 lowers its stiffness and strength (section "Steel at temperature", EN 1993-1-2).
 A type with ``conductors.<type>.structure = pole`` is a tubular steel pole on
 one foundation, on the same frame model; its members are checked in bending
-(section "Tubular steel poles", ASCE/SEI 48-19).
+(section "Tubular steel poles", ASCE/SEI 48-19). A type with
+``structure = wood_pole`` is a solid wood pole, checked on its bending strength
+and charred by a fire (section "Wood poles").
 
 Conventions
 -----------
@@ -619,6 +621,214 @@ for Steel Single Pole and H-Frame Structures*, and RUS Bulletin 1724E-205,
 Agriculture, Rural Utilities Service (the shape factors and the worked example).
 With thanks to ASCE and to the Rural Utilities Service.
 
+Wood poles
+----------
+
+This section describes how the model stands a wood pole on the frame model,
+checks its members and removes the section a fire chars. A tower type with
+``conductors.<type>.structure = wood_pole`` is a solid round wood shaft with a
+rectangular timber cross-arm on one foundation. The implementation is
+``Structures/Towers/ERF_WoodChecks.{H,cpp}`` (sections and checks),
+``ERF_WoodPoleFrame.{H,cpp}`` (the generated frame) and
+``Structures/Conductors/ERF_WoodChar.{H,cpp}`` (class ``WoodChar``, the char
+depths). Without a wood pole type nothing changes.
+
+**Frame.** The shaft tapers linearly from ``base_width`` at the ground to
+``top_width`` at the cross-arm and keeps the top diameter over ``peak``. It is
+stepped as a steel pole's: ``segments`` beam elements, each with the solid round
+section at its mid-height. The cross-arm is one timber, ``arm_timber`` wide (along
+the line) and deep (vertical), ``arm_length`` from tip to tip. Every member has
+its own property set, so that a fire can reduce each alone. The wood has the
+modulus :math:`E` (``wood_modulus``), the shear modulus :math:`G`
+(``wood_shear_modulus``, or :math:`E/16`) and the density ``wood_density``. The
+foundation, the links of the loads to the frame and the drag nodes are those of
+a steel pole.
+
+**Strength.** RUS Bulletin 1724E-200 gives a pole's ultimate moment capacity at
+a section as
+
+.. math::
+
+   M_A = F_b\, S , \qquad S = \frac{\pi d^3}{32} ,
+
+(the definition under its Eq. 13-1, and its Eqs. 13-13 and 13-14) with :math:`F_b` the designated bending strength of the species
+(the modulus of rupture, its Table 13-1; ``wood_strength``) and :math:`d` the
+diameter at the section. The model's utilisation of a round member is the
+largest normal stress over that strength,
+
+.. math::
+
+   u = \frac{1}{F_b}\left( \frac{\sqrt{M_x^2 + M_y^2}}{S} + \frac{|P|}{A} \right) ,
+   \qquad A = \frac{\pi d^2}{4} ,
+
+and of the rectangular cross-arm, of width :math:`b` and depth :math:`h`,
+
+.. math::
+
+   u = \frac{1}{F_b}\left( \frac{6\,|M_x|}{b\,h^2} + \frac{6\,|M_y|}{h\,b^2}
+       + \frac{|P|}{b\,h} \right) ,
+
+with :math:`M_x` the moment that bends the depth (vertical loads), :math:`M_y` the
+one that bends the width (loads along the line), :math:`P` the axial force and
+:math:`F_b` the arm's strength (``arm_strength``, or the shaft's). A tapered
+segment is checked at its two ends on the diameters there, so the governing
+section of a tapered pole can lie above the ground (the bulletin checks a pole
+of 55 ft or less at the groundline only).
+
+A utilisation of 1 is the modulus of rupture under the loads computed. It is
+not the bulletin's design limit. The bulletin's Eq. 13-1 asks that
+:math:`\phi M_A` be at least the sum of the moments multiplied by load factors,
+with the strength factor :math:`\phi` of its Tables 11-6 and 11-7 (RUS values):
+0.65 for wood poles and 0.50 for crossarms under the NESC district loads, 0.75
+and 0.65 under extreme wind. The model applies neither factor. A user who
+wants the design check compares :math:`u` with :math:`\phi` and factors the
+loads.
+
+**Why the axial term.** The bulletin's check is the moment alone; it carries the
+vertical load as a second-order moment, which this linear frame does not
+have. The axial stress against the same strength is an assumption of this
+model. In the test case it is 4 % of the bending stress at the start and 2 % at
+the end.
+
+**Charring.** With ``conductors.thermal.towers = true`` every member of a wood
+pole has a char depth :math:`d_{char}` and an exposure time :math:`t_{exp}`. Both
+grow while the fire's irradiance :math:`E` on the member (the three-point Gauss
+mean of the point-source sum, as for the towers' steel) is at least the onset
+flux :math:`E_{on}`:
+
+.. math::
+
+   \frac{d\, d_{char}}{dt} = \beta_0 , \quad \frac{d\, t_{exp}}{dt} = 1
+   \qquad \text{while } E \ge E_{on} ; \quad \text{otherwise both stay.}
+
+:math:`\beta_0` is ``char_rate`` and :math:`E_{on}` is ``char_onset_flux``. A char
+depth never recovers.
+
+**Section left.** The checks follow the reduced cross-section method of EN
+1995-1-2: the section loses, on every face, the depth
+
+.. math::
+
+   d_{ef} = k_n\, d_{char} + d_0 \min\!\left(1, \frac{t_{exp}}{t_0}\right) ,
+
+where :math:`k_n = 1` for the round shaft and 1.23 for the rectangular arm (the
+notional depth that stands for the rounding of its corners), :math:`d_0` is the
+zero-strength layer of heated wood under the char (``zero_strength_layer``) and
+:math:`t_0` the time over which it builds up (``zero_strength_time``; 0: at once).
+A round member keeps :math:`d - 2 d_{ef}` and the arm :math:`b - 2 d_{ef}` by
+:math:`h - 2 d_{ef}`. The utilisation above is found on the section left, with the
+same :math:`F_b`. As an example, the 371 mm groundline of the bulletin's 55 ft
+class 1 pole keeps 318 mm after 30 min at 0.65 mm/min with a 7 mm layer, and
+0.63 of its section modulus.
+
+The frame is rebuilt on the sections left, no dimension below a quarter of its
+first value, when :math:`|1 - (x/x_f)^4|` of a member exceeds the fraction
+``conductors.thermal.tower_reduction_tolerance``, with :math:`x` its narrowest
+dimension left now and :math:`x_f` the one the frame was built on (the change of
+a round member's bending stiffness, and a bound on that of the arm's, whose
+two dimensions are both tested). Each member keeps its mass. A rebuild keeps
+the motion about the equilibrium under the present loads, so the member forces
+are the same before and after it, as they are while a section chars away
+slowly; the pole's position moves by the change of its static deflection. The
+damping coefficients are set again from the new first frequency, so
+``damping_ratio`` holds for the charred pole. The checks use the present depths
+at every step.
+
+**Why the rate is an input.** EN 1995-1-2 and the papers cited below give no
+rule for the char rate under a wildfire. The default, 0.65 mm/min, is the
+one-dimensional rate of softwood under the standard fire of EN 1995-1-2 (König
+2005). Schmid and Frangi (2021) list measured rates from 0 to 2.3 mm/min for
+external heat fluxes of 5 to 120 kW/m² and gas speeds of 1 to 6 m/s, and report
+that the rate follows the heat flux alone poorly. Machado et al. (2025)
+measured char depths up to 8 mm on protected pine poles at incident fluxes up
+to 20 kW/m². The user therefore gives the rate and the onset flux for the case.
+
+**Flags.** ``thin`` in a member's check marks a member whose whole section is
+narrower than the least width for which the one-dimensional rate holds,
+:math:`2 d_{char} + 80` mm for :math:`d_{char} \ge 13` mm and
+:math:`8.15\, d_{char}` below (König 2005, Eq. 5). The 92 mm arm of the test
+pole is thin from a char depth of 11.3 mm.
+A member whose section would vanish keeps 1 % of its dimensions in the checks,
+so that its utilisation stays finite, and is counted as charred through.
+
+**Capacity record.** As for a steel pole, a wood member has the capacity
+:math:`F_b A` on the area left and the demand :math:`u\,F_b A`.
+
+**Drag.** The shaft is a round surface with the coefficient 1.0 on its diameter
+(or ``drag_coefficient``). The cross-arm carries drag on its depth outside the
+shaft with the coefficient 1.5625, the ratio of the bulletin's wind pressure on
+flat surfaces to that on round ones (0.004 over 0.00256). Charring does not
+change the drag.
+
+**Outputs.** ``wood_char.dat`` has one row per wood pole and output step: the
+largest char depth (m), its member, the longest exposure (s), the largest
+member irradiance (W/m²), the least fraction left of a member's narrowest
+dimension, the frame's rebuilds so far, the number of members charred through
+and the number that are thin. ``tower_<tower>_member_char.dat`` has every member's char depth.
+``frame_<tower>_members.dat`` lists each member's strength, diameters or width
+and depth.
+
+**Limits.**
+
+- The char rate is constant while the irradiance is over the onset flux. It
+  does not vary with the flux, the wind, the moisture or the species, and
+  flaming of the pole itself after the fire front has passed is not modelled.
+  The default rate is at the low end of the rates measured in moving air
+  (Schmid and Frangi 2021), so it can under-predict the char of a wind-driven
+  fire; charring that goes on after the front under-predicts it too.
+- A member chars on the mean irradiance over its length. A long segment whose
+  lower part alone is over the onset flux can stay uncharred; more ``segments``
+  resolve this.
+- A charred member keeps its mass, although char is lighter than wood. This
+  keeps the vertical load and slightly raises the axial stress.
+- Every face of a member chars alike. A fire on one side chars that side more;
+  taking the whole perimeter is the conservative choice for the section left.
+- The one-dimensional rate is used on the round shaft. The sources used here
+  give no notional rate for round sections. The radial rate of a round section
+  rises as its core shrinks, so this choice can under-predict the loss; the
+  effect is small while the char depth is a small part of the radius.
+- The zero-strength layer and the rate come from tests under the standard
+  fire. A wildfire's exposure is shorter and can be more intense.
+- Preservative treatment, checks (drying cracks), decay and knots are not
+  modelled. The bulletin's strength is that of a new pole.
+- The analysis is linear, as for a steel pole: no second-order moment and no
+  column buckling check. A charred pole loses stiffness as the fourth power of
+  the diameter left.
+- One shaft and one cross-arm: H-frames, braces, guys and several arms are not
+  modelled.
+- The cross-arm's bolts and braces and the insulator's fittings are not
+  checked, and the full section is used: the bulletin's moment reduction for
+  bolt holes is not applied.
+- The frame is rebuilt in steps, and the line attachments move by the change
+  of the static deflection at each one (millimetres in the test case). With
+  ``zero_strength_time = 0`` the whole layer is lost in the first charring
+  step, a stiffness step of 15 to 44 % for diameters of 0.5 to 0.15 m.
+
+**Restart.** A checkpoint holds the char depths, the exposure times and the
+rebuild counts (``<chk>/conductors/wood_char``) and, with the frame's motion,
+the depths its sections were built on. A restart must keep ``structure`` and
+the pole's dimensions and segments; a wood pole does not take a steel pole's
+saved state. A restart with
+``conductors.thermal.towers = false`` from a checkpoint whose frame was rebuilt
+on charred sections stops; from one whose pole had charred less than the
+rebuild tolerance it carries on without the char, with a warning.
+
+**Sources.** RUS Bulletin 1724E-200, *Design Manual for High Voltage
+Transmission Lines*, U.S. Department of Agriculture, Rural Utilities Service,
+2015 (Eq. 13-1, Tables 13-1 and 13-2, Appendix F). König, J. (2005),
+Structural fire design according to Eurocode 5: design rules and their
+background, *Fire and Materials* 29, 147-163, doi:10.1002/fam.873. Frangi, A.,
+Just, A., Hakkarainen, J., Schmid, J. and Werther, N. (2023), Eurocode 5
+revision: fire design of timber structures, INTER meeting 56, paper 56-16-01,
+doi:10.3929/ethz-b-000649537 (a zero-strength layer constant in time, 14 mm as
+the general value for linear members and 10 mm where bending or tension
+governs: this model's default is the 10 mm). Schmid, J. and Frangi, A. (2021),
+Structural timber in compartment fires: the timber charring and heat storage
+model, *Open Engineering* 11, 435-452, doi:10.1515/eng-2021-0043. Machado, J.
+S., Cordeiro, E., Knapic, S., Morgado, T. and Dias, A. M. P. G. (2025), Fire
+protection of utility pine wood poles, *Fire* 8(1), 3, doi:10.3390/fire8010003.
+With thanks to the Rural Utilities Service and to these authors.
+
 Steel at temperature
 --------------------
 
@@ -666,7 +876,9 @@ the frame itself writes nothing).
   flags. For a pole's member, ``w_t`` is :math:`w/t` of a polygon or :math:`D_o/t` of
   a round tube, the slenderness limit is 0 (none), the strengths are :math:`F_y A`
   and :math:`F_a A`, and ``thin`` marks a section beyond the range of ASCE/SEI
-  48-19's equations.
+  48-19's equations. For a wood member, the strengths are :math:`F_b A` on the
+  section left and ``thin`` marks a section under the least width for the
+  one-dimensional char rate.
 - ``tower_<tower>_frame.dat``, every ``node_output_int`` steps: the frame nodes'
   displacements (frame axes, from where the frame stands under its weight at its
   first temperature) and the members' utilisations; its header lists the nodes'

@@ -121,6 +121,10 @@ bool member_section (const erf_towers::FrameInputs& in, const std::vector<erf_to
         sec.width = ((2.0 + std::sqrt(2.0)) * b + (2.0 - std::sqrt(2.0)) * t) / pi;
         return true;
     }
+    if (designs != nullptr && m < designs->size() && (*designs)[m].role == erf_towers::MemberRole::Wood) {
+        err = "member " + std::to_string(in.members[m].id) + " is a wood member, which has no steel temperature";
+        return false;
+    }
     if (designs != nullptr && m < designs->size() && (*designs)[m].pole_diameter > 0.0) {
         // a pole's tube, round or polygonal: its wall's area, its outside perimeter and, as for the other sections, the
         // mean projected width of its outline, the perimeter over pi (the diameter of a round tube)

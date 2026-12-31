@@ -103,11 +103,99 @@ std::string TowerType::validate_pole () const
     return std::string();
 }
 
+std::string TowerType::wood_key_given () const
+{
+    const std::pair<const char*, bool> keys[] = {
+        {"wood_strength", wood_strength != 0.0}, {"wood_modulus", wood_modulus != 0.0}, {"wood_shear_modulus", wood_shear_modulus != 0.0},
+        {"wood_density", wood_density != 0.0}, {"arm_timber", !arm_timber.empty()}, {"arm_strength", arm_strength != 0.0},
+        {"char_rate", char_rate_given}, {"char_onset_flux", char_onset_flux != 0.0},
+        {"zero_strength_layer", zero_strength_layer_given}, {"zero_strength_time", zero_strength_time != 0.0}};
+    for (const auto& kv : keys) { if (kv.second) { return kv.first; } }
+    return std::string();
+}
+
+std::string TowerType::validate_wood () const
+{
+    const std::string key = "conductors." + name + ".";
+    const std::string wood = " with " + key + "structure = wood_pole";
+    if (!positive(base_width)) { return key + "base_width must be finite and positive (m; a wood pole's diameter at the ground)"; }
+    if (!(positive(top_width) && top_width <= base_width)) {
+        return key + "top_width must be finite, positive and at most base_width (m; a wood pole's diameter at the cross-arm)";
+    }
+    // the keys of a lattice tower, of a tower on four footings, of a tower that moves in one mode and of a steel pole
+    const std::pair<const char*, bool> refused[] = {
+        {"solidity", solidity != 0.0}, {"arm_depth", arm_depth != 0.0}, {"weight", weight != 0.0}, {"leg_spacing", leg_spacing != 0.0},
+        {"allowable_uplift", allowable_uplift != 0.0}, {"allowable_compression", allowable_compression != 0.0},
+        {"frequency", frequency_given || frequency != 0.0}, {"foundation_rotational_stiffness", foundation_rotational_stiffness != 0.0},
+        {"foundation_lateral_stiffness", foundation_lateral_stiffness != 0.0}, {"frame_file", !frame_file.empty()},
+        {"member_file", !member_file.empty()}, {"frame_panels", frame_panels != 0}, {"leg_angle", !leg_angle.empty()},
+        {"brace_angle", !brace_angle.empty()}, {"bracing", !bracing.empty()}, {"angle_principal_axes", angle_axes_given},
+        {"diagonal_wind_factor", diagonal_given}, {"pole_wall", pole_wall != 0.0}, {"pole_sides", pole_sides != 0},
+        {"pole_bend_radius", pole_bend_radius != 0.0}, {"arm_tube", !arm_tube.empty()}, {"yield_strength", yield_strength != 0.0},
+        {"steel_temperature", steel_temperature != Real(20.0)}};
+    for (const auto& kv : refused) {
+        if (kv.second) {
+            return key + kv.first + " is not given" + wood + ": the pole's frame is generated from base_width, top_width, "
+                   "arm_timber and the wood_* keys, and it stands on one foundation (allowable_overturning)";
+        }
+    }
+    if (!arm_outside_shaft) { return key + "arm_outside_shaft = false is not given" + wood + ": a pole's cross-arm lies outside its shaft"; }
+    if (!positive(wood_strength)) { return key + "wood_strength must be finite and positive" + wood + " (Pa; the shaft's modulus of rupture)"; }
+    if (!positive(wood_modulus)) { return key + "wood_modulus must be finite and positive" + wood + " (Pa; the wood's modulus of elasticity)"; }
+    if (!positive(wood_density)) { return key + "wood_density must be finite and positive" + wood + " (kg/m^3)"; }
+    if (!non_negative(wood_shear_modulus)) { return key + "wood_shear_modulus must be finite and >= 0 (Pa; 0: wood_modulus / 16)"; }
+    if (!non_negative(arm_strength)) { return key + "arm_strength must be finite and >= 0 (Pa; 0: wood_strength)"; }
+    if (arm_timber.size() != 2) {
+        return key + "arm_timber needs two values" + wood + ", the cross-arm's horizontal width and vertical depth (m)";
+    }
+    if (!(positive(arm_timber[0]) && positive(arm_timber[1]))) { return key + "arm_timber's width and depth must be finite and positive (m)"; }
+    if (!(positive(arm_length) && arm_length > top_width)) {
+        return key + "arm_length must be finite and exceed top_width (m; the cross-arm from tip to tip, through the shaft)";
+    }
+    if (!non_negative(peak)) { return key + "peak must be finite and >= 0 (m)"; }
+    if (!non_negative(drag_coefficient)) { return key + "drag_coefficient must be finite and >= 0 (0: 1, a round shaft)"; }
+    if (segments < 1 || segments > 200) { return key + "segments must be in [1, 200]" + wood + " (the shaft's beam elements up to the cross-arm)"; }
+    // each beam has one section, as a steel pole's: the same limit on the step of the diameter
+    if (static_cast<double>(base_width - top_width) > 0.3 * static_cast<double>(top_width) * segments) {
+        return key + "segments = " + std::to_string(segments) + " is too few for the shaft's taper" + wood + ": the shaft is stepped, "
+               "one section per segment, and (base_width - top_width) / segments must be at most 0.3 top_width; give at least " +
+               std::to_string(static_cast<int>(std::ceil(static_cast<double>(base_width - top_width) / (0.3 * static_cast<double>(top_width)) - 1.0e-9))) +
+               " segments";
+    }
+    if (!std::isfinite(epsilon)) { return key + "epsilon must be finite"; }
+    if (epsilon_given && !(epsilon > 0.0)) {
+        return key + "epsilon must be positive (in units of the anchor level's dx; not given: conductors.epsilon)";
+    }
+    if (!(damping_ratio > 0.0 && damping_ratio < 1.0)) {
+        return key + "damping_ratio must be in (0, 1) for a frame (fraction of critical): without structural damping the "
+                     "members' drag makes its higher modes grow";
+    }
+    if (!non_negative(allowable_overturning)) { return key + "allowable_overturning must be finite and >= 0 (N m; 0: not checked)"; }
+    if (!(std::isfinite(char_rate) && char_rate > 0.0 && char_rate <= 3.0)) {
+        return key + "char_rate must be in (0, 3] (mm/min; the one-dimensional char rate, 0.65 for softwood under the standard fire)";
+    }
+    if (!(char_onset_flux == 0.0 || (std::isfinite(char_onset_flux) && char_onset_flux >= 1000.0 && char_onset_flux <= 2.0e5))) {
+        return key + "char_onset_flux must be in [1000, 200000] (W/m^2, not kW/m^2; the fire irradiance from which the wood chars)";
+    }
+    if (!(std::isfinite(zero_strength_layer) && zero_strength_layer >= Real(0.0) && zero_strength_layer <= Real(0.05))) {
+        return key + "zero_strength_layer must be in [0, 0.05] (m; 0.010, or 0.007 with zero_strength_time = 1200)";
+    }
+    if (!(std::isfinite(zero_strength_time) && zero_strength_time >= 0.0 && zero_strength_time <= 7200.0)) {
+        return key + "zero_strength_time must be in [0, 7200] (s; 0: the whole zero_strength_layer once a face has charred)";
+    }
+    return std::string();
+}
+
 std::string TowerType::validate () const
 {
     const std::string key = "conductors." + name + ".";
-    if (!structure.empty() && structure != "lattice" && structure != "pole") {
-        return key + "structure must be lattice or pole, not '" + structure + "'";
+    if (!structure.empty() && structure != "lattice" && structure != "pole" && structure != "wood_pole") {
+        return key + "structure must be lattice, pole or wood_pole, not '" + structure + "'";
+    }
+    if (is_wood()) { return validate_wood(); }
+    {
+        const std::string given = wood_key_given();
+        if (!given.empty()) { return key + given + " needs " + key + "structure = wood_pole (a solid wood pole on one foundation)"; }
     }
     if (is_pole()) { return validate_pole(); }
     {
