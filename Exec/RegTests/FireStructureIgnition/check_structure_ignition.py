@@ -4,7 +4,7 @@ logs and the fire plotfiles (standard library only; erf_plotfile.py from
 Canonical_RANS is copied beside it by the CTest, or found in the tree);
 prints PASS/FAIL per check and exits 1 if any fails.
 
-    python3 check_structure_ignition.py on radiation restart
+    python3 check_structure_ignition.py on radiation flame noflame restart
     python3 check_structure_ignition.py old off      # must FAIL on the old path
 
 Checks (see README.md):
@@ -16,6 +16,10 @@ Checks (see README.md):
              ignites by heat later although the front never reached its wall
              band (house-to-house spread by radiation alone), B's band saw a
              positive incident flux before it ignited, C (id 3) stays unignited
+  flame      no spotting, no radiation: B ignites by heat from A's flame alone; the
+             incident flux in the step-10 plotfile equals the flame recomputed here
+             from A's release, footprint and the wind in the plotfile
+  noflame    the same deck with flame_contact = false: B stays unignited
   restart    the run restarted from step 20 reproduces the step-40 fire
              plotfile to round-off (1e-9 relative per field; the inflow
              atmosphere of this deck restarts to about 1e-11, with or without
@@ -151,6 +155,54 @@ def check_ignition_variant(v, need_second_from_radiation):
     check("radiation kernel at step 10", scale > 0.0 and err <= 1e-9 * scale,
           f"A releases {q_a[0]:.0f} W/m2; incident max {scale:.0f} W/m2 recomputed, largest difference {err:.2e} W/m2")
 
+def overlap(a0, a1, b0, b1):
+    return max(min(a1, b1) - max(a0, b0), 0.0) / (a1 - a0)
+
+def check_flame(v, on):
+    """House B ignites from A's flame alone, and the flame's flux against the
+    published formulas written again here (Thomas 1963, equation 12(ii), and
+    cos(tilt) = 1 / sqrt(u*)). The wind of this deck is along +x."""
+    print(f"== {v}")
+    by_id = rows(v)
+    a, b, c = (by_id[s][-1] for s in (1, 2, 3))
+    t_a, t_b = f(a, "t_ignition_s"), f(b, "t_ignition_s")
+    check("A ignites from the heat at its wall", a["cause"] == "heat" and t_a > 0.0, f"t_ignition={t_a} s")
+    check("the front never reached B's band", f(b, "t_first_s") < 0.0, f"t_first={f(b, 't_first_s')}")
+    check("C stays unignited", c["state"] == "unignited", f"state={c['state']}")
+    if not on:
+        check("B stays unignited without the flame", b["state"] == "unignited", f"state={b['state']}")
+        return
+    check("B ignites by heat", b["cause"] == "heat" and t_b > t_a, f"cause={b['cause']} t_ignition={t_b} s")
+    p = f"plt_fire_{v}_00010"
+    G, hdr = fields(p, ["fire_structure_rad_flux", "fire_structure_id", "fire_wind_ref_u", "fire_wind_ref_v"])
+    dx, dy = hdr["dx"][0], hdr["dx"][1]
+    sid, got = G["fire_structure_id"], G["fire_structure_rad_flux"]
+    q = [f(r, "structure_flux_Wm2") for r in by_id[1] if abs(f(r, "time_s") - (hdr["time"] - 0.5)) < 1e-6][0]
+    foot = cells(sid, 1.0)
+    # the wind around A: the open ground within two atmospheric cells (four fire cells)
+    i0, i1 = min(i for i, _ in foot) - 4, max(i for i, _ in foot) + 4
+    j0, j1 = min(j for _, j in foot) - 4, max(j for _, j in foot) + 4
+    ring = [(i, j) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1) if sid[i][j] < 0.5]
+    u = sum(G["fire_wind_ref_u"][i][j] for i, j in ring) / len(ring)
+    w = max(abs(G["fire_wind_ref_v"][i][j]) for i, j in ring)
+    D = math.sqrt(len(foot) * dx * dy)
+    m = q / 1.5e7
+    L = 42.0 * D * (m / (1.2 * math.sqrt(9.81 * D))) ** 0.61
+    reach = L * math.sqrt(1.0 - 1.0 / (u / (m * 9.81 * D / 1.2) ** (1.0 / 3.0)))
+    x0 = (sum(i for i, _ in foot) / len(foot) + 0.5) * dx
+    x1 = (max(i for i, _ in foot) + 1) * dx + reach
+    y0, y1 = min(j for _, j in foot) * dy, (max(j for _, j in foot) + 1) * dy
+    err = 0.0
+    for i in range(len(sid)):
+        for j in range(len(sid[0])):
+            e = 0.0 if abs(sid[i][j] - 1.0) < 0.5 else \
+                5.0e4 * overlap(i * dx, (i + 1) * dx, x0, x1) * overlap(j * dy, (j + 1) * dy, y0, y1)
+            err = max(err, abs(got[i][j] - e))
+    gap = (min(i for i, _ in cells(sid, 2.0)) * dx) - (x1 - reach)
+    check("the flame ends on B", 0.0 < reach - gap < dx, f"reach {reach:.2f} m across a {gap:.1f} m gap")
+    check("flame flux at step 10", w < 1e-6 * u and err <= 1e-6 * 5.0e4,
+          f"release {q:.0f} W/m2, wind {u:.2f} m/s, flame {L:.2f} m; largest difference {err:.2e} W/m2")
+
 def check_restart():
     print("== restart")
     a = last_plotfile("on"); b = last_plotfile("restart")
@@ -192,10 +244,12 @@ def check_restart():
     check("last CSV rows identical after restart", same, "; ".join(detail) if detail else f"{len(ra)} structures")
 
 if __name__ == "__main__":
-    args = sys.argv[1:] or ["on", "radiation", "restart"]
+    args = sys.argv[1:] or ["on", "radiation", "flame", "noflame", "restart"]
     for a in args:
         if a == "on":          check_ignition_variant("on", False)
         elif a == "radiation": check_ignition_variant("radiation", True)
+        elif a == "flame":     check_flame("flame", True)
+        elif a == "noflame":   check_flame("noflame", False)
         elif a == "restart":   check_restart()
         elif a == "old":       check_ignition_variant("off", True)
         elif a.startswith("old:"):  # old:<variant>

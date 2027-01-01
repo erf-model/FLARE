@@ -1082,6 +1082,14 @@ add_test_fire_abort(FireStructureIgnition_curve_abort FireStructureIgnition inpu
     "exceeds .1 - decay_fraction. of fuel_load_J_m2" "erf.fire.structures.ignition.growth_time_s=100.0")
 add_test_fire_abort(FireStructureIgnition_decay_abort FireStructureIgnition inputs_on
     "decay_fraction must be in .0, 1.." "erf.fire.structures.ignition.decay_fraction=1.0")
+# flame contact: the ranges of its inputs, and the heat-load criterion it works through
+add_test_fire_abort(FireStructureIgnition_flame_flux_abort FireStructureIgnition inputs_flame
+    "flame_flux_W_m2 must be in" "erf.fire.structures.ignition.flame_flux_W_m2=0.0")
+add_test_fire_abort(FireStructureIgnition_flame_dHc_abort FireStructureIgnition inputs_flame
+    "flame_dHc_J_kg must be in" "erf.fire.structures.ignition.flame_dHc_J_kg=15.0")
+add_test_fire_abort(FireStructureIgnition_flame_no_heat_abort FireStructureIgnition inputs_flame
+    "flame_contact needs heat_load_J_m2 > 0"
+    "erf.fire.structures.ignition.heat_load_J_m2=0.0 erf.fire.structures.ignition.intensity_kW_m=100.0")
 # the Rothermel reaction-velocity exponent (erf.fire.reaction_velocity_formula), the
 # WRF-Fire fuel-load deflation (erf.fire.wrf_bmst_compat) and WRF-Fire's net fuel load
 # (erf.fire.wrf_net_fuel_load_formula): the head rate, calm and windy, against its

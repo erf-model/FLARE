@@ -6655,6 +6655,17 @@ Fuel and moisture
 | **erf.fire.structures.ignition.rad_radius_m**  | Distance within which a burning footprint cell's radiation | Real >= 0; 0 turns the         | 100.0                  |
 |                                                | is added to the heat load [m]                              | radiation off                  |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.structures.ignition.flame_contact** | Heat the cells under the wind-blown flame of a burning     | true, false; needs             | false                  |
+|                                                | structure: flame_flux_W_m2 over the flame's reach downwind | heat_load_J_m2 > 0             |                        |
+|                                                | of the footprint. The heat load of the footprint itself    |                                |                        |
+|                                                | then also counts for its ignition (theory page)            |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+|**erf.fire.structures.ignition.flame_flux_W_m2**| Heat flux of a cell inside the flame [W/m2]; a cell the    | Real in (0, 3e5]               | 5.0e4 (placeholder)    |
+|                                                | flame covers in part takes the covered share               |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.structures.ignition.flame_dHc_J_kg**| Heat of combustion [J/kg] that turns the heat release into | Real in [5e6, 5e7]             | 1.5e7                  |
+|                                                | the mass flux the flame length follows from                |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 
 
 Ignition

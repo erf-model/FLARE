@@ -9,7 +9,7 @@ documented defaults (the `ignition` variant of
 `Exec/CanonicalTests/Fire/WUI_Subdivision` runs those).
 
 ```
-./run_structure_ignition.sh /path/to/erf_exec          # four runs, then the checks
+./run_structure_ignition.sh /path/to/erf_exec          # six runs, then the checks
 SKIP_RUN=1 ./run_structure_ignition.sh x               # checks only
 python3 gen_structure_ignition.py                      # rasters (already committed)
 ```
@@ -33,8 +33,10 @@ Seeded spotting launches from the fire front and from burning houses.
 | `inputs_off` | the old path: exposure diagnostics, structure ignition off |
 | `inputs_on` | ignition on: heat load 0.12 MJ/m² (default 6), 5 embers (default 50), intensity criterion off; curve 200 kW/m² peak in 2 s, 1.5 MJ/m² load, half of it in the decay (test values; the defaults are placeholders), radiant fraction 0.3 within 60 m |
 | `inputs_radiation` | `inputs_on` without spotting and with the ember criterion off: B can only ignite from A's radiation |
+| `inputs_flame` | `inputs_on` without spotting, without radiation and with the ember criterion off, `flame_contact` on: B can only ignite from A's flame |
 
-The script also restarts `inputs_on` from its step-20 checkpoint into its own
+The script also runs `inputs_flame` with `flame_contact = false`, where B must
+not ignite, and restarts `inputs_on` from its step-20 checkpoint into its own
 outputs, and runs the checker on `inputs_off`, where it must fail.
 
 ## The checks (`check_structure_ignition.py`)
@@ -56,6 +58,11 @@ outputs, and runs the checker on `inputs_off`, where it must fail.
   to 1e-9, the point-source sum `chi_r q dA / (2 pi max(r^2, (dx/2)^2))`
   recomputed in the checker from the footprints and the releases the CSV
   reports for that step.
+- **Flame contact** (`flame`): B ignites by heat at 4.5 s from A's flame
+  alone; the front never reaches B's band and C stays unignited. The flux in the step-10
+  plotfile equals the flame recomputed in the checker (Thomas 1963, equation
+  12(ii), tilt `cos = 1/sqrt(u*)`) from A's release and the wind around it.
+  With `flame_contact = false` (`noflame`) B stays unignited.
 - **Restart**: the run restarted from step 20 reproduces the last CSV row of
   every structure exactly and the structure fields of the step-40 plotfile
   exactly; the other fields to round-off (the inflow atmosphere of this deck
@@ -73,6 +80,8 @@ RelWithDebInfo build, one rank, 2026-11-10, with the test curve above:
 | off | never | never | never | - | - |
 | on | 0.5 s, heat | 2.0 s, heat | 12.0 s, heat | 13.5 s | - |
 | radiation | 0.5 s, heat | 8.0 s, heat | never | 13.5 s | 22.0 |
+| flame | 0.5 s, heat | 4.5 s, heat | never | 13.5 s | - |
+| noflame | 0.5 s, heat | never | never | 13.5 s | 0 |
 
 The table of 2026-09-16 (A at 1.0 s, B at 3.5 s and C at 12 s by embers) was
 already out of date before the curve's values changed: the same decks with
@@ -89,4 +98,7 @@ script; `FireStructureIgnition_no_exposure_abort` and
 `FireStructureIgnition_curve_abort` pass when the run stops at start-up
 without `erf.fire.exposure.enable` and with a growth time whose t-squared
 phase alone would release more than (1 - decay_fraction) of the fuel load;
-`FireStructureIgnition_decay_abort` when `decay_fraction` is 1.
+`FireStructureIgnition_decay_abort` when `decay_fraction` is 1. The three
+`FireStructureIgnition_flame_*_abort` tests pass when the run stops for a flame
+flux or a heat of combustion out of range, or for `flame_contact` without the
+heat-load criterion.

@@ -19,7 +19,8 @@
 // adds to the heat-load accumulator of every cell within a cutoff radius.
 // House-to-house spread needs no rule of its own: the radiant flux and the
 // brands of a burning house load its neighbours' accumulators, and the same
-// thresholds fire there.
+// thresholds fire there. With flame_contact its wind-blown flame also heats
+// the cells it covers (ERF_FlameContact.H).
 //
 // The per-structure state lives on the fire grid as a four-component field
 // (state, ignition time, time above the intensity threshold, cause), which
@@ -42,8 +43,10 @@
 #include <AMReX_GpuContainers.H>
 #include <AMReX_Math.H>
 #include <ERF_BurnCurve.H>
+#include <ERF_FlameContact.H>
 #include <ERF_FireParams.H>
 #include <ERF_FireGrid.H>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -125,7 +128,7 @@ inline int ignition_cause (amrex::Real hl_band_max, amrex::Real heat_load_thr,
  * apply_heat_sources() after its own heat flux is computed on every step,
  * and update_state() at the end of the step; the checkpoint writes and reads
  * state_field() and calls restore_from_field() afterwards. All collective
- * calls (build, restore, update) must be made on every rank.
+ * calls (build, restore, apply_heat_sources, update) must be made on every rank.
  *
  * Every method that launches a kernel is public: nvcc rejects an extended
  * device lambda inside a private or protected member function.
@@ -144,7 +147,9 @@ public:
     const amrex::MultiFab* state_field () const { return m_state.get(); }
     amrex::MultiFab*       state_field_mut ()   { return m_state.get(); }
 
-    /// Incident radiant flux from burning structures on every fire cell [W/m2].
+    /// Incident flux from burning structures on every fire cell [W/m2]: their
+    /// radiation, and with flame_contact the flux of a flame on the share of
+    /// the cell it covers.
     const amrex::MultiFab* rad_flux () const { return m_rad_flux.get(); }
 
     /// Equivalent fireline intensity of the burning footprint cells [kW/m]
@@ -177,9 +182,17 @@ public:
 
     /// Add the burning structures' heat release to heat_flux on their
     /// footprint cells, fill launch_intensity(), and rebuild rad_flux() from
-    /// the radiant fraction of that release as ground point sources.
+    /// the radiant fraction of that release as ground point sources, and with
+    /// flame_contact from the flames. wind is the wind at the reference height
+    /// on the fire grid (u, v), read only with flame_contact, which needs it.
+    /// Collective.
     void apply_heat_sources (amrex::Real time, amrex::MultiFab& heat_flux,
-                             const amrex::MultiFab& structure_id);
+                             const amrex::MultiFab& structure_id,
+                             const amrex::MultiFab* wind = nullptr);
+
+    /// Add the radiation of the burning structures to rad_flux(), from their
+    /// heat release h_q [W/m2] (index 0 unused). Called by apply_heat_sources().
+    void add_radiation (const std::vector<amrex::Real>& h_q);
 
     /// Collective. Evaluate the ignition rule on the accumulators at the end
     /// of a step (time_new = time + dt), retire structures whose curve has
@@ -201,6 +214,7 @@ private:
     int                                              m_ring = 1;
     bool                                             m_debug = false;
     erf_structure_ignition::BurnCurve                m_curve;
+    std::unique_ptr<FlameContact>                    m_flame;             // null without flame_contact
 
     std::unique_ptr<amrex::MultiFab>                 m_state;             // NComp comps, no ghosts
     std::unique_ptr<amrex::MultiFab>                 m_rad_flux;          // [W/m2]

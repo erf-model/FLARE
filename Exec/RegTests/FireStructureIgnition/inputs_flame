@@ -1,0 +1,15 @@
+FILE = inputs_on
+
+# House-to-house spread by flame contact alone: no spotting, no radiation, the
+# ember criterion off. The flame of A crosses the gap to B and B ignites
+# from it; C, 90 m further, does not. With flame_contact = false the
+# same deck leaves B unignited (run_structure_ignition.sh runs both).
+erf.fire.plot_file = "plt_fire_flame_"
+erf.fire.fire_stats_csv_file = "fire_stats_flame.csv"
+erf.fire.exposure.file = "exposure_flame.csv"
+erf.fire.spotting.enable = false
+erf.fire.structures.ignition.ember_count = 0
+erf.fire.structures.ignition.rad_fraction = 0.0
+erf.fire.structures.ignition.flame_contact = true
+erf.fire.structures.ignition.flame_flux_W_m2 = 5.0e4          # (the default, a placeholder)
+erf.fire.structures.ignition.flame_dHc_J_kg = 1.5e7  # (the default)

@@ -28,7 +28,9 @@ three criteria on its *wall band* (the burnable cells within
 1. **Heat load.** The largest accumulated heat load :math:`\int (Q + q_r)\,dt`
    in the band reaches :cpp:`erf.fire.structures.ignition.heat_load_J_m2`,
    where :math:`Q` is the fire's own release at the ground there and
-   :math:`q_r` the incident radiant flux of burning structures described below.
+   :math:`q_r` the incident flux of burning structures described below
+   (their radiation and, with ``flame_contact``, their flames; the footprint
+   then counts beside the band).
 2. **Embers.** The number of brands that landed on the footprint reaches
    :cpp:`erf.fire.structures.ignition.ember_count`.
 3. **Intensity.** The largest fireline intensity in the band has spent
@@ -123,6 +125,72 @@ the flux is evaluated at the ground
 rather than on a vertical wall. Nothing blocks the radiation, so a house
 shadows nothing.
 
+Flame contact
+-------------
+
+With :cpp:`erf.fire.structures.ignition.flame_contact` a burning structure also
+carries a flame that leans with the wind and heats the cells it covers. Its
+length :math:`L` is the still-air fit of Thomas (1963, equation 12(ii)) to wood
+crib fires,
+
+.. math::
+
+   \frac{L}{D} = 42 \left[ \frac{m''}{\rho_a \sqrt{g D}} \right]^{0.61},
+   \qquad m'' = \frac{q}{\Delta H_c},
+
+where :math:`D` is the side of the square with the area of the footprint,
+:math:`m''` the mass flux of volatiles, :math:`q` the release of the burn curve
+now, :math:`\Delta H_c` = :cpp:`erf.fire.structures.ignition.flame_dHc_J_kg` the
+heat of combustion, :math:`\rho_a` = 1.2 kg/m³ the density of air and
+:math:`g` = 9.81 m/s². Its tilt :math:`\theta` from the vertical is the
+American Gas Association rule (FERC 2013, equation 7), with the air density in
+place of the vapour density,
+
+.. math::
+
+   \cos\theta = u_*^{-1/2} \quad (u_* > 1), \qquad
+   u_* = \frac{U}{(m'' g D / \rho_a)^{1/3}},
+
+upright for :math:`u_* \le 1`, where :math:`U` is the speed of the wind at the
+reference height, before the wind adjustment factor, averaged over the open
+ground within two atmospheric cells of the footprint's bounding box. The
+footprint itself is left out because air inside an immersed-forcing building is
+nearly at rest; the wake behind the house is part of the mean. The flame covers
+the ground that has the footprint within :math:`L \sin\theta` straight upwind
+of it. The covered share of a cell receives
+:cpp:`erf.fire.structures.ignition.flame_flux_W_m2`, so the reach is not rounded
+to whole cells and the flux changes continuously with the wind speed and the
+release. The share is read at 4 by 4 points of the cell: exact for walls and a
+wind along the grid, otherwise within about 0.1 of the cell.
+
+The flame flux stands for all the heat inside the flame: on the covered share of
+a cell it replaces the radiation of the section above, unless that is larger,
+and the two are not added. Where flames overlap the largest share counts. The
+incident flux that results is written to
+``fire_structure_rad_flux`` and enters the heat load, so a flame ignites a
+structure through the heat-load criterion. With the option on, that criterion
+also reads the heat load on the footprint itself: a structure in a cleared yard
+has no burnable cell around it, and its wall band is empty. The radiation of
+other structures counts on the footprint too, so such a structure can also
+ignite from radiation alone, which it cannot with the option off. The exposure
+CSV gains two columns, ``footprint_heat_load_MJm2`` and ``footprint_flux_Wm2``,
+the largest on the footprint (after ignition they include the structure's own
+release and radiation); its other columns stay those of the band.
+
+The heat of combustion default, 15 MJ/kg, is the 2500 cal/g (10.5 MJ/kg) that
+Thomas (1963) takes for wood after the radiation loss, divided by one minus the
+default radiant fraction of 0.3. The flame flux default, 50 kW/m², is a
+**placeholder**.
+
+As a plausibility check: the mean flames of burning sheds (7.3 m by 3.6 m) in a
+wind of 12 m/s measured 7.8 m and 8.2 m from the centre of the shed, at 15.0° and
+18.2° above the ground (Hedayati et al. 2026), which puts their tips 7.5 m and
+7.8 m from the centre along the ground. The release was not reported. With an
+assumed 250 kW/m² the formulas give a flame 4.8 m long from the downwind edge,
+with its axis 15.6° above the ground and its tip 8.3 m from the centre along the
+ground; 150 kW/m² gives 7.1 m and 500 kW/m² 10.6 m. The tip is lower than
+measured: seen from the centre it stands 9° above the ground.
+
 Embers from a burning structure
 -------------------------------
 
@@ -144,7 +212,8 @@ State, output and restart
 -------------------------
 
 The burn curve is not part of the state: a restart builds it again from the
-deck's four inputs, which must therefore be those of the run being restarted
+deck's four inputs, and the flames from the ``flame_*`` inputs, which must
+therefore be those of the run being restarted
 (a shorter curve can end a house's burn at the restart's first step).
 
 The state lives on the fire grid as a four-component field on the footprint
@@ -157,7 +226,7 @@ code (0 none, 1 heat, 2 ember, 3 intensity). The fire plotfile gains
 it. The exposure CSV gains five columns, only when the option is on so that
 positional readers of the plain CSV keep working: ``state``,
 ``t_ignition_s``, ``cause``, ``structure_flux_Wm2`` (the release now) and
-``incident_flux_max_Wm2`` (the largest incident radiant flux in the band). A
+``incident_flux_max_Wm2`` (the largest incident flux in the band). A
 line ``[FIRE STRUCTURE] structure n ignited at t= cause=`` is printed at each
 ignition with the accumulator values that fired it, and one at burnout; the
 exposure summary line adds the burning and burned-out counts.
@@ -182,8 +251,11 @@ same checker run on the old path fails, since that CSV has no state column.
 ``FireStructureIgnition_on`` is the CTest smoke test and
 ``FireStructureIgnition`` (MPI builds) runs the script;
 ``FireStructureIgnition_no_exposure_abort``,
-``FireStructureIgnition_curve_abort`` and ``FireStructureIgnition_decay_abort``
-prove the start-up checks. The
+``FireStructureIgnition_curve_abort``, ``FireStructureIgnition_decay_abort`` and
+the three ``FireStructureIgnition_flame_*_abort`` prove the start-up checks. The
+script also runs B's ignition by A's flame alone (no radiation, no embers) and
+the same deck without the flame, where B must not ignite, and compares the
+flame's flux with the formulas written again in the checker. The
 ``ignition`` variant of :ref:`sec:WUIValidation` runs the curve's placeholder
 defaults on the subdivision.
 
@@ -200,6 +272,17 @@ Limitations
 - Radiation is a ground point source without shadowing or a view factor; the
   target is the ground cell, not a wall, and the radiant fraction is not
   removed from the heat injected into the atmosphere.
+- The flame is a mean flame on the ground plane: no flicker, no height, and
+  nothing blocks it. Like the radiation, it does not cross a periodic boundary.
+- The flame length is extrapolated. Thomas's data start at
+  :math:`m'' / (\rho_a \sqrt{g D})` of about 0.0075; a 20 m house at 250 kW/m² is
+  at 0.0010. In large wood fires he found flames shorter than the fit, so the
+  reach of a large house may be too long, and the square root of the area is a
+  rough size for a long terrace, a shape the fit does not cover. His fit for
+  flames in wind (equation 25) starts at about the same mass flux and gives
+  about a third of the length for the sheds above, so the still-air fit is used.
+- A cell covered in part takes longer to reach the heat-load threshold, so the
+  ignition time near the tip of a flame depends on the cell size.
 - The ember source is the surface-fire spotting model with an equivalent
   intensity; no distribution of brand sizes or fall speeds (backlog row 10).
 - The per-structure reductions run on the host every step over the wall bands,
@@ -213,4 +296,7 @@ References
 
 - Cohen, J. D. (2004). Relating flame radiation to home ignition using modeling and experimental crown fires. Canadian Journal of Forest Research, 34, 1616-1626. doi:10.1139/x04-049
 - Masoudvaziri, N., Szasdi Bardales, F., Keskin, O. K., Sarreshtehdari, A., Sun, K., Elhami-Khorasani, N. (2021). Streamlined wildland-urban interface fire tracing (SWUIFT): Modeling wildfire spread in communities. Environmental Modelling & Software, 143, 105097. doi:10.1016/j.envsoft.2021.105097
+- Thomas, P. H. (1963). The size of flames from natural fires. Symposium (International) on Combustion, 9, 844-859. doi:10.1016/S0082-0784(63)80091-0
+- FERC (2013). Report on liquefied natural gas fires, Docket AD13-4, equation 7 (the tilt correlation of the American Gas Association).
+- Hedayati, F., Gorham, D., Monroy, X., Marandi, M., Sluder, E., Gollner, M., Cui, W., Merhi, A. (2026). Wind-driven building-to-building fire spread: experimental results and probabilistic modeling. Fire Technology, 62, 32. doi:10.1007/s10694-025-01854-3
 - Albini, F. A. (1983). Potential spotting distance from wind-driven surface fires. USDA Forest Service Research Paper INT-309. https://firedoc.nist.gov/article/zXczXYQBWEcjUZEYBfF9

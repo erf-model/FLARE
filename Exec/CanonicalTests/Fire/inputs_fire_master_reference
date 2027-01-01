@@ -601,6 +601,11 @@ erf.fire.structures.ignition.growth_time_s = 300.0        # time from ignition t
 erf.fire.structures.ignition.decay_fraction = 0.5         # share of the load the decay releases, [0, 1) (placeholder)
 erf.fire.structures.ignition.rad_fraction = 0.3     # share radiated onto the surroundings
 erf.fire.structures.ignition.rad_radius_m = 100.0   # reach of the incident flux [m]
+# The wind-blown flame of a burning structure: its length from the release
+# (Thomas 1963), its tilt from the wind; the cells it covers take flame_flux_W_m2.
+erf.fire.structures.ignition.flame_contact = false
+# erf.fire.structures.ignition.flame_flux_W_m2 = 5.0e4          # inside a flame [W/m2] (placeholder)
+# erf.fire.structures.ignition.flame_dHc_J_kg = 1.5e7  # release -> mass flux [J/kg]
 
 # Spatial fuel map on the fire grid: ESRI ASCII ("ascii") or FARSITE landscape
 # ("lcp") file; empty = the uniform fuel_model_id. blending_fraction blends the
