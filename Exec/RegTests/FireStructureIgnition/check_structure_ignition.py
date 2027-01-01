@@ -212,6 +212,32 @@ def check_flame(v, on):
           and abs(f(row, "footprint_heat_load_MJm2") - load_b) <= 1e-6 * load_b,
           f"B: flux {flux_b:.0f} W/m2, load {load_b:.4f} MJ/m2")
 
+def check_vegetation():
+    """The grass in the lee of A burns with veg_ignition and does not in
+    the radiation case, which is the same deck without it; a restart between
+    the first heat and the first ignition changes nothing."""
+    print("== vegetation")
+    names = ["fire_arrival_time", "fire_structure_id", "fire_phi"]
+    G, hdr = fields("plt_fire_vegetation_00040", names)
+    H, _ = fields("plt_fire_radiation_00040", names)
+    R, _ = fields("plt_fire_vegrestart_00040", names)
+    Q, _ = fields("plt_fire_vegetation_00010", ["fire_structure_rad_flux"])
+    sid, at, old = G["fire_structure_id"], G["fire_arrival_time"], H["fire_arrival_time"]
+    a = cells(sid, 1.0)
+    i1, j0, j1 = max(i for i, _ in a), min(j for _, j in a), max(j for _, j in a)
+    lee = [(i1 + 1, j) for j in range(j0, j1 + 1)]
+    check("the front alone does not reach the lee of A", all(old[i][j] < 0.0 for i, j in lee),
+          f"{len(lee)} cells")
+    t = [at[i][j] for i, j in lee]
+    check("the grass in the lee of A is ignited", min(t) > 0.5, f"arrival {min(t):.1f} to {max(t):.1f} s")
+    new = [(i, j) for i in range(len(at)) for j in range(len(at[0])) if at[i][j] >= 0.0 > old[i][j]]
+    dx = hdr["dx"][0]
+    far = max(min(math.hypot(i - m, j - n) for m, n in cells(sid, 1.0) + cells(sid, 2.0)) * dx for i, j in new)
+    check("the new fire is around A and B", 0.0 < far < 30.0, f"{len(new)} more cells burned, the farthest {far:.1f} m away")
+    check("no structure cell burns", all(sid[i][j] < 0.5 for i, j in new), "arrival time outside the footprints only")
+    worst = max(abs(x - y) for n in names for c, d in zip(G[n], R[n]) for x, y in zip(c, d))
+    check("identical after a restart before the ignition", worst < 1.0e-9, f"largest difference {worst:.1e}")
+
 def check_restart():
     print("== restart")
     a = last_plotfile("on"); b = last_plotfile("restart")
@@ -253,12 +279,13 @@ def check_restart():
     check("last CSV rows identical after restart", same, "; ".join(detail) if detail else f"{len(ra)} structures")
 
 if __name__ == "__main__":
-    args = sys.argv[1:] or ["on", "radiation", "flame", "noflame", "restart"]
+    args = sys.argv[1:] or ["on", "radiation", "flame", "noflame", "vegetation", "restart"]
     for a in args:
         if a == "on":          check_ignition_variant("on", False)
         elif a == "radiation": check_ignition_variant("radiation", True)
         elif a == "flame":     check_flame("flame", True)
         elif a == "noflame":   check_flame("noflame", False)
+        elif a == "vegetation": check_vegetation()
         elif a == "restart":   check_restart()
         elif a == "old":       check_ignition_variant("off", True)
         elif a.startswith("old:"):  # old:<variant>

@@ -9,7 +9,7 @@ documented defaults (the `ignition` variant of
 `Exec/CanonicalTests/Fire/WUI_Subdivision` runs those).
 
 ```
-./run_structure_ignition.sh /path/to/erf_exec          # six runs, then the checks
+./run_structure_ignition.sh /path/to/erf_exec          # eight runs, then the checks
 SKIP_RUN=1 ./run_structure_ignition.sh x               # checks only
 python3 gen_structure_ignition.py                      # rasters (already committed)
 ```
@@ -34,6 +34,7 @@ Seeded spotting launches from the fire front and from burning houses.
 | `inputs_on` | ignition on: heat load 0.12 MJ/m² (default 6), 5 embers (default 50), intensity criterion off; curve 200 kW/m² peak in 2 s, 1.5 MJ/m² load, half of it in the decay (test values; the defaults are placeholders), radiant fraction 0.3 within 60 m |
 | `inputs_radiation` | `inputs_on` without spotting and with the ember criterion off: B can only ignite from A's radiation |
 | `inputs_flame` | `inputs_on` without spotting, without radiation and with the ember criterion off, `flame_contact` on: B can only ignite from A's flame |
+| `inputs_vegetation` | `inputs_radiation` with `veg_ignition` on and the heat load of dry grass: the radiation of a burning house ignites the grass around it |
 
 The script also runs `inputs_flame` with `flame_contact = false`, where B must
 not ignite, and restarts `inputs_on` from its step-20 checkpoint into its own
@@ -63,6 +64,10 @@ outputs, and runs the checker on `inputs_off`, where it must fail.
   plotfile equals the flame recomputed in the checker (Thomas 1963, equation
   12(ii), tilt `cos = 1/sqrt(u*)`) from A's release and the wind around it.
   With `flame_contact = false` (`noflame`) B stays unignited.
+- **Vegetation** (`vegetation`): the grass in the lee of A ignites at 10.0 to
+  14.5 s from A's radiation; in the `radiation` case, the same deck without
+  `veg_ignition`, the front does not reach it. A restart from step 6, after the
+  first heat and before the first ignition, gives the same step-40 fields.
 - **Restart**: the run restarted from step 20 reproduces the last CSV row of
   every structure exactly and the structure fields of the step-40 plotfile
   exactly; the other fields to round-off (the inflow atmosphere of this deck
@@ -83,6 +88,7 @@ and `noflame`, Release build, one rank, 2027-01-01:
 | radiation | 0.5 s, heat | 8.0 s, heat | never | 13.5 s | 22.0 |
 | flame | 0.5 s, heat | 4.5 s, heat | never | 13.5 s | - |
 | noflame | 0.5 s, heat | never | never | 13.5 s | 0 |
+| vegetation | 0.5 s, heat | 8.0 s, heat | never | 13.5 s | 22.0 |
 
 The table of 2026-09-16 (A at 1.0 s, B at 3.5 s and C at 12 s by embers) was
 already out of date before the curve's values changed: the same decks with
@@ -103,3 +109,5 @@ phase alone would release more than (1 - decay_fraction) of the fuel load;
 `FireStructureIgnition_flame_*_abort` tests pass when the run stops for a flame
 flux or a heat of combustion out of range, or for `flame_contact` without the
 heat-load criterion.
+The three `FireStructureIgnition_veg_*_abort` tests do the same for the inputs of
+`veg_ignition`.

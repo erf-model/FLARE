@@ -606,6 +606,11 @@ erf.fire.structures.ignition.rad_radius_m = 100.0   # reach of the incident flux
 erf.fire.structures.ignition.flame_contact = false
 # erf.fire.structures.ignition.flame_flux_W_m2 = 5.0e4          # inside a flame [W/m2] (placeholder)
 # erf.fire.structures.ignition.flame_dHc_J_kg = 1.5e7  # release -> mass flux [J/kg]
+# The heat of a burning structure ignites vegetation: a load above a minimum
+# flux. Defaults for dry pine needles (Mindykowski et al. 2011).
+erf.fire.structures.ignition.veg_ignition = false
+# erf.fire.structures.ignition.veg_flux_W_m2 = 1.35e4  # minimum flux [W/m2]
+# erf.fire.structures.ignition.veg_heat_J_m2 = 5.0e5   # dry-fuel load at ignition [J/m2]
 
 # Spatial fuel map on the fire grid: ESRI ASCII ("ascii") or FARSITE landscape
 # ("lcp") file; empty = the uniform fuel_model_id. blending_fraction blends the

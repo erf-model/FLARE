@@ -17,6 +17,7 @@ function(erf_fire_engine_add target)
     ${ERF_FIRE_ENGINE_DIR}/ERF_FirePlotfile.cpp
     ${ERF_FIRE_ENGINE_DIR}/ERF_StructureIgnition.cpp
     ${ERF_FIRE_ENGINE_DIR}/ERF_FlameContact.cpp
+    ${ERF_FIRE_ENGINE_DIR}/ERF_VegetationIgnition.cpp
     ${ERF_FIRE_ENGINE_DIR}/ERF_CustomFuel.cpp
     ${ERF_FIRE_ENGINE_DIR}/ERF_FarsiteWindOutput.cpp
     ${ERF_FIRE_ENGINE_DIR}/ERF_FrozenWind.cpp
