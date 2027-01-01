@@ -139,6 +139,12 @@ function(erf_structures_unit_tests target)
   target_sources(${target} PRIVATE
     ${_erf_structures_tests_dir}/ERF_GTestStrengthLoss.cpp
   )
+  # Motivation: a covered conductor (conductors.<line>.cover_thickness) must carry the ampacities its manufacturer prints,
+  # its fire-facing surface must be near one temperature at the ignition times measured on covered wires, its heat must be
+  # conserved over a step, it must be a bare wire when the cover conducts well, and it must come back from a checkpoint.
+  target_sources(${target} PRIVATE
+    ${_erf_structures_tests_dir}/ERF_GTestWireCover.cpp
+  )
   # Motivation: the span rating must be the ampacity a manufacturer prints for common ACSR, AAC, AAAC
   # and ACSS sizes in the catalog's weather, from the table Structures/Tools/wire_types writes inputs from.
   target_sources(${target} PRIVATE

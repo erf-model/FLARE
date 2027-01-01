@@ -321,6 +321,19 @@ conductors.L1.max_operating_temperature = 100.0  # Real in [0, 300] (C). The con
                                                #   operating limit, not a damage temperature. Needs thermal_model =
                                                #   ieee738 and resistance. Default: none (not rated)
 
+# the polymer cover of a covered conductor (tree wire); with it diameter is over the cover, absorptivity and emissivity are
+# the cover's, and heat_capacity and resistance the metal's (commented out: L1 is bare)
+#conductors.L1.cover_thickness = 4.2e-3      # Real >= 1e-5, below half the diameter (m). All layers together. Needs
+                                               #   thermal_model = ieee738. Default: none (a bare conductor)
+#conductors.L1.cover_conductivity = 0.29     # Real in [0.01, 10] (W/(m K)). Needed with cover_thickness. Default: none
+#conductors.L1.cover_heat_capacity = 2.116e6 # Real in [1e5, 1e7] (J/(m^3 K)). Density times specific heat. Needed with
+                                               #   cover_thickness. Default: none
+#conductors.L1.cover_damage_temperature = 460.0  # Real in [50, 1000] (C). The cover counts as damaged at a node once
+                                               #   its fire-facing surface reaches this (conductor_cover.dat).
+                                               #   460 is a middle value for ignition, 400 a cautious one.
+                                               #   Default: none (no damage reported)
+#conductors.L1.cover_cells = 20              # Integer in [4, 200]. The rings the cover is split into. Default: 20
+
 # the strength the conductor loses to heating (with conductors.thermal.strength_loss = morgan or harvey, on a line
 # with a rated_breaking_strength; with none, as above, a run names each of these keys as not used)
 conductors.L1.strand_diameter = 4.44e-3      # Real in [0.001, 0.006] (m). One aluminium strand's diameter. Needed

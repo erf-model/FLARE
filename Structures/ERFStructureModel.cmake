@@ -15,6 +15,7 @@ function(erf_structure_model_add target)
     ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_LineHeatBalance.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_LogTrim.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_SunOnConductor.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Common/ERF_WireCover.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Ratings/ERF_LineRatings.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Ratings/ERF_LineRatingModel.cpp
   )

@@ -183,6 +183,7 @@
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <AMReX.H>
@@ -198,6 +199,7 @@
 #include "ERF_GTestFPTraps.H"
 #include "ERF_GTestFullDisk.H"
 #include "ERF_GTestTempDir.H"
+#include "ERF_ActuatorSampling.H"
 #include "ERF_ActuatorSpreading.H"
 #include "ERF_Conductors.H"
 #include "ERF_Constants.H"
@@ -263,7 +265,7 @@ struct Mesh {
         }
     }
 
-    explicit Mesh (bool terrain)
+    explicit Mesh (bool terrain, Real sy = Real(0.02)) : slope_y(sy)
     {
         const amrex::Box domain(amrex::IntVect(0, 0, 0), amrex::IntVect(nx-1, ny-1, nz-1));
         const amrex::RealBox rb({AMREX_D_DECL(0.0, 0.0, 0.0)}, {AMREX_D_DECL(Lx, Ly, H)});
@@ -1742,6 +1744,71 @@ void clear_towered_section (const std::string& name)
 }
 } // namespace
 
+// An H-frame on a slope across the line: both poles start from the ground at the tower's centre, so the uphill pole's lowest
+// node is below the terrain and takes the wind at its surface; every other node takes the wind where it is. A second
+// line between the poles gives the written frame a joint of the cross-arm where it hangs.
+TEST(Conductors, AnHFramesUphillPoleTakesTheWindAtTheGroundAndItsArmAJointPerLine)
+{
+    const std::string dir = scratch("hframe_slope");
+    Mesh m(true, Real(0.3));
+    m.fill_crosswind();
+    const std::array<const char*,2> names{{"Ha", "Hb"}};
+    for (const char* n : names) {
+        const Real y = (n == names[0]) ? Real(500.0) : Real(501.0);
+        set_inputs(dir, n, false, {{300.0, y, 14.5}}, {{500.0, y, 14.5}});
+        amrex::ParmParse ps(std::string("conductors.") + n);
+        ps.remove("length");
+        ps.addarr("length", std::vector<Real>{101.0, 101.0});
+        ps.addarr("towers", std::vector<Real>{400.0, y, (n == names[0]) ? Real(14.5) : Real(14.5) - Real(0.3)});
+        if (n == names[0]) { ps.add("tower_type", std::string("hf")); } else { ps.add("share_towers", std::string("Ha")); }
+    }
+    amrex::ParmParse pp("conductors");
+    pp.addarr("lines", std::vector<std::string>{"Ha", "Hb"});
+    pp.addarr("tower_types", std::vector<std::string>{"hf"});
+    pp.add("drag_on_flow", false);
+    amrex::ParmParse pt("conductors.hf");
+    pt.add("structure", std::string("wood_h_frame"));
+    const std::vector<std::pair<const char*,Real>> keys{{"base_width", 0.37}, {"top_width", 0.22}, {"pole_spacing", 3.81}, {"arm_length", 7.0},
+        {"peak", 0.5}, {"wood_strength", 5.5e7}, {"wood_modulus", 1.32e10}, {"wood_density", 800.0}, {"damping_ratio", 0.05}};
+    for (const auto& k : keys) { pt.add(k.first, k.second); }
+    pt.addarr("arm_timber", std::vector<Real>{0.092, 0.238});
+    pt.add("segments", 20);
+    auto c = Conductors::create(0);
+    ASSERT_TRUE(c);
+    c->set_ground(m.znd.get(), m.geom);
+    ASSERT_EQ(c->towers().size(), 1u);
+    c->advance(0, 0.0, 0.01, m.u, m.v, m.w, m.znd.get(), nullptr, m.geom);
+    const auto& tw = c->towers()[0];
+    const auto& w = c->tower_winds()[0];
+    int below = 0;
+    for (std::size_t j = 0; j < tw.nodes().size(); ++j) {
+        const auto& x = tw.nodes()[j].pos;
+        const Real ground = m.h(x[0], x[1]);
+        if (x[2] < ground) { ++below; }
+        const std::vector<Real> at{x[0], x[1], x[2], x[0], x[1], std::max(x[2], ground)};
+        std::vector<Real> uvw(6, 0.0);
+        erf_actuator::sample_velocity(m.u, m.v, m.w, m.znd.get(), m.geom, at, uvw);
+        EXPECT_NEAR(w[3*j+1], uvw[4], (std::is_same<Real, float>::value) ? 2.0e-3 : 1.0e-9) << "node " << j;
+        if (x[2] < ground - Real(0.1)) { EXPECT_GT(std::abs(uvw[4] - uvw[1]), 5.0e-3) << "the two heights' winds differ"; }
+    }
+    EXPECT_EQ(below, 1);
+    std::ifstream f(dir + "/frame_Ha_t1.dat");
+    ASSERT_TRUE(f.good());
+    int at_line = 0;
+    for (std::string row; std::getline(f, row); ) {
+        std::istringstream is(row);
+        double id = 0.0, x = 0.0, y = 0.0, z = 0.0;
+        if ((is >> id >> x >> y >> z) && std::abs(std::abs(y) - 1.0) < 1.0e-4 && std::abs(z - 14.5) < 1.0e-3) { ++at_line; }
+    }
+    EXPECT_EQ(at_line, 1);
+    for (const char* n : names) { amrex::ParmParse ps(std::string("conductors.") + n); for (const char* k : {"towers", "tower_type", "share_towers", "length"}) { ps.remove(k); } }
+    for (const auto& k : keys) { pt.remove(k.first); }
+    for (const char* k : {"structure", "arm_timber", "segments"}) { pt.remove(k); }
+    pp.addarr("tower_types", std::vector<std::string>{});
+    pp.addarr("lines", std::vector<std::string>{});
+    pp.remove("drag_on_flow");
+}
+
 TEST(Conductors, LatticeTowersStandAtTheSuspensionPointsAndCarryTheWindsDrag)
 {
     const std::string dir = scratch("towers");
@@ -2558,14 +2625,16 @@ TEST(Conductors, ARestartChecksTheTowerSwayAndTheSurfaceOffset)
     using erf_conductors::tower_forms_mismatch;
     // the frame a checkpoint was written for: its mass and its joints, to 1e-9
     using erf_conductors::tower_frame_mismatch;
-    EXPECT_TRUE(tower_frame_mismatch("hf", {{1851.3, 512.25}}, {{1851.3, 512.25}}).empty());
-    EXPECT_TRUE(tower_frame_mismatch("hf", {{1851.3, 512.25}}, {{1851.3 * (1.0 + 1e-12), 512.25}}).empty());
+    EXPECT_TRUE(tower_frame_mismatch("hf", {{1851.3, 512.25, 4.0e9}}, {{1851.3, 512.25, 4.0e9}}).empty());
+    EXPECT_TRUE(tower_frame_mismatch("hf", {{1851.3, 512.25, 4.0e9}}, {{1851.3 * (1.0 + 1e-12), 512.25, 4.0e9}}).empty());
     {
-        const std::string mass = tower_frame_mismatch("hf", {{1851.3, 512.25}}, {{1851.4, 512.25}});
+        const std::string mass = tower_frame_mismatch("hf", {{1851.3, 512.25, 4.0e9}}, {{1851.4, 512.25, 4.0e9}});
         EXPECT_NE(mass.find("is not the one the checkpoint was written for"), std::string::npos) << mass;
         EXPECT_NE(mass.find("conductors.hf.structure"), std::string::npos) << mass;
         EXPECT_NE(mass.find("pole_spacing"), std::string::npos) << mass;
-        EXPECT_FALSE(tower_frame_mismatch("hf", {{1851.3, 512.25}}, {{1851.3, 512.26}}).empty()) << "the joints alone";
+        EXPECT_FALSE(tower_frame_mismatch("hf", {{1851.3, 512.25, 4.0e9}}, {{1851.3, 512.26, 4.0e9}}).empty()) << "the joints alone";
+        EXPECT_FALSE(tower_frame_mismatch("hf", {{1851.3, 512.25, 4.0e9}}, {{1851.3, 512.25, 4.00001e9}}).empty()) << "the stiffness alone";
+        EXPECT_TRUE(tower_frame_mismatch("hf", {{1851.3, 512.25, nan}}, {{1851.3, 512.25, 4.0e9}}).empty()) << "a checkpoint without it";
     }
     EXPECT_TRUE(tower_forms_mismatch("lattice", true, {{1, 1, 0}}, {{1, 1, 0}}).empty());
     EXPECT_TRUE(tower_forms_mismatch("lattice", false, {{0, 0, 0}}, {{0, 0, 0}}).empty()) << "an older checkpoint, old forms";

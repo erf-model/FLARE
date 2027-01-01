@@ -61,6 +61,9 @@ conductor keys first: when a key appears twice the last one is used, so an old `
 `thermal_expansion` would stay in force without a message. Check the line's `stringing_tension` or
 `length` for the new conductor too.
 
+The wires are bare. For a covered conductor of the same metal (`cover_thickness`), change `diameter` to the diameter over the
+cover, add the cover to `mass_per_length`, and give `absorptivity` and `emissivity` of the cover.
+
 | Option | Default | Effect |
 |---|---|---|
 | `--list` | | print the types with their diameter, mass, strength and ampacity |

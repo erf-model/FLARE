@@ -868,7 +868,13 @@ bolted cross-arm does, at the distance
 along the line from the poles' axes, with :math:`d_{top}` the poles' diameter
 at the cross-arm and :math:`b` the timber's width. The lines hang from the
 cross-arm, so their vertical pull has the lever :math:`e` about the poles'
-axes.
+axes. The cross-arm has a joint at each line that hangs between the poles, so
+that its largest bending moment, under the load, is found; a line within 5 cm of a pole, of the
+centre or of another line adds none.
+
+Both poles start from the ground at the tower's centre. On a slope across
+the line the uphill pole's lowest drag nodes can lie below the terrain; they take
+the wind at its surface.
 
 **Bolts.** A short member along the line joins each pole's top to the
 cross-arm. It has the area and the bending stiffness of the pole's top section
@@ -999,12 +1005,13 @@ is quasi-static
 - ``allowable_uplift`` and ``allowable_compression`` are inputs. The bulletin's
   embedment and bearing rules are not applied.
 
-**Restart.** As for a wood pole. The checkpoint records the mass and the
-joints of every tower that bends as a frame. A restart whose inputs give
+**Restart.** As for a wood pole. The checkpoint records the mass, the
+joints and a sum of the members' stiffnesses of every tower that bends as a frame. A restart whose inputs give
 another frame stops with a message that names the type: it must keep
 ``structure`` and the dimensions the frame is made from, among them
-``pole_spacing``, ``x_brace`` and ``brace_timber``. A checkpoint written
-before this record is read without the check.
+``pole_spacing``, ``x_brace`` and ``brace_timber``, the moduli, and the places
+where lines hang between the poles. A checkpoint written
+before a part of this record is read without that part of the check.
 
 **Source.** RUS Bulletin 1724E-200 (Eqs. 13-16 and 13-17, Table 13-3,
 Figures 13-12 to 13-14), cited above. With thanks to the Rural Utilities

@@ -426,6 +426,8 @@ private:
      * the type's steel_temperature. Aborts, naming the key, when it cannot be built.
      */
     TowerFrame make_frame (const erf_towers::Tower& tw) const;
+    /** Where lines hang from tower tw's cross-arm between the poles of an H-frame (m along it from its centre); empty for another tower. */
+    static std::vector<double> arm_loads (const erf_towers::Tower& tw);
     /** Tower t's model when it is a frame, else null. */
     const erf_towers::FrameTower* frame_tower (std::size_t t) const;
     erf_towers::FrameTower* frame_tower (std::size_t t);
@@ -702,17 +704,19 @@ inline bool coupling_diverged (bool converged, int& in_a_row, int limit)
 std::string restart_mismatch (bool saved_tower_motion, bool towers_move, double saved_offset, double surface_offset);
 
 /**
+ * Why a checkpoint's frame of a tower (its mass, kg, the sum of its joints' coordinates' magnitudes, m, and
+ * FrameTower::stiffness_sum(), NaN when the checkpoint does not hold it: not compared) is not the one the inputs give (each
+ * to 1e-9), naming the type's keys; empty when it is.
+ */
+std::string tower_frame_mismatch (const std::string& type_name, const std::array<double,3>& saved, const std::array<double,3>& now);
+
+/**
  * Whether a tower's forms in a conductor checkpoint fit the run restarted from it: an empty string, else the
  * message naming the keys of the tower's type, whose name is type_name. The forms are (diagonal_wind_factor, arm_outside_shaft,
  * angle_principal_axes on a generated frame), 1 or 0 each; recorded: the checkpoint records the forms (an older
  * checkpoint does not, and was written with every form 0). They decide the drag nodes, the drag and the frame
  * the checkpoint's sway, statistics and node forces belong to, so a restart cannot change them.
  */
-/**
- * Why a checkpoint's frame of a tower (its mass, kg, and the sum of its joints' coordinates' magnitudes, m) is not
- * the one the inputs give (both to 1e-9), naming the type's keys; empty when it is.
- */
-std::string tower_frame_mismatch (const std::string& type_name, const std::array<double,2>& saved, const std::array<double,2>& now);
 std::string tower_forms_mismatch (const std::string& type_name, bool recorded, const std::array<int,3>& saved,
                                   const std::array<int,3>& now);
 } // namespace erf_conductors

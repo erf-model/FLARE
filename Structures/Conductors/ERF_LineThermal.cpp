@@ -26,6 +26,9 @@ namespace {
 
 constexpr double pi = 3.14159265358979323846;
 
+/** m_damage_time of a node whose cover has not reached its damage temperature (the log prints it). */
+constexpr double not_damaged = -1.0;
+
 bool in_range (double v, double lo, double hi) { return std::isfinite(v) && v >= lo && v <= hi; }
 
 } // namespace
@@ -68,6 +71,8 @@ std::string LineThermal::check (const ThermalSettings& s, const std::string& lin
     if (!in_range(p.thermal_expansion, 0.0, 1.0e-4)) {
         return k + "thermal_expansion must be in [0, 1e-4] 1/K (needed with conductors.thermal_model = ieee738)";
     }
+    const std::string bad_cover = check_cover(k, p.cover, p.diameter);
+    if (!bad_cover.empty()) { return bad_cover; }
     if (!in_range(p.current, 0.0, 1.0e5)) { return k + "current must be in [0, 1e5] A"; }
     const auto& rt = p.resistance_temperatures;
     if (!(in_range(rt[0], -50.0, 500.0) && in_range(rt[1], -50.0, 500.0) && rt[1] > rt[0])) {
@@ -138,6 +143,7 @@ std::vector<LineThermalProps> read_props (const std::vector<std::string>& names,
                 Abort(k + required[r] + " is needed with conductors.thermal_model = ieee738");
             }
         }
+        p.cover = read_cover(k);
         pl.query("current", p.current);
         std::vector<double> rv;
         const bool r_given = pl.queryarr("resistance", rv) != 0;
@@ -201,6 +207,8 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
         m_Ts.assign(lines.size(), {});
         m_Tref.assign(lines.size(), {});
         m_Lref.assign(lines.size(), {});
+        m_cover.assign(lines.size(), {});
+        m_damage_time.assign(lines.size(), {});
     }
     m_E.assign(lines.size(), {});
     m_Es.assign(lines.size(), {});
@@ -224,6 +232,10 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
             m_T[i].assign(T_air[i].begin(), T_air[i].end());
             // the surroundings each node radiates to start at the air around it; follow_ambient() moves them later
             m_Ts[i].assign(T_air[i].begin(), T_air[i].end());
+            if (m_p[i].cover.on) {
+                m_cover[i].assign(nn, CoverState{});
+                m_damage_time[i].assign(nn, not_damaged);
+            }
         }
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_T[i].size() == nn && m_Ts[i].size() == nn, "LineThermal::advance: the line's nodes changed");
         m_E[i].assign(nn, 0.0);
@@ -257,13 +269,26 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
                                                      sun_index.empty() ? 1.0 : sun_index[i][node]);
                 const ThermalSettings sn = with_solar_flux(m_s, Es);
                 if (fresh) {
-                    m_T[i][node] = steady_temperature(p, sn, Ta, V, phi, 0.0, where);
+                    m_T[i][node] = p.cover.on ? cover_steady_temperature(p, sn, Ta, V, phi, 0.0, m_cover[i][node], where)
+                                              : steady_temperature(p, sn, Ta, V, phi, 0.0, where);
                     T0[m] = m_T[i][node];
                 } else {
                     // the surroundings follow the ambient air, not a plume: at most surroundings_rate
                     m_Ts[i][node] = follow_ambient(m_Ts[i][node], Ta, m_s.surroundings_rate, dt);
                 }
-                m_T[i][node] = implicit_step(p, sn, m_T[i][node], dt, Ta, m_Ts[i][node], V, phi, E[m], where);
+                if (p.cover.on) {
+                    CoverState& c = m_cover[i][node];
+                    m_T[i][node] = cover_step(p, sn, m_T[i][node], c, dt, Ta, m_Ts[i][node], V, phi, E[m], where);
+                    if (p.cover.damage_temperature_given && m_damage_time[i][node] == not_damaged && c.facing_surface >= p.cover.damage_temperature) {
+                        if (std::all_of(m_damage_time[i].begin() + n0, m_damage_time[i].begin() + n0 + ns, [] (double t0) { return t0 == not_damaged; })) {
+                            Print() << "conductors: line " << m_names[i] << ", span " << k << ": the cover reaches its damage temperature, "
+                                    << p.cover.damage_temperature << " C, at node " << node << " at t = " << time + dt << " s\n";
+                        }
+                        m_damage_time[i][node] = time + dt;
+                    }
+                } else {
+                    m_T[i][node] = implicit_step(p, sn, m_T[i][node], dt, Ta, m_Ts[i][node], V, phi, E[m], where);
+                }
                 m_E[i][node] = E[m];
                 m_Es[i][node] = Es;
                 m_air[i][node] = {{Ta, V, phi}};
@@ -285,6 +310,7 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
     if (fresh || write_row) {
         write_log(time + dt, lines, fresh && !m_restored);
         if (rates()) { write_rating_log(time + dt, lines, fresh && !m_restored); }
+        if (covered()) { write_cover_log(time + dt, lines, fresh && !m_restored); }
     }
 }
 
@@ -336,6 +362,36 @@ void LineThermal::write_log (double t, const std::vector<std::unique_ptr<Conduct
 bool LineThermal::rates () const
 {
     return std::any_of(m_p.begin(), m_p.end(), [] (const LineThermalProps& p) { return p.max_operating_temperature_given; });
+}
+
+bool LineThermal::covered () const
+{
+    return std::any_of(m_p.begin(), m_p.end(), [] (const LineThermalProps& p) { return p.cover.on; });
+}
+
+void LineThermal::write_cover_log (double t, const std::vector<std::unique_ptr<ConductorLine>>& lines, bool truncate) const
+{
+    if (!ParallelDescriptor::IOProcessor()) { return; }
+    std::ofstream out;
+    if (erf_actuator::open_log(out, cover_log_file(), truncate)) {
+        out << "# time line span T_surface_max_C node_of_max T_surface_mean_round_C T_metal_C E_fire_W_m2 nodes_damaged nodes first_damage_time_s\n";
+    }
+    out << std::setprecision(10);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (!m_p[i].cover.on) { continue; }
+        for (int k = 0; k < lines[i]->num_spans(); ++k) {
+            const unsigned n0 = lines[i]->span_first_node(k), ns = lines[i]->span_num_nodes(k);
+            unsigned at = n0, damaged = 0;
+            double first = not_damaged;
+            for (unsigned m = n0; m < n0 + ns; ++m) {
+                if (m_cover[i][m].facing_surface > m_cover[i][at].facing_surface) { at = m; }
+                const double td = m_damage_time[i][m];
+                if (td != not_damaged) { ++damaged; first = (first == not_damaged) ? td : std::min(first, td); }
+            }
+            out << t << " " << m_names[i] << " " << k << " " << m_cover[i][at].facing_surface << " " << at << " " << m_cover[i][at].round_surface
+                << " " << m_T[i][at] << " " << m_E[i][at] << " " << damaged << " " << ns << " " << first << "\n";
+        }
+    }
 }
 
 SpanRating LineThermal::span_rating (std::size_t i, int k, bool with_fire, const std::vector<std::unique_ptr<ConductorLine>>& lines) const
@@ -396,6 +452,82 @@ void LineThermal::write_checkpoint (const std::string& dir) const
     out << m_sun.restart_record() << "\n";
     out.close();   // a small file is still in the stream's buffer: a full disk shows only once it is written out
     if (!out) { Abort("cannot write the conductor checkpoint '" + dir + "/thermal'"); }
+    if (covered()) { write_cover_checkpoint(dir); }
+}
+
+void LineThermal::write_cover_checkpoint (const std::string& dir) const
+{
+    const std::string file = dir + "/wire_cover";
+    std::ofstream out(file, std::ios::trunc);
+    if (!out) { Abort("cannot write the conductor checkpoint '" + file + "'"); }
+    out << std::setprecision(std::numeric_limits<double>::max_digits10) << "covered_lines " << m_p.size() << "\n";
+    for (std::size_t i = 0; i < m_p.size(); ++i) {
+        const CoverProps& c = m_p[i].cover;
+        out << m_names[i] << " " << (c.on ? c.cells : 0) << " " << (c.on ? c.thickness : 0.0) << " "
+            << (c.damage_temperature_given ? c.damage_temperature : 0.0) << "\n";
+        if (!c.on) { continue; }
+        for (std::size_t m = 0; m < m_cover[i].size(); ++m) {
+            const CoverState& v = m_cover[i][m];
+            // the strings' nodes have no cover
+            out << v.round.size() << " " << v.round_surface << " " << v.facing_surface << " " << m_damage_time[i][m];
+            for (const double x : v.round) { out << " " << x; }
+            for (const double x : v.facing) { out << " " << x; }
+            out << "\n";
+        }
+    }
+    out << "end\n";   // a file cut short is then refused
+    out.close();
+    if (!out) { Abort("cannot write the conductor checkpoint '" + file + "'"); }
+}
+
+void LineThermal::restore_cover (const std::string& dir)
+{
+    const std::string file = dir + "/wire_cover";
+    m_cover.assign(m_p.size(), {});
+    m_damage_time.assign(m_p.size(), {});
+    const bool held = erf_actuator::file_exists_everywhere(file);
+    if (!held && !covered()) { return; }
+    const std::string advice = "; a restart keeps the wires of the run being restarted";
+    if (!held) { Abort("conductors: cover_thickness is set, but the checkpoint '" + dir + "' holds bare wires only" + advice); }
+    Vector<char> chars;
+    ParallelDescriptor::ReadAndBcastFile(file, chars);
+    std::istringstream in{std::string(chars.dataPtr())};
+    auto bad = [&] () { Abort("malformed conductor checkpoint '" + file + "'"); };
+    std::string tag;
+    std::size_t nl = 0;
+    if (!(in >> tag >> nl) || tag != "covered_lines" || nl != m_p.size()) { bad(); }
+    for (std::size_t i = 0; i < m_p.size(); ++i) {
+        const CoverProps& c = m_p[i].cover;
+        std::string name;
+        int cells = 0;
+        double thickness = 0.0, damage_temperature = 0.0;
+        if (!(in >> name >> cells >> thickness >> damage_temperature) || name != m_names[i]) { bad(); }
+        if (cells != (c.on ? c.cells : 0) || thickness != (c.on ? c.thickness : 0.0)) {
+            std::ostringstream msg;
+            msg << std::setprecision(10) << "conductors." << name << ": the checkpoint '" << file << "' holds cover_thickness = " << thickness
+                << " m and cover_cells = " << cells << " (0: a bare wire), this run has " << (c.on ? c.thickness : 0.0) << " and "
+                << (c.on ? c.cells : 0) << advice;
+            Abort(msg.str());
+        }
+        if (!c.on) { continue; }
+        if (damage_temperature != (c.damage_temperature_given ? c.damage_temperature : 0.0)) {
+            Print() << "conductors: WARNING conductors." << name << ".cover_damage_temperature differs from the checkpoint's (" << damage_temperature
+                    << " C; 0: none); the nodes damaged before the restart stay damaged\n";
+        }
+        auto get = [&] (double& x) { if (!(in >> x) || !std::isfinite(x)) { bad(); } };
+        m_cover[i].assign(m_T[i].size(), CoverState{});
+        m_damage_time[i].assign(m_T[i].size(), not_damaged);
+        for (std::size_t m = 0; m < m_cover[i].size(); ++m) {
+            CoverState& v = m_cover[i][m];
+            std::size_t n = 0;
+            if (!(in >> n) || (n != 0 && n != static_cast<std::size_t>(cells))) { bad(); }
+            get(v.round_surface); get(v.facing_surface); get(m_damage_time[i][m]);
+            v.round.resize(n); v.facing.resize(n);
+            for (double& x : v.round) { get(x); }
+            for (double& x : v.facing) { get(x); }
+        }
+    }
+    if (!(in >> tag) || tag != "end") { bad(); }
 }
 
 void LineThermal::restore (const std::string& dir, std::vector<std::unique_ptr<ConductorLine>>& lines)
@@ -454,6 +586,7 @@ void LineThermal::restore (const std::string& dir, std::vector<std::unique_ptr<C
         m_air[i].assign(nn, {{0.0, 0.0, 0.0}});
     }
     m_sun.check_restart(in, "conductors.thermal.", dir + "/thermal");
+    restore_cover(dir);
     m_started = true;
     set_lengths(lines);
     if (!m_s.reference_temperature_given) {

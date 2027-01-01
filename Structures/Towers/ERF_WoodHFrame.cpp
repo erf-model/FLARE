@@ -16,6 +16,9 @@ std::string WoodHFrameSpec::validate () const
     if (!err.empty()) { return err; }
     auto positive = [] (double x) { return std::isfinite(x) && x > 0.0; };
     if (!(positive(spacing) && spacing > pole.base_diameter)) { return "the poles' spacing must exceed the base diameter (m)"; }
+    if (!std::all_of(arm_loads.begin(), arm_loads.end(), [&] (double y) { return std::abs(y) < 0.5 * spacing; })) {
+        return "a joint of the cross-arm for a line must lie between the poles";
+    }
     if (!(pole.arm_length > spacing + pole.top_diameter)) {
         return "the cross-arm's length must exceed the poles' spacing plus the top diameter (m): it runs past both poles";
     }
@@ -144,15 +147,20 @@ std::string wood_h_frame (const WoodHFrameSpec& s, FrameInputs& in, std::vector<
     // direction) and its local y axis vertical, so the section's width lies along the line and its depth is vertical
     const double e = s.arm_offset(), half = 0.5 * p.arm_length;
     const WoodSection arm{0.0, p.arm_width, p.arm_depth};
-    const int tip_b = joint(e, -half, p.arm_height);
-    const int at_b = joint(e, -0.5 * s.spacing, p.arm_height);
-    const int centre = joint(e, 0.0, p.arm_height);
-    const int at_a = joint(e, 0.5 * s.spacing, p.arm_height);
-    const int tip_a = joint(e, half, p.arm_height);
-    member(tip_b, at_b, arm, p.arm_strength);
-    member(at_b, centre, arm, p.arm_strength);
-    member(centre, at_a, arm, p.arm_strength);
-    member(at_a, tip_a, arm, p.arm_strength);
+    std::vector<double> ys{-half, -0.5 * s.spacing, 0.0, 0.5 * s.spacing, half};
+    for (const double y : s.arm_loads) {
+        if (std::all_of(ys.begin(), ys.end(), [&] (double q) { return std::abs(q - y) >= h_frame_min_element; })) { ys.push_back(y); }
+    }
+    std::sort(ys.begin(), ys.end());
+    int at_a = 0, at_b = 0, centre = 0, before = 0;
+    for (const double y : ys) {
+        const int here = joint(e, y, p.arm_height);
+        if (before != 0) { member(before, here, arm, p.arm_strength); }
+        if (y == -0.5 * s.spacing) { at_b = here; }
+        if (y == 0.0) { centre = here; }
+        if (y == 0.5 * s.spacing) { at_a = here; }
+        before = here;
+    }
     // the bolts: the pole's top section in bending and along the bolt, and a torsion constant that leaves the hinge free
     {
         const double pi = 3.14159265358979323846;

@@ -157,6 +157,32 @@ other types these must be set.
 |                                                           | which the conductor is damaged; it changes nothing in    |                      |                          |
 |                                                           | the run                                                  |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.cover_thickness**                     | the thickness of the polymer cover of a covered          | Real >= 1e-5, below  | none: a bare conductor   |
+|                                                           | conductor (tree wire), all its layers together (m). The  | half the diameter;   |                          |
+|                                                           | heat is then conducted through the cover                 | needs thermal_model  |                          |
+|                                                           | (conductor_cover.dat; theory: Covered conductors);       | = ieee738            |                          |
+|                                                           | diameter is over the cover, absorptivity and emissivity  |                      |                          |
+|                                                           | are the cover's, heat_capacity and resistance the        |                      |                          |
+|                                                           | metal's                                                  |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.cover_conductivity**                  | the cover's thermal conductivity (W/(m K))               | Real in [0.01, 10];  | none                     |
+|                                                           |                                                          | needed with          |                          |
+|                                                           |                                                          | cover_thickness      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.cover_heat_capacity**                 | the cover's density times its specific heat (J/(m^3 K))  | Real in [1e5, 1e7];  | none                     |
+|                                                           |                                                          | needed with          |                          |
+|                                                           |                                                          | cover_thickness      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.cover_damage_temperature**            | the cover counts as damaged at a node once its surface   | Real in [50, 1000]   | none: no damage reported |
+|                                                           | on the side toward the fire reaches this (C); the log    |                      |                          |
+|                                                           | holds the number of damaged nodes and the first time. It |                      |                          |
+|                                                           | changes nothing else in the run                          |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.cover_cells**                         | the rings the cover is split into. In a fire the         | Integer in [4, 200]  | 20                       |
+|                                                           | absorbed flux times cover_thickness / (2 cover_cells     |                      |                          |
+|                                                           | cover_conductivity) should stay below a few tens of K;   |                      |                          |
+|                                                           | few rings suit ratings and steady states only            |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.strand_diameter**                     | the diameter of one aluminium strand (m), for the        | Real in [0.001,      | none                     |
 |                                                           | strength the conductor loses to heating (theory:         | 0.006]; needed with  |                          |
 |                                                           | Strength lost to heating)                                | thermal.strength_los |                          |
@@ -232,6 +258,7 @@ other types these must be set.
 |                                                           | separation.dat, transformers.dat, towers.dat,            |                      |                          |
 |                                                           | coupling.dat, asce74.csv, gusts.csv, gust_series.dat,    |                      |                          |
 |                                                           | conductor_temperature.dat, conductor_rating.dat,         |                      |                          |
+|                                                           | conductor_strength.dat, conductor_cover.dat,             |                      |                          |
 |                                                           | the generated frames (frame_<tower>.dat), the frame      |                      |                          |
 |                                                           | towers' logs (tower_<tower>_frame.dat,                   |                      |                          |
 |                                                           | tower_<tower>_members.csv), the statistics of pairs,     |                      |                          |
@@ -990,6 +1017,16 @@ structure model, so a run with ``conductors`` takes its ratings from that model
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **line_ratings.<wire>.resistance_temperatures**           | the temperatures of the two resistances (C)              | 2 increasing Reals   | must be set              |
 |                                                           |                                                          | in [-50, 500]        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.cover_thickness**                   | the thickness of the wire's polymer cover (m), as        | Real >= 1e-5, below  | none: a bare wire        |
+|                                                           | conductors.<line>.cover_thickness: diameter is then over | half the diameter    |                          |
+|                                                           | the cover and the rating holds the metal at              |                      |                          |
+|                                                           | max_operating_temperature. cover_heat_capacity,          |                      |                          |
+|                                                           | cover_damage_temperature and cover_cells are not used: a |                      |                          |
+|                                                           | rating is a steady state                                 |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **line_ratings.<wire>.cover_conductivity**                | the cover's thermal conductivity (W/(m K))               | Real in [0.01, 10]   | must be set with         |
+|                                                           |                                                          |                      | cover_thickness          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **line_ratings.<wire>.mass_per_length**                   | mass per unit length (kg/m), for the sag                 | Real in [0.001, 100] | must be set with         |
 |                                                           |                                                          |                      | span_shape = sag         |

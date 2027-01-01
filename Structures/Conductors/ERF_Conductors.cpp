@@ -169,6 +169,10 @@ Conductors::Conductors (ConductorInputs_t in, int anchor)
                 Abort("conductors." + s.name + ".max_operating_temperature needs conductors.thermal_model = ieee738 (the heat "
                       "balance the spans are rated with)");
             }
+            if (ParmParse("conductors." + s.name).contains("cover_thickness")) {
+                Abort("conductors." + s.name + ".cover_thickness needs conductors.thermal_model = ieee738 (the cover takes part in the "
+                      "wire's heat balance only)");
+            }
         }
     }
     if (!m_thermal) {
@@ -182,7 +186,8 @@ Conductors::Conductors (ConductorInputs_t in, int anchor)
             for (const char* key : {"solar_flux", "solar_model", "solar_atmosphere", "surroundings_rate", "elevation", "cutoff_radius", "reference_temperature",
                                     "radiative_fraction", "source_height", "absorptivity",
                                     "emissivity", "heat_capacity", "thermal_expansion", "current", "resistance",
-                                    "resistance_temperatures"}) {
+                                    "resistance_temperatures", "cover_conductivity", "cover_heat_capacity",
+                                    "cover_damage_temperature", "cover_cells"}) {
                 if (set.count(prefix + "." + key) > 0) { unused += (unused.empty() ? "" : ", ") + std::string(key); }
             }
             if (!unused.empty()) {
@@ -631,6 +636,8 @@ Conductors::build_towers ()
         std::ostringstream fkey;
         fkey << type.name;
         if (type.frame_panels > 0 || type.is_pole()) { fkey << " " << std::llround(1000.0 * static_cast<double>(tw.arm_height())); }
+        // an H-frame's cross-arm has a joint at each line that hangs between its poles
+        for (const double y : arm_loads(tw)) { fkey << " " << std::llround(1000.0 * y); }
         if (m_frames.count(fkey.str()) == 0) { m_frames[fkey.str()] = make_frame(tw); }
         const TowerFrame& tf = m_frames[fkey.str()];
         m_models.push_back(std::make_unique<erf_towers::FrameTower>(tw, tf.frame, CONST_GRAV, tf.designs, tf.source, tf.link_nodes,
@@ -658,6 +665,21 @@ Conductors::build_towers ()
             }
         }
     }
+}
+
+std::vector<double>
+Conductors::arm_loads (const erf_towers::Tower& tw)
+{
+    std::vector<double> y;
+    if (!tw.type().is_h_frame()) { return y; }
+    const double half = 0.5 * static_cast<double>(tw.type().pole_spacing);
+    for (const auto& a : tw.attachments()) {
+        const double along = static_cast<double>((a[0] - tw.base()[0]) * tw.across()[0] + (a[1] - tw.base()[1]) * tw.across()[1]);
+        const double below = std::abs(static_cast<double>(a[2] - tw.base()[2] - tw.arm_height()));
+        // a line nearer to a pole than to the cross-arm loads the pole
+        if (std::abs(along) < half && below < half - std::abs(along)) { y.push_back(along); }
+    }
+    return y;
 }
 
 Conductors::TowerFrame
@@ -702,6 +724,7 @@ Conductors::make_frame (const erf_towers::Tower& tw) const
             erf_towers::WoodHFrameSpec hs;
             hs.pole = spec;
             hs.spacing = static_cast<double>(type.pole_spacing);
+            hs.arm_loads = arm_loads(tw);
             if (type.braced()) {
                 hs.brace_bottom = static_cast<double>(type.x_brace[0]);
                 hs.brace_top = static_cast<double>(type.x_brace[1]);
@@ -1018,8 +1041,21 @@ Conductors::tower_wind (const MultiFab& U, const MultiFab& V, const MultiFab& W,
     std::vector<Real> pos;
     // the members' current positions: a moving tower's nodes have left where they stood
     for (const auto& t : m_towers) { for (const auto& n : t.current_nodes()) { pos.insert(pos.end(), {n.pos[0], n.pos[1], n.pos[2]}); } }
-    if (nodes != nullptr) { *nodes = pos; }
     std::vector<Real> uvw(pos.size(), 0.0);
+    if (!m_in.has_prescribed_velocity) {
+        // an H-frame's poles stand beside the tower's centre, whose ground both start from: on a slope across the line the
+        // uphill pole's lowest nodes may be below the terrain, and take the wind at its surface (their drag stays where they are)
+        const auto two_poles = [] (const erf_towers::Tower& t) { return t.type().is_h_frame(); };
+        if (std::any_of(m_towers.begin(), m_towers.end(), two_poles)) {
+            std::vector<Real> gh;
+            ground_heights(z_phys_nd, geom, pos, gh);
+            std::size_t p = 0;
+            for (const auto& t : m_towers) {
+                for (std::size_t n = 0; n < t.nodes().size(); ++n, ++p) { if (two_poles(t)) { pos[3*p+2] = std::max(pos[3*p+2], gh[p]); } }
+            }
+        }
+    }
+    if (nodes != nullptr) { *nodes = pos; }
     if (m_in.has_prescribed_velocity) {
         for (std::size_t p = 0; p < uvw.size() / 3; ++p) { for (int d = 0; d < 3; ++d) { uvw[3*p+d] = m_in.prescribed_velocity[d]; } }
         return uvw;
@@ -2236,6 +2272,7 @@ Conductors::log_files () const
     f.push_back(m_in.diagnostics_dir + "/tower_failures.dat");
     if (m_thermal) { f.push_back(m_thermal->log_file()); }
     if (m_thermal && m_thermal->rates()) { f.push_back(m_thermal->rating_log_file()); }
+    if (m_thermal && m_thermal->covered()) { f.push_back(m_thermal->cover_log_file()); }
     if (m_strength) { f.push_back(m_strength->log_file()); }
     if (m_tower_thermal) { for (const std::string& t : m_tower_thermal->log_files()) { f.push_back(t); } }
     if (m_wood_char) { for (const std::string& t : m_wood_char->log_files()) { f.push_back(t); } }
@@ -2257,7 +2294,7 @@ Conductors::restore (const std::string& dir)
     double saved_offset = std::numeric_limits<double>::quiet_NaN();
     std::vector<std::pair<std::string,unsigned>> saved;
     std::map<std::string,std::array<int,3>> saved_forms;
-    std::map<std::string,std::array<double,2>> saved_frames;
+    std::map<std::string,std::array<double,3>> saved_frames;
     bool forms_recorded = false;
     int forms_version = 0;   // 1: the rectangular cross-arm's drag nodes; 2: the tapering face's (arm_outside_shaft)
     while (std::getline(in, line)) {
@@ -2294,8 +2331,9 @@ Conductors::restore (const std::string& dir)
             saved_forms[name] = f;
         } else if (key == "tower_frame") {   // absent in older checkpoints
             std::string name;
-            std::array<double,2> f{{0.0, 0.0}};
+            std::array<double,3> f{{0.0, 0.0, std::numeric_limits<double>::quiet_NaN()}};
             if (!(ls >> name >> f[0] >> f[1])) { Abort("malformed tower_frame line in '" + dir + "/state'"); }
+            if (!(ls >> f[2])) { f[2] = std::numeric_limits<double>::quiet_NaN(); }   // absent in older checkpoints
             saved_frames[name] = f;
         } else if (key == "geometry") {
             // absent in older checkpoints; the line's nodes restart where they were, so its points and
@@ -2348,7 +2386,7 @@ Conductors::restore (const std::string& dir)
         const auto fit = saved_frames.find(tw.name());
         const auto* ft = frame_tower(static_cast<std::size_t>(&tw - m_towers.data()));
         if (fit != saved_frames.end() && ft) {
-            const std::string ferr = erf_conductors::tower_frame_mismatch(tw.type().name, fit->second, {{ft->mass(), ft->joint_sum()}});
+            const std::string ferr = erf_conductors::tower_frame_mismatch(tw.type().name, fit->second, {{ft->mass(), ft->joint_sum(), ft->stiffness_sum()}});
             if (!ferr.empty()) { Abort("the conductor checkpoint '" + dir + "': tower " + tw.name() + ": " + ferr); }
         }
         // version 1 recorded the outside layout with the rectangular cross-arm; its nodes stood elsewhere with other
@@ -2736,6 +2774,11 @@ Conductors::restore (const std::string& dir)
             std::error_code ec;
             std::filesystem::remove(m_in.diagnostics_dir + "/conductor_rating.dat", ec);
         }
+        if (!(m_thermal && m_thermal->covered())) {
+            // nor the covers of an earlier run with covered wires
+            std::error_code ec;
+            std::filesystem::remove(m_in.diagnostics_dir + "/conductor_cover.dat", ec);
+        }
         if (!m_strength) {
             // a restart without the strength loss: no strengths of the earlier run are left as if they were this run's
             std::error_code ec;
@@ -2810,7 +2853,8 @@ Conductors::write_checkpoint (const std::string& chkdir) const
         // each frame tower's mass and joints, which a restart may not change: its saved motion belongs to them
         for (std::size_t t = 0; t < m_towers.size(); ++t) {
             if (const auto* ft = frame_tower(t)) {
-                out << "tower_frame " << m_towers[t].name() << " " << std::setprecision(17) << ft->mass() << " " << ft->joint_sum() << "\n";
+                out << "tower_frame " << m_towers[t].name() << " " << std::setprecision(17) << ft->mass() << " " << ft->joint_sum() << " "
+                    << ft->stiffness_sum() << "\n";
             }
         }
         // each line's placed attachment points, its spans' unstretched lengths and its strings' length, which a
@@ -3098,6 +3142,11 @@ Conductors::advance (int lev, double time, double dt,
                 // and the ratings of an earlier run that rated its spans
                 std::error_code ec;
                 std::filesystem::remove(m_in.diagnostics_dir + "/conductor_rating.dat", ec);
+            }
+            if (!(m_thermal && m_thermal->covered())) {
+                // nor the covers of an earlier run with covered wires
+                std::error_code ec;
+                std::filesystem::remove(m_in.diagnostics_dir + "/conductor_cover.dat", ec);
             }
             if (!m_strength) {
                 // and the strengths of an earlier run that followed them
@@ -4033,16 +4082,18 @@ std::string restart_mismatch (bool saved_tower_motion, bool towers_move, double 
     return std::string();
 }
 
-std::string tower_frame_mismatch (const std::string& type_name, const std::array<double,2>& saved, const std::array<double,2>& now)
+std::string tower_frame_mismatch (const std::string& type_name, const std::array<double,3>& saved, const std::array<double,3>& now)
 {
     const auto same = [] (double a, double b) { return std::abs(a - b) <= 1.0e-9 * std::max(std::abs(a), std::abs(b)); };
-    if (same(saved[0], now[0]) && same(saved[1], now[1])) { return std::string(); }
+    // a checkpoint written before the stiffness was recorded (NaN) is compared by the other two
+    const bool stiff = std::isnan(saved[2]) || same(saved[2], now[2]);
+    if (same(saved[0], now[0]) && same(saved[1], now[1]) && stiff) { return std::string(); }
     std::ostringstream os;
     os << std::setprecision(12) << "the frame of tower type " << type_name << " (mass " << now[0] << " kg, joints' sum " << now[1]
-       << " m) is not the one the checkpoint was written for (" << saved[0] << " kg, " << saved[1] << " m); the saved motion "
+       << " m, stiffness sum " << now[2] << ") is not the one the checkpoint was written for (" << saved[0] << " kg, " << saved[1] << " m, " << saved[2] << "); the saved motion "
           "belongs to that frame, so a restart must keep conductors." << type_name << ".structure and the dimensions the frame "
           "is made from (base_width, top_width, the wall or timbers, arm_length, peak, segments, pole_spacing, x_brace, "
-          "brace_timber, the densities, or the frame's file)";
+          "brace_timber, the densities and moduli, or the frame's file)";
     return os.str();
 }
 

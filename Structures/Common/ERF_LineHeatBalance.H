@@ -3,13 +3,15 @@
 
 /**
  * @file ERF_LineHeatBalance.H
- * @brief The heat balance of a bare conductor (IEEE Std 738-2023): its terms, its steady temperature and its rating
+ * @brief The heat balance of a conductor (IEEE Std 738-2023): its terms, its steady temperature and its rating
  *
  * Plain functions of the conductor's data and the weather at a point, without a line or MoorDyn: the conductor
  * model's temperatures (Conductors/ERF_LineThermal.H) and the ratings along a route (Ratings/ERF_LineRatings.H) share them.
+ * A conductor with a polymer cover (LineThermalProps::cover) adds the heat conduction of ERF_WireCover.H.
  */
 
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -52,7 +54,22 @@ double ieee738_natural_convection (double D, double T, double T_a, double elevat
 /** The heat the conductor radiates to surroundings at T_s [W/m]: IEEE Std 738-2023 eq 21 (there with T_s = T_a). */
 double ieee738_radiation (double D, double emissivity, double T, double T_s);
 
-/** One conductor's thermal data: conductors.<line>.* */
+/** The polymer cover of a covered conductor (tree wire): conductors.<line>.cover_* (ERF_WireCover.H) */
+struct CoverProps
+{
+    bool   on{false};                        //!< cover_thickness is given; else the conductor is bare
+    double thickness{0.0};                   //!< of all the cover's layers together [m]
+    double conductivity{0.0};                //!< k [W/(m K)]
+    double heat_capacity{0.0};               //!< density times specific heat [J/(m^3 K)]
+    double damage_temperature{0.0};          //!< the cover counts as damaged once its fire-facing surface reaches this [C]
+    bool   damage_temperature_given{false};  //!< not given: no damage is reported
+    int    cells{20};                        //!< rings the cover is split into
+};
+
+/**
+ * One conductor's thermal data: conductors.<line>.*. With a cover, diameter is over the cover, absorptivity and
+ * emissivity are the cover's, and heat_capacity and resistance are the metal's.
+ */
 struct LineThermalProps
 {
     double diameter{0.0};            //!< D [m] (conductors.<line>.diameter)
@@ -65,6 +82,7 @@ struct LineThermalProps
     std::array<double,2> resistance_temperatures{{25.0, 75.0}}; //!< [C]
     double max_operating_temperature{0.0}; //!< the conductor temperature the span ratings are for [C]
     bool   max_operating_temperature_given{false}; //!< not given: the line's spans are not rated
+    CoverProps cover;                //!< the polymer cover, if any
 
     /** R(T) [ohm/m]: linear through the two points (IEEE Std 738-2023 eq 33). */
     double resistance_at (double T) const;
@@ -97,6 +115,9 @@ inline ThermalSettings with_solar_flux (ThermalSettings s, double flux_normal_to
 /**
  * The net heat a conductor gains per unit length [W/m]: q_J + q_s + q_f - q_c - q_r.
  *
+ * The conductor is at one temperature: for one with a cover this is the balance of a bare conductor of the cover's
+ * diameter, which ERF_WireCover.cpp uses, without the current, for the outer surface.
+ *
  * @param[in] p       the conductor's thermal data
  * @param[in] s       the shared settings (elevation, solar flux)
  * @param[in] T, T_a  the conductor's and the air's temperature [C] (T_a for convection)
@@ -109,7 +130,8 @@ double heat_gain (const LineThermalProps& p, const ThermalSettings& s, double T,
 
 /**
  * The temperature [C] at which heat_gain() is zero (the steady state), with the surroundings at the air's
- * temperature; aborts, naming `where`, when none is found below 3000 C.
+ * temperature; aborts, naming `where`, when none is found below 3000 C. With a cover, the metal's temperature
+ * (cover_steady_temperature()).
  */
 double steady_temperature (const LineThermalProps& p, const ThermalSettings& s, double T_a, double V, double phi, double E_fire,
                            const std::string& where = std::string());
@@ -118,7 +140,7 @@ double steady_temperature (const LineThermalProps& p, const ThermalSettings& s, 
  * The steady-state rating [A], IEEE Std 738-2023's heat balance (eq 3) solved for the current: the current that
  * holds the conductor at T_max in the given weather, sqrt((q_c + q_r - q_s - q_f) / R(T_max)). The balance is heat_gain()'s, so a line that carries the rating has
  * T_max as its steady temperature (steady_temperature() finds it for T_s = T_a, which it assumes). 0 when the weather alone heats the conductor to T_max or above. The
- * line's own current is not used.
+ * line's own current is not used. With a cover, the current that holds the metal at T_max (cover_steady_rating()).
  *
  * @param[in] T_max  the conductor's temperature [C]
  * The other arguments are heat_gain()'s.
@@ -134,10 +156,16 @@ struct SpanRating { double current{0.0}; unsigned node{0}; };
  * the surroundings, the wind and the fire held at their values over the step. Aborts, naming `where`, when no
  * such T is found below 3000 C. The bracket is found by doubling steps from T_old and the root by bisection;
  * g(T) = m c_p (T - T_old) - dt heat_gain(T) need not be monotone (steps of 1e4 s at high current), but has
- * one root over the range of the inputs.
+ * one root over the range of the inputs. For a bare conductor only; a covered one steps with cover_step().
  */
 double implicit_step (const LineThermalProps& p, const ThermalSettings& s, double T_old, double dt,
                       double T_a, double T_s, double V, double phi, double E_fire, const std::string& where = std::string());
+
+/**
+ * The root near T0 of a function g of the temperature [C] that increases in practice: the bracket is found by doubling
+ * steps from T0 within [solver_T_floor, solver_T_ceiling] and the root by bisection. Aborts, naming `what`, when there is none.
+ */
+double solve_heat_balance (const std::function<double(double)>& g, double T0, const std::string& what);
 
 /** The spread of the first step's air temperatures [K] above which first_step_air_note() speaks. */
 constexpr double first_step_air_spread = 20.0;

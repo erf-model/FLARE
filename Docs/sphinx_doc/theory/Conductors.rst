@@ -4429,6 +4429,204 @@ References
 * Farr, H. H. (1980). *Transmission Line Design Manual*. U.S. Department of the
   Interior, Water and Power Resources Service (Bureau of Reclamation), Denver.
 
+Covered conductors
+------------------
+
+Distribution lines through trees often carry *tree wire*: a bare conductor inside
+a few millimetres of cross-linked polyethylene. The cover changes two things in a
+fire. It delays the heating of the metal, and it has a limit of its own: it
+can ignite while the metal is still cool. ``conductors.<line>.cover_thickness``
+gives a line such a cover. Without the key the line is bare and runs as
+before. The model needs ``conductors.thermal_model = ieee738``.
+
+Heat in the metal and the cover
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The metal is at one temperature :math:`T_c`, and the cover conducts heat
+radially:
+
+.. math::
+   :label: wc-cover
+
+   C_v \frac{\partial T}{\partial t} = \frac{1}{r} \frac{\partial}{\partial r} \left( k\, r \frac{\partial T}{\partial r} \right) ,
+   \qquad \frac{D}{2} - \delta < r < \frac{D}{2} ,
+
+.. math::
+   :label: wc-metal
+
+   m c_p \frac{dT_c}{dt} = I^2 R(T_c) + 2 \pi k \left( r \frac{\partial T}{\partial r} \right)_{r = D/2 - \delta} .
+
+:math:`D` is the diameter over the cover (``diameter``), :math:`\delta` the
+cover's thickness, :math:`k` its conductivity (``cover_conductivity``) and
+:math:`C_v` its density times its specific heat (``cover_heat_capacity``);
+:math:`m c_p`, :math:`I` and :math:`R` are the metal's, as in
+:eq:`lt-balance`. At the outer surface, at the temperature :math:`T_s`,
+
+.. math::
+   :label: wc-surface
+
+   2 \pi k \left( r \frac{\partial T}{\partial r} \right)_{r = D/2} = q_s + q_f - q_c(T_s) - q_r(T_s) ,
+
+with the sun, the fire, the convection and the radiation of a bare conductor of
+diameter :math:`D` and the cover's absorptivity and emissivity.
+
+**Two sides.** A fire heats one side of the wire. Two profiles are kept over the
+same metal:
+
+* the *mean* profile takes the heat the wire intercepts, :math:`q_f = \alpha D E`,
+  spread over the circumference. It heats the metal;
+* the *fire-facing* profile takes the full :math:`\alpha E` at the surface, which per
+  unit length of a whole circumference is :math:`q_f = \pi \alpha D E`. Its inner
+  end is the metal of the mean profile. Its surface temperature is the one
+  the cover's damage is judged by.
+
+**Why two:** the mean profile alone is too cool where the cover is damaged. At the times
+to ignition of `Verification of the covered conductor`_ its surface is at 244 °C
+on average, the fire-facing one at 463 °C. Heat flow
+around the cover is left out. In a separate two-dimensional solution for an 18.5 mm wire
+under 50 kW/m² from one direction it lowers the fire-facing temperature by 14 °C
+after 101 s and 18 °C after 300 s. Without a fire the two profiles are the same.
+
+Time integration and steady state
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The cover is split into ``cover_cells`` rings of equal thickness with the
+logarithmic conductances between their mid-radii. A step is backward Euler.
+:eq:`wc-metal` and the rings are linear, so they are eliminated from the
+metal outward, and one equation for :math:`T_s` is left, solved by bisection as
+for a bare conductor. A current so large that the heating grows faster than the
+cover conducts stops the run with a message.
+
+The steady state has the cover as a resistance,
+
+.. math::
+   :label: wc-steady
+
+   T_c - T_s = \frac{\ln \left( D / (D - 2\delta) \right)}{2 \pi k}\, I^2 R(T_c) ,
+
+which starts a run and gives the span ratings (:eq:`lt-rating`, with the metal at
+``max_operating_temperature``) here and in `Ratings along a route without line
+motion`_. The rings reproduce it exactly for any number of them.
+
+The metal's temperature sets the span's length, the strength it loses
+(`Strength lost to heating`_) and its rating. With a cover ``diameter`` is also the
+width of the drag, and ``mass_per_length`` includes the cover.
+
+Damage of the cover
+~~~~~~~~~~~~~~~~~~~
+
+With ``cover_damage_temperature`` a node's cover counts as damaged from the
+first step at which its fire-facing surface is at or above that temperature, and
+stays so. The run prints the first damage of each span and goes on
+with the same cover. There is no default.
+
+For ignition, the model gives the surface a temperature of 463 °C on average at the 22 times to ignition
+that Exponent (2022) measured, with a standard deviation of 30 °C, for
+:math:`k` = 0.29 W/(m K), :math:`C_v` = 2.116 MJ/(m³ K) and an absorptivity and
+emissivity of 0.9. The report lists no surface temperatures. The value rises with the flux:
+
+=================  ====  ====  ====  ====  ====  ====
+Flux (kW/m²)       25    30    35    50    65    80
+Surface (°C)       424   446   456   487   499   485
+=================  ====  ====  ====  ====  ====  ====
+
+463 °C is therefore a middle value: with a limit of 460 °C, 11 of the 22 covers ignited before the model
+flags them, most of them at the lower fluxes. A limit of 400 °C flags all but one
+(398 °C) by the time they ignited, and flags some that did not: three covers that had not
+ignited after 900 s at 25 kW/m² are at 392 to 406 °C then. A limit belongs to the properties it was derived with: with other values of
+:math:`k` and :math:`C_v` the same tests give another temperature. A limit for softening or for loss of
+insulation is lower and needs its own source.
+
+Outputs and restart
+~~~~~~~~~~~~~~~~~~~
+
+``<diagnostics_dir>/conductor_cover.dat`` has one row per span of a covered
+line and output step (``diagnostics_int``): the time, the line, the span, the highest fire-facing surface
+temperature, its node, that node's mean surface temperature, metal temperature
+and fire irradiance, the number of damaged nodes, the span's nodes, and the time of
+the first damage (-1 for none). The
+checkpoint holds both profiles and the damage times in ``conductors/wire_cover``, and a
+restart continues to the bit. A restart with another ``cover_thickness`` or
+``cover_cells`` stops, as does one that adds or removes a cover. Another
+``cover_damage_temperature`` is taken with a message, and nodes damaged before stay
+damaged. From a checkpoint of a run without the thermal model the cover starts at its steady
+state, as the wires' temperature does.
+
+Limitations
+~~~~~~~~~~~
+
+* The cover does not melt, drip, char or burn, and releases no heat. After ignition
+  a real cover heats the metal further, so the metal can be hotter than computed. Before it, the mean
+  profile loses a little too little heat and the metal is slightly too warm.
+* All the fire counts as being on the facing side. For a wire with fire on
+  several sides this is an upper bound.
+* The sun is spread over the circumference on both profiles. In calm air a strong sun makes
+  the sunlit side about 10 °C warmer than computed, which matters only for a low damage temperature.
+* ``resistance`` is linear in the temperature and must stay positive from -150 °C. The AC values that
+  catalogs give at 25 and 75 °C for small ACSR wires with one aluminium layer can rise too steeply for that;
+  the value at 75 °C from the DC resistance and aluminium's temperature coefficient passes.
+* One material stands for the cover's layers, with constant properties.
+* The ignition check rests on tests with radiant heat and, in the
+  model, a wire in still air. A flame that touches the wire adds convection that is
+  not modelled. The samples lay under a wide heater on an insulating blanket; the model's fire
+  comes from one direction and the wire loses heat all round.
+
+Verification of the covered conductor
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The source gives the properties of the tested covers only in part. :math:`k`, :math:`C_v`, the absorptivity and the
+emissivity above are typical values for polyethylene chosen here, and the metals' heat
+capacities are those of common conductors of the tested sizes. The copper wire is given the diameter of the ACSR wire of its voltage.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Test
+     - What it checks
+   * - ``WireCover.TheFireFacingSurfaceIsNearOneTemperatureWhenTheCoverIgnites``
+     - Exponent (2022), Table 22: 22 times to ignition (27 to 1616 s) of five
+       covered conductors under 25 to 80 kW/m². The facing surface at those
+       times against an independent Python solution (3 K), its mean (463 °C)
+       and its standard deviation (30 °C).
+   * - ``WireCover.TheRatingIsTheManufacturersAmpacity``
+     - The ampacities Hendrix prints for four black ACSR tree wires with 18 aluminium
+       strands over one of steel, 15 and 25 kV, at
+       75, 90, 100 and 110 °C, within 1.1 %. One of the 32 entries is left out: it repeats the
+       next smaller size's value. The catalog does not state the sun, the
+       surface or the cover's conductivity; 1033 W/m², 0.9 and 0.29 W/(m K) are used.
+   * - ``WireCover.TheDropAcrossTheCoverIsGirshins``
+     - Girshin et al. (2016), section 4.2: 7.196 °C across the insulation of a 240 mm²
+       conductor at 625 A.
+   * - ``WireCover.TheSteadyStateMatchesTheIndependentCalculation``
+     - :eq:`wc-steady` against an independent Python solution (:math:`10^{-6}` K)
+       with 4 and 50 rings.
+   * - ``WireCover.AStepKeepsTheHeat``, ``AThinConductingCoverIsTheBareWire``, ``WithoutAFireTheTwoSidesAreTheSame``
+     - The heat stored in a step is the heat supplied; a thin, conducting cover gives the bare
+       conductor; without a fire the two profiles agree.
+   * - ``WireCover.TheCoverIsDamagedOnceAndSurvivesARestart``, ``EveryKeyIsRangeChecked``
+     - The damage stays after cooling, the log holds it, a restart continues to the bit
+       and refuses another cover; each key's range.
+   * - ``Conductors_WireCover`` (CTest, 2 ranks), ``Conductors_WireCover_Restart``
+     - A span over a fire against a second solver with an explicit scheme; restart
+       parity across the damage.
+   * - ``Conductors_WireCover_*Abort`` (CTests)
+     - A cover without the thermal model, without a needed key, or out of
+       range stops the run, naming the key.
+
+References
+~~~~~~~~~~
+
+* Exponent (2022). *Effectiveness and Implementation Considerations of Covered
+  Conductors: Testing and Analysis*. Exponent, Inc., Menlo Park, CA, for Southern California Edison, Pacific Gas and Electric and San Diego Gas &
+  Electric. Tables 2, 3 and 22.
+* Girshin, S., et al. (2016). Thermal Rating of Overhead Insulation-Covered
+  Conductors in the Steady-State Regime. *MATEC Web of
+  Conferences*, 70, 10006. doi:10.1051/matecconf/20167010006.
+* Hendrix (Marmon Utility LLC). *Tree Wire Ampacity Charts*.
+* Prysmian. *Tree Wire* and *TransPowr* Bare Overhead Conductor catalogs (US).
+
+
 Strength lost to heating
 ------------------------
 

@@ -44,6 +44,12 @@ struct WoodHFrameSpec
     double brace_depth{0.0};    //!< and its depth in the poles' plane (m, > 0 with an X-brace)
     double brace_capacity{0.0}; //!< the tension or compression a brace's hardware holds (N, >= 0; 0: not checked)
 
+    /**
+     * Where lines hang from the cross-arm between the poles (m along it from its centre): the cross-arm gets a joint there, so that its
+     * bending moment under the load is found. One within h_frame_min_element of a pole, the centre or another adds none.
+     */
+    std::vector<double> arm_loads;
+
     bool braced () const { return brace_bottom != 0.0 || brace_top != 0.0; }
     /** An empty string when the dimensions describe an H-frame, else the first problem. */
     std::string validate () const;
@@ -66,7 +72,7 @@ constexpr double h_frame_on_end = 1.0e-5;
 
 /**
  * Generate the H-frame and the design data of its members: the first pole's shaft and peak, the second
- * pole's, the cross-arm's four members from the tip at -y to the tip at +y, the two bolts (first pole's
+ * pole's, the cross-arm's four members (one more per joint of arm_loads) from the tip at -y to the tip at +y, the two bolts (first pole's
  * first), then the X-brace's four members (first pole's foot, first pole's head, second pole's foot,
  * second pole's head, each to the crossing). Supports: the two bases, the first pole's first, fixed in
  * all six directions. The interface joint is the cross-arm's centre. load_joints, when not null, receives

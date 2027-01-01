@@ -328,6 +328,24 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
           COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
           DATALOG "conductors/conductor_strength.dat conductors/conductor_temperature.dat conductors/failures.dat S1.dat" DATALOG_SIGDIGITS 10 CHK_LEG_END 190)
       set_tests_properties(Conductors_StrengthLoss_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
+      # A covered conductor over a fire (conductors.<line>.cover_thickness), with a bare one beside it. check_wire_cover.py
+      # solves the metal and the cover again at the hottest node, explicit in time, on a finer grid and without shared code,
+      # and requires the fire-facing surface, the mean surface and the metal within 3, 2 and 1 K, and the cover's damage
+      # at the time and nodes the surface passes the limit. The restart parity checkpoints after the first
+      # nodes are damaged and ends after more are.
+      set(_wc_src ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_WireCover)
+      set(_wc_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/Conductors_WireCover)
+      file(MAKE_DIRECTORY ${_wc_dir})
+      file(COPY ${_wc_src}/Conductors_WireCover.i ${_wc_src}/input_sounding DESTINATION ${_wc_dir})
+      add_test(NAME Conductors_WireCover
+               COMMAND sh -c "rm -rf conductors S1*.dat B1*.dat && ${_fh_mpi} ${_fh_exe} Conductors_WireCover.i amrex.call_addr2line=0 > run.log 2>&1 && \"${Python3_EXECUTABLE}\" -I ${_wc_src}/check_wire_cover.py"
+               WORKING_DIRECTORY ${_wc_dir})
+      set_tests_properties(Conductors_WireCover PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 600
+                           PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_wc_dir}/run.log")
+      add_test_restart_parity(Conductors_WireCover_Restart Conductors_WireCover 80 120
+          COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
+          DATALOG "conductors/conductor_cover.dat conductors/conductor_temperature.dat S1.dat" DATALOG_SIGDIGITS 10 CHK_LEG_END 120)
+      set_tests_properties(Conductors_WireCover_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
       # A lattice tower that bends as a generated frame (310 members), heated by a prescribed fire disc under it
       # (conductors.thermal.towers, EN 1993-1-2), in still air with passive coupling. check_tower_heating.py
       # recomputes every member's temperature from the frame the run wrote and the fire cells, with its own steel
@@ -467,7 +485,10 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
           "is not the one the checkpoint was written for" RESTART_OPTIONS "conductors.hframe.pole_spacing=3.9")
       add_test_restart_abort(Conductors_WoodHFrame_RestartBraceAbort Conductors_WoodHFrame 135
           "is not the one the checkpoint was written for" RESTART_OPTIONS "\"conductors.hframe.brace_timber=0.08 0.11\"")
-      set_tests_properties(Conductors_WoodHFrame_RestartSpacingAbort Conductors_WoodHFrame_RestartBraceAbort
+      # the brace's timber on its side: the same mass and joints, another stiffness
+      add_test_restart_abort(Conductors_WoodHFrame_RestartTurnedBraceAbort Conductors_WoodHFrame 135
+          "is not the one the checkpoint was written for" RESTART_OPTIONS "\"conductors.hframe.brace_timber=0.111125 0.085725\"")
+      set_tests_properties(Conductors_WoodHFrame_RestartSpacingAbort Conductors_WoodHFrame_RestartBraceAbort Conductors_WoodHFrame_RestartTurnedBraceAbort
                            PROPERTIES LABELS "regression;conductors;fire;abort")
       # The fire-under-a-line benchmark's switch (Structures/Exec/FireUnderLine): its own decks, shortened to 80 s
       # with a 450 m line fire lit at 5 s, 50 m upwind of the line's middle span, once with erf.fire.fire_atm_feedback = 0 and
@@ -608,6 +629,20 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   add_test_abort(Conductors_StrengthLoss_AlloyAbort ${_sl_wind} Conductors_PrescribedWind.i
       "conductors.S1.strand_alloy must be 1350 or 6201, got .7075."
       "${_sl_thermal} conductors.thermal.strength_loss=morgan conductors.S1.rated_breaking_strength=1.4e5 conductors.S1.strand_diameter=4.44e-3 conductors.S1.aluminum_strength_fraction=0.5 conductors.S1.strand_alloy=7075")
+  # A covered conductor: without the thermal model, without its two needed keys, and values out of range
+  add_test_abort(Conductors_WireCover_NeedsModelAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.cover_thickness needs conductors.thermal_model = ieee738" "conductors.S1.cover_thickness=4e-3")
+  add_test_abort(Conductors_WireCover_NeedsConductivityAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.cover_conductivity is needed with cover_thickness" "${_sl_thermal} conductors.S1.cover_thickness=4e-3")
+  add_test_abort(Conductors_WireCover_NeedsHeatCapacityAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.cover_heat_capacity is needed with cover_thickness"
+      "${_sl_thermal} conductors.S1.cover_thickness=4e-3 conductors.S1.cover_conductivity=0.3")
+  add_test_abort(Conductors_WireCover_ThicknessRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.cover_thickness must be at least 1e-5 m and below half the diameter"
+      "${_sl_thermal} conductors.S1.cover_thickness=4.0 conductors.S1.cover_conductivity=0.3 conductors.S1.cover_heat_capacity=2e6")
+  add_test_abort(Conductors_WireCover_DamageRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.cover_damage_temperature must be in .50, 1000. C"
+      "${_sl_thermal} conductors.S1.cover_thickness=4e-3 conductors.S1.cover_conductivity=0.3 conductors.S1.cover_heat_capacity=2e6 conductors.S1.cover_damage_temperature=10")
   # The towers' heating: without the conductors' thermal model, without a frame tower, with a type's steel_temperature,
   # a value out of range, and a member that reaches 1200 C (a fire 500 times the case's).
   add_test_abort(Conductors_Thermal_TowersNeedModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
@@ -1238,7 +1273,9 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                        Conductors_StrengthLoss_NeedsStrengthAbort Conductors_StrengthLoss_NeedsStrandAbort
                        Conductors_StrengthLoss_NeedsShareAbort Conductors_StrengthLoss_StrandRangeAbort
                        Conductors_StrengthLoss_ShareRangeAbort Conductors_StrengthLoss_RodRangeAbort
-                       Conductors_StrengthLoss_AlloyAbort
+                       Conductors_StrengthLoss_AlloyAbort Conductors_WireCover_NeedsModelAbort
+                       Conductors_WireCover_NeedsConductivityAbort Conductors_WireCover_NeedsHeatCapacityAbort
+                       Conductors_WireCover_ThicknessRangeAbort Conductors_WireCover_DamageRangeAbort
                        PROPERTIES LABELS "regression;conductors")
 endif()
 

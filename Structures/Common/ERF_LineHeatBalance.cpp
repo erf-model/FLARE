@@ -1,8 +1,9 @@
 /**
  * @file ERF_LineHeatBalance.cpp
- * @brief The IEEE Std 738-2023 heat balance of a bare conductor
+ * @brief The IEEE Std 738-2023 heat balance of a conductor
  */
 #include "ERF_LineHeatBalance.H"
+#include "ERF_WireCover.H"
 
 #include <AMReX.H>
 #include <AMReX_BLassert.H>
@@ -74,6 +75,11 @@ double solve_temperature (const G& g, double T0, const std::string& what)
 
 } // namespace
 
+double solve_heat_balance (const std::function<double(double)>& g, double T0, const std::string& what)
+{
+    return solve_temperature(g, T0, what);
+}
+
 AirFilm ieee738_air (double T_film, double elevation)
 {
     AirFilm a;
@@ -136,6 +142,10 @@ double heat_gain (const LineThermalProps& p, const ThermalSettings& s, double T,
 double steady_temperature (const LineThermalProps& p, const ThermalSettings& s, double T_a, double V, double phi, double E_fire,
                            const std::string& where)
 {
+    if (p.cover.on) {
+        CoverState c;
+        return cover_steady_temperature(p, s, T_a, V, phi, E_fire, c, where);
+    }
     // g = -heat_gain has one sign change: the losses grow faster than the Joule heating above T_a
     return solve_temperature([&] (double T) { return -heat_gain(p, s, T, T_a, T_a, V, phi, E_fire); }, T_a,
                              "conductors.thermal_model" + (where.empty() ? std::string() : " (" + where + ")") +
@@ -145,6 +155,7 @@ double steady_temperature (const LineThermalProps& p, const ThermalSettings& s, 
 double steady_rating (const LineThermalProps& p, const ThermalSettings& s, double T_max, double T_a, double T_s, double V,
                       double phi, double E_fire)
 {
+    if (p.cover.on) { return cover_steady_rating(p, s, T_max, T_a, T_s, V, phi, E_fire); }
     LineThermalProps idle = p;
     idle.current = 0.0;
     const double q_net = -heat_gain(idle, s, T_max, T_a, T_s, V, phi, E_fire);   // q_c + q_r - q_s - q_f
@@ -154,6 +165,7 @@ double steady_rating (const LineThermalProps& p, const ThermalSettings& s, doubl
 double implicit_step (const LineThermalProps& p, const ThermalSettings& s, double T_old, double dt,
                       double T_a, double T_s, double V, double phi, double E_fire, const std::string& where)
 {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!p.cover.on, "implicit_step: a covered conductor steps with cover_step()");
     return solve_temperature([&] (double T) { return p.heat_capacity * (T - T_old) - dt * heat_gain(p, s, T, T_a, T_s, V, phi, E_fire); },
                              T_old, "conductors.thermal_model" + (where.empty() ? std::string() : " (" + where + ")") +
                              ": a temperature step");
