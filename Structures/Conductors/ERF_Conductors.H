@@ -29,6 +29,7 @@
 #include "ERF_StrengthLoss.H"
 #include "ERF_LogTrim.H"
 #include "ERF_TowerThermal.H"
+#include "ERF_ConcreteHeat.H"
 #include "ERF_WoodChar.H"
 #include "ERF_RunningStats.H"
 #include "ERF_Transformer.H"
@@ -259,6 +260,9 @@ public:
     const erf_conductors::WoodChar* wood_char () const { return m_wood_char.get(); }
     /** The towers m_wood_char chars (indices into towers(), in its order): every wood pole. */
     const std::vector<std::size_t>& charred_towers () const { return m_charred; }
+    /** The concrete poles' walls under a fire, or null (conductors.thermal.towers), and their towers (indices into towers(), in its order). */
+    const erf_conductors::ConcreteHeat* concrete_heat () const { return m_concrete_heat.get(); }
+    const std::vector<std::size_t>& concrete_towers () const { return m_concrete; }
 
 private:
     Conductors (ConductorInputs_t in, int anchor);
@@ -434,7 +438,7 @@ private:
     /**
      * With conductors.thermal.towers, create m_tower_thermal for every steel frame tower (m_heated) and m_wood_char for
      * every wood pole (m_charred), and each member's three Gauss points and axis in ERF's axes (m_member_points,
-     * m_member_axes; m_char_points, m_char_axes); aborts, naming the key, without the conductors' thermal model, without
+     * m_member_axes; m_char_points, m_char_axes), and the same for every concrete pole (m_concrete_heat, m_concrete); aborts, naming the key, without the conductors' thermal model, without
      * a frame tower, on a frame tower whose type sets steel_temperature, on a member without a perimeter
      * (member_section()), or on a wood pole whose type gives no char_onset_flux.
      */
@@ -445,6 +449,8 @@ private:
      * width-to-thickness flags.
      */
     void write_member_tables () const;
+    /** Remove the concrete poles' logs of an earlier run (I/O rank). */
+    void remove_concrete_logs () const;
     /**
      * Append a row of every frame tower's node displacements (from where it stands under its weight at its first
      * temperature, x y z per node, frame axes, m) and, where checked, its members' utilisation to
@@ -637,6 +643,10 @@ private:
     std::unique_ptr<erf_conductors::WoodChar> m_wood_char;         //!< wood_char(): the wood poles' char depths, or null
     std::vector<std::size_t> m_charred;                            //!< charred_towers()
     std::vector<std::vector<double>> m_char_points;                //!< per wood pole: 3 Gauss points per member, 3 coordinates each (m)
+    std::unique_ptr<erf_conductors::ConcreteHeat> m_concrete_heat; //!< concrete_heat()
+    std::vector<std::size_t> m_concrete;                           //!< concrete_towers()
+    std::vector<std::vector<double>> m_concrete_points;            //!< per concrete pole, as m_char_points
+    std::vector<std::vector<double>> m_concrete_axes;              //!< per concrete pole, as m_char_axes
     std::vector<std::vector<double>> m_char_axes;                  //!< per wood pole: each member's unit axis, repeated per Gauss point
     /**
      * Step the conductors' temperatures over [time, time + dt] and set the spans' lengths (m_thermal), and the

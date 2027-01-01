@@ -24,6 +24,8 @@ lowers its stiffness and strength (section "Steel at temperature", EN 1993-1-2).
 A type with ``conductors.<type>.structure = pole`` is a tubular steel pole on
 one foundation, on the same frame model; its members are checked in bending
 (section "Tubular steel poles", ASCE/SEI 48-19). A type with
+``structure = concrete_pole`` is a hollow prestressed concrete pole, checked on its
+ultimate moment and heated by a fire (section "Concrete poles"). A type with
 ``structure = wood_pole`` is a solid wood pole, checked on its bending strength
 and charred by a fire (section "Wood poles").
 
@@ -621,6 +623,226 @@ for Steel Single Pole and H-Frame Structures*, and RUS Bulletin 1724E-205,
 Agriculture, Rural Utilities Service (the shape factors and the worked example).
 With thanks to ASCE and to the Rural Utilities Service.
 
+Concrete poles
+--------------
+
+This section describes how the model stands a prestressed concrete pole on the
+frame model, checks its members and heats them in a fire. A tower type with
+``conductors.<type>.structure = concrete_pole`` is a hollow round concrete shaft
+with prestressing strands in its wall and a round steel tube as its cross-arm, on
+one foundation. The implementation is
+``Structures/Towers/ERF_ConcreteChecks.{H,cpp}`` (sections and checks),
+``ERF_ConcretePoleFrame.{H,cpp}`` (the generated frame) and
+``Structures/Conductors/ERF_ConcreteHeat.{H,cpp}`` (class ``ConcreteHeat``, the
+walls' temperatures). Without a concrete pole type nothing changes.
+
+**Frame.** The outside diameter tapers linearly from ``base_width`` at the ground
+to ``top_width`` at the cross-arm, and the wall from the first value of
+``concrete_wall`` to its second. Above the cross-arm the shaft keeps its top section
+over ``peak``. It is stepped as a steel pole's: ``segments`` beam elements, each
+with the hollow section at its mid-height and a property set of its own. The
+members have the modulus ``concrete_modulus`` and the density ``concrete_density``
+and are uncracked. The foundation, the links of the loads to the frame and the drag
+nodes are those of a steel pole; the shaft is a round surface with the coefficient
+1.0 (or ``drag_coefficient``).
+
+**Ultimate moment.** The strength is the one of the PCI guide (ASCE-PCI 1997,
+Section 5.5). At failure the strain at the compression face is
+:math:`\varepsilon_c = 0.003` and plane sections stay plane. With the neutral axis
+at the depth :math:`c` from that face, the concrete carries
+:math:`0.85 f'_c` over the depth :math:`\beta_1 c`, and a strand at the height
+:math:`y_i` from the axis, in a section of outside radius :math:`R`, has the strain
+and the stress
+
+.. math::
+
+   \varepsilon_i = \varepsilon_{pe} + \varepsilon_{ce}
+      + \varepsilon_c \frac{(R - y_i) - c}{c} , \qquad
+   f_i = \max\!\left(-0.9 f_{pu}, \min(0.9 f_{pu}, E_s \varepsilon_i)\right) .
+
+:math:`\varepsilon_{pe} = f_{pe}/E_s` is the strain of the effective prestress
+:math:`f_{pe}` (``strand_prestress``), :math:`\varepsilon_{ce} = n_s A_s f_{pe} /
+(A_c E_c)` the concrete's strain under it, :math:`n_s` and :math:`A_s` the number
+and the area of the strands, :math:`A_c` the section's area, :math:`E_c` the
+concrete's modulus, :math:`f_{pu}` the strands' breaking stress and :math:`E_s =
+197.2` GPa (28,600 ksi) their modulus. :math:`\beta_1` is 0.85 up to 4000 psi, less
+0.05 for each 1000 psi above and at least 0.65. The depth :math:`c` balances the axial
+forces,
+
+.. math::
+
+   0.85 f'_c \int_{A(\beta_1 c)} dA = \sum_i A_s f_i , \qquad
+   M_n = 0.85 f'_c \int_{A(\beta_1 c)} y\, dA - \sum_i A_s f_i y_i ,
+
+where :math:`A(\beta_1 c)` is the part of the wall within :math:`\beta_1 c` of the
+compression face. The moment is found with a strand on the bending axis and with the
+axis between two strands, and the smaller is kept.
+
+**Why the strands stop at 0.9 of their strength.** The guide takes the strands'
+stress from a measured curve. The model uses a straight line up to
+:math:`0.9 f_{pu}`, the least load at 1 % extension that the guide's strand table
+asks for, and holds that stress beyond it. On the twelve sections of the guide's Example 1 the
+ultimate moments, times the guide's reduction factor of 0.90, are 1.00 to 1.08 times
+the printed ones (1.04 on average).
+
+**Check.** A shaft member is checked at its two ends on the sections there,
+
+.. math::
+
+   u = \frac{\sqrt{M_x^2 + M_y^2}}{M_n} + \frac{|P|}{P_n} ,
+
+with :math:`P_n = 0.9 f_{pu} n_s A_s` in tension and, in compression, :math:`0.85
+f'_c A_c` less the pull the strands keep at the strain 0.003. The straight line between
+the two strengths is an assumption of this model. It is on the safe side for a cold pole,
+whose bending strength a small compression raises. For a heavily heated section it can be on the
+other side, by 1.5 % with an axial force of :math:`0.02 P_n` and 11 % with :math:`0.1 P_n` at worst in a
+sweep of sections. A utilisation of 1 is the nominal
+strength under the loads computed: neither the guide's reduction factor nor load
+factors are applied. ``thin`` marks a member whose moment is over its cracking moment
+
+.. math::
+
+   M_{cr} = \left( 7.5 \sqrt{f'_c} + \frac{n_s A_s f_{pe}}{A_c} \right) \frac{I}{R}
+
+(:math:`f'_c` in psi in the square root), from which on the real pole is softer than
+the uncracked frame. The cross-arm is checked by ASCE/SEI 48-19, as a steel pole's.
+
+**Heating.** With ``conductors.thermal.towers = true`` every shaft member has a
+temperature profile :math:`T(r)` through its wall, at its mid-height section:
+
+.. math::
+
+   C(T) \frac{\partial T}{\partial t} = \frac{1}{r} \frac{\partial}{\partial r}
+      \left( k(T)\, r \frac{\partial T}{\partial r} \right) , \qquad
+   k \frac{\partial T}{\partial r}\Big|_{R} = \epsilon E + h (T_a - T)
+      + \epsilon \sigma (T_s^4 - T^4) , \qquad
+   \frac{\partial T}{\partial r}\Big|_{R - t} = 0 .
+
+:math:`E` is the fire's irradiance on the member (the three-point Gauss mean of the
+point-source sum, as for the towers' steel), :math:`\epsilon` is
+``concrete_emissivity``, :math:`h` ``conductors.thermal.tower_convection``,
+:math:`T_a` the air's temperature at the member, :math:`T_s` that of the surroundings
+(``conductors.thermal.surroundings_rate``; absolute temperatures in the radiation),
+:math:`\sigma` the Stefan-Boltzmann constant and :math:`t` the wall. The
+properties are those of concrete in NIST Technical Note 1681, Section 4.6 (after Lie
+1992), which the note's Section 4.2.2.1 lets stand for high-strength concrete, with
+:math:`T` in °C:
+
+====================  ==================================  ==============
+:math:`T` (°C)        :math:`C` (MJ/(m³ K))               :math:`k` (W/(m K))
+====================  ==================================  ==============
+0 to 200              :math:`0.005\,T + 1.7`              :math:`1.9 - 0.00085\,T` up to 800, 1.22 above
+200 to 400            2.7
+400 to 500            :math:`0.013\,T - 2.5`
+500 to 600            :math:`10.5 - 0.013\,T`
+over 600              2.7
+====================  ==================================  ==============
+
+The wall is split into ``concrete_cells`` rings. A step is implicit (backward Euler), and
+conserves the heat content :math:`\int C\,dT`. A step longer than 2 s is split, since the spalling
+is looked for at the end of each: tested once in 30 s, it would come late and the strands 60 °C cooler.
+Use at least the default 40 rings with spalling. The cross-arm heats as the steel towers'
+members do (:doc:`Conductors`, "Tower steel temperature under a fire"): its
+strength follows its temperature, its stiffness in the frame does not.
+
+**Strength left.** Every ring keeps the highest temperature it has had, and so do
+the strands. In the moment above :math:`f'_c` is multiplied in each ring by TN
+1681's factor for high-strength concrete in compression (its Figure 4.13),
+
+.. math::
+
+   \frac{f'_{c,T}}{f'_c} = \begin{cases} 1 & T \le 50 \\ 1.28 - 0.0056\,T & 50 < T \le 100 \\
+      0.72 & 100 < T \le 350 \\ 1.31 - 0.00168\,T & 350 < T \le 778 \\ 0 & T > 778 , \end{cases}
+
+and :math:`f_{pu}` by the factor of cold-drawn prestressing steel, read from TN
+1681's Figure 4.15 (after ACI 216.1-07) to about 0.01:
+
+======================  ====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====
+:math:`T` (°F)          200   300    400    500    600    700    800    900    1000   1100   1200   1300   1400
+:math:`T` (°C)          93    149    204    260    316    371    427    482    538    593    649    704    760
+factor                  1     0.983  0.94   0.865  0.76   0.64   0.50   0.375  0.273  0.185  0.116  0.069  0.036
+======================  ====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====
+
+**Spalling.** When the outer face of a member first reaches ``spall_temperature``,
+the outer ``spall_depth`` of its wall falls off, all around and once. The concrete
+there carries nothing, the face under it takes the fire, strands that are no longer covered
+take the face's temperature, and the frame is rebuilt with the smaller section, as
+for a charred wood pole; the member keeps its mass. With
+``spall_depth = 0``, the default, nothing spalls.
+
+**Why spalling is an input.** It controls the strength left. In a 400 mm pole with an
+80 mm wall and strands 25 mm deep, 100 kW/m² for two minutes takes the covered
+strands to 89 °C (with :math:`h = 35` W/(m² K)), where they keep their strength; bared, they follow the face to several
+hundred degrees. The sources do not predict when a pole spalls. TN 1681 reports explosive spalling of high-strength
+concrete between 220 and 280 °C, measured at the depth that spalls, and depths of 25 to 75 mm.
+``spall_temperature`` is the temperature of the outer face, which gets there much sooner: under
+100 kW/m² the face of that pole reaches 250 °C in 30 s and the depth of 25 mm in 12 min. The source's range
+used for the face therefore gives an early spalling, and a higher value a later one. In the burn tests of
+Fouad et al. (2022) on 45 ft prestressed poles with the lower 12 ft in flames, the
+concrete spalled 1 to 6 ft above the ground; the pole burned for two minutes failed at
+the load of the unburned one (4203 against 4164 lb) and the one burned for three
+minutes at 3203 lb, 23 % less. The paper gives neither the walls nor the strands nor any
+temperature in the concrete, so the model is not calibrated to it. A separate Python calculation with the
+same equations and an assumed section (64 mm wall, strands 25 mm deep) leaves 0.86 of the strength
+after two minutes and 0.84 after three without spalling, and 0.70 and 0.68 with 13 mm spalled, where the tests
+have 1.01 and 0.77. A user who assesses a
+line should run with and without spalling.
+
+**Outputs.** ``concrete_heat.dat`` has one row per concrete pole and output step: the
+hottest outer face (°C), the strands' highest peak temperature (°C) and its member, the largest
+irradiance (W/m²), the number of members spalled, the least fraction of an
+ultimate moment left, the hottest cross-arm member (°C) and the frame's rebuilds.
+``tower_<tower>_member_concrete.dat`` has every shaft member's strand peak temperature
+and fraction of its ultimate moment left. ``frame_<tower>_members.dat`` lists each
+member's sections and cold strengths. In the capacity record a shaft member has the
+capacity :math:`0.9 f_{pu} n_s A_s` at its strands' peak temperature and the demand
+:math:`u` times that.
+
+**Limits.**
+
+- The irradiance of the side that faces the fire is taken all around the shaft. For a fire on one side
+  this overstates the loss of strength.
+- The strands' factor is the strength while hot. Used at the peak temperature after
+  the pole has cooled, it stands in for the residual strength, for which the sources
+  used here give no data; steel usually recovers a part of its strength. The concrete's factor is
+  also a hot one. Phan and Carino (2001) measured 0.80, 0.81, 0.74 and 0.50 after
+  cooling from 100, 200, 300 and 450 °C, where the model takes 0.72, 0.72, 0.72 and 0.55.
+- Spalling happens once per member, at once and to one depth.
+- The heat that evaporating water takes up is left out, so the wall is somewhat hotter than a moist one.
+- Thermal strains, the loss of prestress by heating and the loss of bond between strand and
+  concrete are not modelled.
+- The frame stays uncracked and its stiffness does not fall with temperature, only with
+  spalling. A member flagged ``thin`` deflects more than computed.
+- The strands keep their cold modulus when hot. With the reduced one of TN 1681's Figure 4.16 the moment left
+  of a spalled section changes by -4 % to +10 %.
+- All strands run the whole length. Strands that stop part of the way up, as in some
+  tall poles, are not modelled, nor the development length near the top, spiral
+  reinforcement, shear or torsion.
+- The analysis is linear, as for a steel pole: no second-order moment.
+- The air temperature comes from the flow; a flame that touches the pole is represented only
+  by the irradiance.
+
+**Restart.** A checkpoint holds the walls' temperatures and peaks, the spalled members and the
+cross-arm's temperatures (``<chk>/conductors/concrete_heat``) and, with the
+frame's motion, the depths its sections lost. A restart must keep ``structure``,
+the dimensions, ``strand_depth``, ``concrete_cells`` and ``spall_depth``. The other strand keys,
+``concrete_strength``, ``concrete_emissivity`` and ``spall_temperature`` are not in the checkpoint:
+the restart uses the inputs' values. A restart with
+``conductors.thermal.towers = false`` from a checkpoint with a spalled member stops; from one
+without, it carries on at the cold strength, with a warning.
+
+**Sources.** ASCE-PCI Committee on Concrete Poles (1997), Guide for the Design of
+Prestressed Concrete Poles, *PCI Journal* 42(6), 94-134 (Section 5.5, Appendix G).
+Phan, L. T., McAllister, T. P., Gross, J. L. and Hurley, M. J., editors (2010), *Best
+Practice Guidelines for Structural Fire Resistance Design of Concrete and Steel
+Buildings*, NIST Technical Note 1681 (Sections 4.2, 4.4.5 and 4.6). Phan, L. T. and Carino, N.
+J. (2001), *Mechanical Properties of High-Strength Concrete at Elevated Temperatures*,
+NISTIR 6726. Fouad, F. H., Ackerman, M. and Barnett, R. (2022), Fire testing of
+concrete and steel electric utility poles, *Electrical Transmission and Substation
+Structures 2022*, 596-608, doi:10.1061/9780784484463.048. RUS Bulletins 1724E-206 and
+1724E-216, U.S. Department of Agriculture, Rural Utilities Service (usual strengths, covers
+and walls). With thanks to PCI, NIST, ASCE, the Rural Utilities Service and these authors.
+
 Wood poles
 ----------
 
@@ -1011,7 +1233,9 @@ another frame stops with a message that names the type: it must keep
 ``structure`` and the dimensions the frame is made from, among them
 ``pole_spacing``, ``x_brace`` and ``brace_timber``, the moduli, and the places
 where lines hang between the poles. A checkpoint written
-before a part of this record is read without that part of the check.
+before a part of this record is read without that part of the check. An H-frame's
+checkpoint from before its cross-arm had joints where the lines hang is another frame's
+and cannot be continued.
 
 **Source.** RUS Bulletin 1724E-200 (Eqs. 13-16 and 13-17, Table 13-3,
 Figures 13-12 to 13-14), cited above. With thanks to the Rural Utilities
@@ -1066,7 +1290,9 @@ the frame itself writes nothing).
   and :math:`F_a A`, and ``thin`` marks a section beyond the range of ASCE/SEI
   48-19's equations. For a wood member, the strengths are :math:`F_b A` on the
   section left and ``thin`` marks a section under the least width for the
-  one-dimensional char rate.
+  one-dimensional char rate. For a concrete member, :math:`F_y` is :math:`f'_c`, the strengths
+  are :math:`P_n` in tension and compression at the peak temperatures and ``thin`` marks a
+  moment over the cracking moment.
 - ``tower_<tower>_frame.dat``, every ``node_output_int`` steps: the frame nodes'
   displacements (frame axes, from where the frame stands under its weight at its
   first temperature) and the members' utilisations; its header lists the nodes'
@@ -1109,7 +1335,8 @@ Verification
 This section lists what the unit tests ``DirectionCosines``, ``BeamElement``,
 ``Frame``, ``BeamMass``, ``FrameModes``, ``FrameDynamics``, ``RigidBodyMass``,
 ``FrameSubDyn``, ``FrameTower``, ``RigidLink``, ``LatticeFrame``,
-``MemberChecks``, ``HeatedFrame``, ``PoleChecks``, ``PoleFrame`` and ``PoleTower``
+``MemberChecks``, ``HeatedFrame``, ``PoleChecks``, ``PoleFrame``, ``PoleTower``,
+``ConcreteChecks``, ``ConcretePoleFrame``, ``ConcretePoleTower``, ``ConcreteWall`` and ``ConcreteHeat``
 (``Structures/Tests/Unit``) compare with.
 
 - Beam theory, exact for these elements at the nodes, with one and five elements
@@ -1124,6 +1351,12 @@ This section lists what the unit tests ``DirectionCosines``, ``BeamElement``,
   :math:`a = E I_c/h` and :math:`b = E I_b/W` (slope-deflection).
 - A triangulated truss of slender members: the pin-jointed member forces and
   reactions.
+- Concrete poles: the ultimate and cracking moments of the twelve sections of Example 1 in
+  the PCI guide's Appendix G, within 9 % and 6 %; the ultimate moment of a cold and of a heated, spalled
+  section against a strip integration in Python, to 0.02 %; a wall's temperatures over 120 s of
+  100 kW/m² and 18 min of cooling against a fine-mesh solution in Python, within 2 °C at the face and
+  0.4 °C at the strands; the heat content against the heat taken in; a restart to the bit. The test case
+  ``Conductors_ConcretePole`` checks a whole run against a script that shares no code with the model.
 - Equilibrium: on a lattice tower with a spring base, the reactions balance
   arbitrary joint loads and gravity in force and in moment.
 - SubDyn stiffness: three SubDyn input files (``Structures/Tests/test_files/FrameSubDynTower``,

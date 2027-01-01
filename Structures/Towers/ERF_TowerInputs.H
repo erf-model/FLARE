@@ -102,7 +102,7 @@ namespace erf_towers {
  *                                          drag nodes into the flow, in units of the anchor level's x spacing dx;
  *                                          default conductors.epsilon; needs conductors.drag_on_flow = true
  *                                          as that key does, a warning with drag_on_flow = false given)
- *   conductors.lattice.structure = lattice   (lattice, pole or wood_pole; default lattice. pole: a tubular steel pole on
+ *   conductors.lattice.structure = lattice   (lattice, pole, concrete_pole, wood_pole or wood_h_frame; default lattice. pole: a tubular steel pole on
  *                                          one foundation, which takes base_width and top_width as its
  *                                          shaft's outside diameters and has the keys below; it takes none
  *                                          of the lattice's solidity, arm_depth, weight, leg_spacing,
@@ -153,6 +153,27 @@ namespace erf_towers {
  *                                          poles' plane; both > 0; must be set with x_brace)
  *   conductors.hframe.brace_capacity = 88964. (N; the tension or compression a brace's hardware holds; in [0, 1e7];
  *                                          0: not checked; default 88964, 20,000 lb; needs x_brace)
+ *
+ *   conductors.spun.structure = concrete_pole (a hollow round prestressed concrete pole on one foundation with a round
+ *                                          steel tube as its cross-arm; base_width and top_width are its shaft's outside
+ *                                          diameters. It takes the steel pole's arm_tube, yield_strength (the tube's),
+ *                                          allowable_overturning, segments, peak, arm_length, drag_coefficient (0: 1) and
+ *                                          damping_ratio, and the keys below)
+ *   conductors.spun.concrete_strength = 6.2e7 (Pa; f'c; in [2e7, 1.5e8]; must be set)
+ *   conductors.spun.concrete_modulus = 3.7e10 (Pa; in [1e10, 1e11]; must be set)
+ *   conductors.spun.concrete_density = 2400. (kg/m^3; in [1500, 3500]; default 2400)
+ *   conductors.spun.concrete_wall = 0.088 0.0635 (m; the wall at the ground and at the cross-arm, or one value for both;
+ *                                          > 0 and under half the diameter there; must be set)
+ *   conductors.spun.strand_count = 16        (in [4, 200]; must be set)
+ *   conductors.spun.strand_area = 9.871e-5   (m^2; one strand's steel; in [1e-6, 1e-3]; must be set)
+ *   conductors.spun.strand_strength = 1.862e9 (Pa; f_pu; in [1e9, 2.5e9]; must be set)
+ *   conductors.spun.strand_prestress = 6.43e8 (Pa; after losses; > 0, at most 0.8 strand_strength; must be set)
+ *   conductors.spun.strand_depth = 0.030     (m; outer face to the strands' centres; > 0, within the wall; must be set)
+ *   conductors.spun.concrete_emissivity = 0.8 (in (0, 1]; default 0.8; used with conductors.thermal.towers, as are the next three)
+ *   conductors.spun.concrete_cells = 40      (rings through the wall; in [10, 200]; default 40)
+ *   conductors.spun.spall_depth = 0.         (m; the cover that falls off; in [0, 0.8 of the thinnest wall]; default 0: none)
+ *   conductors.spun.spall_temperature = 0.   (C; the outer face's temperature at which it does; in [100, 1000]; must be
+ *                                          set with spall_depth, and only with it)
  *
  * Every value must also be finite. The members mirror the keys, with the same units.
  */
@@ -218,6 +239,23 @@ struct TowerType
     amrex::Real brace_capacity{amrex::Real(88964.0)};  //!< N: the load a brace's hardware holds (20,000 lb); 0: not checked
     bool brace_capacity_given{false};                  //!< brace_capacity was given (it needs x_brace)
 
+    amrex::Real concrete_strength{0.0};                //!< Pa: a concrete pole's compressive strength f'c
+    amrex::Real concrete_modulus{0.0};                 //!< Pa: its modulus of elasticity
+    amrex::Real concrete_density{amrex::Real(2400.0)}; //!< kg/m^3: with its reinforcement
+    bool concrete_density_given{false};                //!< concrete_density was given (a concrete pole's)
+    std::vector<amrex::Real> concrete_wall;            //!< m: the shaft's wall at the ground and at the cross-arm, or one value for both
+    int strand_count{0};                               //!< the prestressing strands, equally spaced around the wall
+    amrex::Real strand_area{0.0};                      //!< m^2: one strand's
+    amrex::Real strand_strength{0.0};                  //!< Pa: f_pu
+    amrex::Real strand_prestress{0.0};                 //!< Pa: the effective stress after losses
+    amrex::Real strand_depth{0.0};                     //!< m: from the outer face to the strands' centres
+    amrex::Real concrete_emissivity{amrex::Real(0.8)}; //!< -
+    bool concrete_emissivity_given{false};             //!< concrete_emissivity was given (a concrete pole's)
+    int concrete_cells{40};                            //!< rings through the wall
+    bool concrete_cells_given{false};                  //!< concrete_cells was given (a concrete pole's)
+    amrex::Real spall_depth{0.0};                      //!< m; 0: no spalling
+    amrex::Real spall_temperature{0.0};                //!< C: of the outer face; 0: not given
+
     /** The number of drag nodes on the cross-arm, one per equal segment at its face's centroid (half on each side). */
     static constexpr int arm_segments = 4;
     static_assert(arm_segments % 2 == 0, "the cross-arm's drag nodes come in pairs, one per side");
@@ -232,8 +270,13 @@ struct TowerType
     bool is_h_frame () const { return structure == "wood_h_frame"; }
     /** Whether the tower is of solid wood: one pole (structure = wood_pole) or an H-frame's two (wood_h_frame). */
     bool is_wood () const { return structure == "wood_pole" || is_h_frame(); }
-    /** Whether the tower is made of poles (structure = pole, a steel tube, wood_pole or wood_h_frame) and not a four-legged lattice. */
-    bool is_pole () const { return structure == "pole" || is_wood(); }
+    /** Whether the tower is a prestressed concrete pole (structure = concrete_pole). */
+    bool is_concrete () const { return structure == "concrete_pole"; }
+    /** A concrete pole's wall at the ground and at the cross-arm (m). */
+    amrex::Real wall_base () const { return concrete_wall.empty() ? amrex::Real(0.0) : concrete_wall.front(); }
+    amrex::Real wall_top () const { return concrete_wall.empty() ? amrex::Real(0.0) : concrete_wall.back(); }
+    /** Whether the tower is made of poles (structure = pole, a steel tube, concrete_pole, wood_pole or wood_h_frame) and not a four-legged lattice. */
+    bool is_pole () const { return structure == "pole" || is_wood() || is_concrete(); }
     /** The number of shafts: an H-frame's two, else one. */
     int shafts () const { return is_h_frame() ? 2 : 1; }
     /** Whether an H-frame has an X-brace. */
@@ -271,6 +314,10 @@ struct TowerType
     std::string validate_pole () const;
     /** validate() for structure = wood_pole or wood_h_frame: its own keys in range, and no key of a lattice tower, a one-mode tower or a steel pole. */
     std::string validate_wood () const;
+    /** validate() for structure = concrete_pole. */
+    std::string validate_concrete () const;
+    /** The first concrete pole key given on a type that is not one (an empty string: none). */
+    std::string concrete_key_given () const;
     /** The first wood pole key given on a type that is not one (an empty string: none). */
     std::string wood_key_given () const;
     /** The first H-frame key given on a type that is not one (an empty string: none). */

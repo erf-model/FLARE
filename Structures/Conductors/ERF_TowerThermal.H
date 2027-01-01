@@ -71,6 +71,9 @@ struct MemberSection { double area{0.0}, perimeter{0.0}, width{0.0}; };
 bool member_section (const erf_towers::FrameInputs& in, const std::vector<erf_towers::MemberDesign>* designs, std::size_t m,
                      MemberSection& sec, std::string& err);
 
+/** The section of a pole's tube, round or polygonal, from its design data. */
+MemberSection tube_section (const erf_towers::MemberDesign& d);
+
 /** The settings of the towers' heating: conductors.thermal.tower_* */
 struct TowerThermalSettings
 {
@@ -79,6 +82,9 @@ struct TowerThermalSettings
     double reduction_tolerance{0.01};  //!< rebuild a frame when a member's k_y or k_E moves by more than this fraction [-]
     double surroundings_rate{5.0};     //!< conductors.thermal.surroundings_rate, the conductors' key [K/h] (follow_ambient())
 };
+
+/** Read conductors.thermal.tower_* and surroundings_rate over the defaults, unchecked. */
+TowerThermalSettings read_tower_settings ();
 
 /** The first problem with the settings (the key and its range), or an empty string. */
 std::string check (const TowerThermalSettings& s);

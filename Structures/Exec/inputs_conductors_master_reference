@@ -185,15 +185,18 @@ conductors.thermal.towers = false          # true or false. The towers under the
                                                 #   (tower_temperature.dat); every member of every wood pole (8f) chars
                                                 #   at its type's char_rate while its fire irradiance is at least
                                                 #   char_onset_flux, and the frame is rebuilt on the sections left
-                                                #   (wood_char.dat). true needs thermal_model = ieee738, a frame tower,
+                                                #   (wood_char.dat); a concrete pole (8h) heats through its wall and
+                                                #   can spall, and its steel cross-arm heats (concrete_heat.dat).
+                                                #   true needs thermal_model = ieee738, a frame tower,
                                                 #   no type's steel_temperature other than 20, and char_onset_flux on
                                                 #   every wood pole's type. Default: false
 conductors.thermal.tower_emissivity = 0.7   # Real in (0, 1]. The steel's emissivity and absorptivity. Default: 0.7
-conductors.thermal.tower_convection = 25.0  # Real in [0, 200] (W/(m^2 K)). Convection between the members and the
-                                                #   air. Default: 25
+conductors.thermal.tower_convection = 25.0  # Real in [0, 200] (W/(m^2 K)). Convection between the members, of
+                                                #   steel or concrete, and the air. Default: 25
 conductors.thermal.tower_reduction_tolerance = 0.01  # Real in (0, 0.2]. Rebuild a tower's frame when a member's k_y
                                                 #   or k_E (EN 1993-1-2 Table 3.1) has moved by more than this
-                                                #   fraction; a wood pole's, when a member's bending stiffness has.
+                                                #   fraction; a wood pole's, when a member's bending stiffness has;
+                                                #   a concrete pole's is rebuilt when it spalls, whatever this is.
                                                 #   Default: 0.01
 conductors.ground_contact    = false       # true or false. The terrain holds the lines up: each line's MoorDyn
                                                 #   system takes the anchor level's terrain under it, raised by the
@@ -522,7 +525,7 @@ conductors.lattice.epsilon = 2.0                 # Real > 0 (cells). Width of th
 #     frame_panels, leg_angle, brace_angle, bracing, angle_principal_axes, diagonal_wind_factor or
 #     arm_outside_shaft = false). Its members are checked in bending by ASCE/SEI 48-19 Section 5.2.
 #     To use it, add "pole" to conductors.tower_types and set conductors.<line>.tower_type = pole.
-#conductors.pole.structure      = pole        # lattice, pole, wood_pole or wood_h_frame. Default: lattice
+#conductors.pole.structure      = pole        # lattice, pole, concrete_pole, wood_pole or wood_h_frame. Default: lattice
 #conductors.pole.base_width     = 0.9         # Real > 0 (m). The shaft's outside diameter at the ground, across
 #                                             #   the flats of a polygon. Must be set
 #conductors.pole.top_width      = 0.4         # Real in (0, base_width] (m). Its diameter at the cross-arm; the
@@ -558,7 +561,7 @@ conductors.lattice.epsilon = 2.0                 # Real > 0 (cells). Width of th
 #     (RUS Bulletin 1724E-200 Eq. 13-1), and with conductors.thermal.towers = true a fire chars them.
 #     The values are the bulletin's Douglas fir, 55 ft, class 1 pole, 47.5 ft above the ground.
 #     To use it, add "wood" to conductors.tower_types and set conductors.<line>.tower_type = wood.
-#conductors.wood.structure      = wood_pole   # lattice, pole, wood_pole or wood_h_frame. Default: lattice
+#conductors.wood.structure      = wood_pole   # lattice, pole, concrete_pole, wood_pole or wood_h_frame. Default: lattice
 #conductors.wood.base_width     = 0.3711      # Real > 0 (m). The shaft's diameter at the ground. Must be set
 #conductors.wood.top_width      = 0.2182      # Real in (0, base_width] (m). Its diameter at the cross-arm; the
 #                                             #   peak keeps it. Must be set
@@ -601,7 +604,7 @@ conductors.lattice.epsilon = 2.0                 # Real > 0 (cells). Width of th
 #     brace also as a column (RUS Bulletin 1724E-200 Eq. 13-17). The values are the bulletin's 115 kV
 #     brace and spacing (Table 13-3) on the poles of 8f.
 #     To use it, add "hframe" to conductors.tower_types and set conductors.<line>.tower_type = hframe.
-#conductors.hframe.structure    = wood_h_frame  # lattice, pole, wood_pole or wood_h_frame. Default: lattice
+#conductors.hframe.structure    = wood_h_frame  # lattice, pole, concrete_pole, wood_pole or wood_h_frame. Default: lattice
 #conductors.hframe.base_width   = 0.3711      # As 8f: each pole's diameter at the ground. Must be set
 #conductors.hframe.top_width    = 0.2182      # As 8f. Must be set
 #conductors.hframe.pole_spacing = 3.81        # Real > base_width (m). The two poles, axis to axis, across
@@ -626,3 +629,47 @@ conductors.lattice.epsilon = 2.0                 # Real > 0 (cells). Width of th
 #                                             #   larger of the two is the demand. Default: 0
 #     peak, segments, drag_coefficient, the wood_* keys, arm_strength (also the brace's strength),
 #     damping_ratio and the char keys: as 8f.
+
+# --- 8h: a prestressed concrete pole (its own type; none of the keys 8e refuses, nor pole_wall, pole_sides,
+#     pole_bend_radius and steel_temperature). A hollow round shaft on one foundation with a steel tube as its
+#     cross-arm; the members are checked on their ultimate moment (PCI guide, 1997), and with
+#     conductors.thermal.towers = true a fire heats the wall and the strands (concrete_heat.dat). The pole below
+#     is the guide's Example 1. To use it, add "spun" to conductors.tower_types and set
+#     conductors.<line>.tower_type = spun.
+#conductors.spun.structure       = concrete_pole # lattice, pole, concrete_pole, wood_pole or wood_h_frame.
+#                                                #   Default: lattice
+#conductors.spun.base_width      = 0.69088       # Real > 0 (m). The outside diameter at the ground. Must be set
+#conductors.spun.top_width       = 0.28448       # Real in (0, base_width] (m). At the cross-arm; the peak keeps
+#                                                #   it. Must be set
+#conductors.spun.arm_length      = 3.0           # Real > top_width (m). The cross-arm from tip to tip. Must be
+#                                                #   set
+#conductors.spun.arm_tube        = 0.2 0.006     # 2 Reals > 0 (m). The steel cross-arm's outside diameter and
+#                                                #   wall. Must be set
+#conductors.spun.yield_strength  = 0.0           # Real >= 0 (Pa). The cross-arm's steel; 0: 3.45e8. Default: 0
+#conductors.spun.peak            = 0.5           # Real >= 0 (m). The shaft above the cross-arm. Default: 0
+#conductors.spun.segments        = 10            # Integer in [1, 200], and at least (base_width - top_width) /
+#                                                #   (0.3 top_width). Default: 10
+#conductors.spun.drag_coefficient = 0.0           # Real >= 0. On the shaft's diameter; 0: 1.0. Default: 0
+#conductors.spun.damping_ratio   = 0.02          # Real in (0, 1). The frame's Rayleigh damping. Default: 0.02
+#conductors.spun.allowable_overturning = 0.0           # Real >= 0 (N m). As 8e. Default: 0
+#conductors.spun.concrete_strength = 6.2053e7      # Real in [2e7, 1.5e8] (Pa). f'c (9000 psi). Must be set
+#conductors.spun.concrete_modulus = 3.73e10       # Real in [1e10, 1e11] (Pa). Must be set
+#conductors.spun.concrete_density = 2400.0        # Real in [1500, 3500] (kg/m^3). Default: 2400
+#conductors.spun.concrete_wall   = 0.08763 0.0635# 1 or 2 Reals > 0 (m), each under half the diameter there. The
+#                                                #   wall at the ground and at the cross-arm. Must be set
+#conductors.spun.strand_count    = 16            # Integer in [4, 200]. Must be set
+#conductors.spun.strand_area     = 9.8709e-5     # Real in [1e-6, 1e-3] (m^2). One strand's steel. Must be set
+#conductors.spun.strand_strength = 1.8616e9      # Real in [1e9, 2.5e9] (Pa). The breaking stress (270 ksi). Must
+#                                                #   be set
+#conductors.spun.strand_prestress = 6.4315e8      # Real > 0, at most 0.8 strand_strength (Pa). The effective
+#                                                 #   stress. Must be set
+#conductors.spun.strand_depth    = 0.03048       # Real > 0, under the thinnest wall (m). Outer face to the
+#                                                #   strands' centres. Must be set
+#conductors.spun.concrete_emissivity = 0.8           # Real in (0, 1]. Used with conductors.thermal.towers. Default:
+#                                                    #   0.8
+#conductors.spun.concrete_cells  = 40            # Integer in [10, 200]. Rings through the wall, with
+#                                                #   thermal.towers. Default: 40
+#conductors.spun.spall_depth     = 0.0           # Real in [0, 0.8 thinnest wall] (m). The concrete that falls
+#                                                #   off, with thermal.towers; 0: none. Default: 0
+#conductors.spun.spall_temperature = 0.0           # Real in [100, 1000] (C). The outer face's, at which it does.
+#                                                  #   Must be set with spall_depth, and only with it
