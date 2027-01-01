@@ -30,6 +30,7 @@
 
 #include <array>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -39,6 +40,8 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+
+#include <AMReX.H>
 
 #include "ERF_FrameTower.H"
 #include "ERF_GTestTempDir.H"
@@ -53,6 +56,14 @@ using erf_conductors::WoodCharSettings;
 using P3 = std::array<Real,3>;
 
 namespace {
+
+// amrex::Abort throws instead of ending the process while this is alive
+struct AbortThrows
+{
+    bool saved = amrex::system::throw_exception;
+    AbortThrows () { amrex::system::throw_exception = true; }
+    ~AbortThrows () { amrex::system::throw_exception = saved; }
+};
 
 constexpr double g = 9.80665;
 constexpr double pi = 3.14159265358979323846;
@@ -705,7 +716,15 @@ TEST(TowerType, AnHFramesKeysAreChecked)
         refused(lattice, "conductors.hf.pole_spacing needs conductors.hf.structure = wood_h_frame");
     }
     // a tower whose cross-arm is not above the brace's head is refused where it stands
-    EXPECT_DEATH({ Tower low("h", ok, P3{{0.0, 0.0, 0.0}}, Real(16.0), P3{{0.0, 1.0, 0.0}}); }, "x_brace's head");
+    // (no death test: under MPI the forked child's abort may not return, see UnitTests.rst)
+    const AbortThrows guard;
+    std::string what;
+    try {
+        const Tower low("h", ok, P3{{0.0, 0.0, 0.0}}, Real(16.0), P3{{0.0, 1.0, 0.0}});
+    } catch (const std::exception& e) {
+        what = e.what();
+    }
+    EXPECT_NE(what.find("x_brace's head"), std::string::npos) << "'" << what << "'";
 }
 
 TEST(WoodChar, AnHFramesBoltsDoNotCharAndTheLogCountsWhatIsThroughAndThin)
