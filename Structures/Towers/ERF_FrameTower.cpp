@@ -325,6 +325,10 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
     m_static_force = s0.element_force;
     m_sag = s0.displacement;
     m_sag0 = m_sag;
+    for (const auto& e : m_frame->elements()) {
+        const BeamProperties& b = e.prop;
+        m_stiffness_sum += b.E * b.A / e.length + (b.E * b.Ixx + 2.0 * b.E * b.Iyy + b.G * b.Jt) / (e.length * e.length * e.length);
+    }
     if (first_frequency > 0.0) {
         m_f1 = first_frequency;
     } else {

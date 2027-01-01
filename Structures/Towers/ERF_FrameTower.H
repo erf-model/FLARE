@@ -165,6 +165,13 @@ public:
         return sum;
     }
 
+    /**
+     * The sum over the beams of E A / L + (E Ixx + 2 E Iyy + G Jt) / L^3 (N/m) of the frame the tower was made with: a fire that
+     * weakens the members leaves it. With mass() and joint_sum() it marks the frame a checkpoint was written for; the two bending
+     * terms weigh differently, so that a timber turned on its side changes it.
+     */
+    double stiffness_sum () const { return m_stiffness_sum; }
+
     /** Whether the members' design data was given, so member_checks() has something to check. */
     bool has_member_checks () const { return static_cast<bool>(m_designs); }
     /** The members' design data (frame order), or null when none was given. */
@@ -271,6 +278,7 @@ private:
     std::vector<MemberChar> m_check_char;        //!< set_check_char(); empty: nothing charred
     std::string m_source;                        //!< where the frame came from, for messages
     double m_gravity{0.0};                       //!< m/s^2
+    double m_stiffness_sum{0.0};                 //!< stiffness_sum()
     double m_f1{0.0};                            //!< first natural frequency (Hz)
     double m_zeta{0.0};                          //!< the type's damping_ratio
     double m_a0{0.0};                            //!< the mass-proportional Rayleigh coefficient (1/s)

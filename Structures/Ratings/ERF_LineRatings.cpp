@@ -4,6 +4,7 @@
  */
 #include "ERF_LineRatings.H"
 #include "ERF_LogTrim.H"
+#include "ERF_WireCover.H"
 
 #include "ERF_ActuatorSampling.H"
 #include "ERF_Constants.H"
@@ -249,6 +250,9 @@ void LineRatings::read_wire (const std::string& name)
         !(p.resistance_at(p.max_operating_temperature) > 0.0)) {
         Abort(k + "resistance must be two values in [1e-9, 1] ohm/m, on a line that is positive at max_operating_temperature");
     }
+    p.cover = erf_conductors::read_cover(k, true);
+    const std::string bad_cover = erf_conductors::check_cover(k, p.cover, p.diameter, true);
+    if (!bad_cover.empty()) { Abort(bad_cover); }
     if (!m_fixed_height) {
         need("mass_per_length", w.mass_per_length);
         if (!in_range(w.mass_per_length, 1.0e-3, 100.0)) { Abort(k + "mass_per_length must be in [0.001, 100] kg/m"); }

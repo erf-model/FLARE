@@ -17,6 +17,10 @@
 //   load gives the poles a compression and an uplift; the reactions balance the load exactly, and the couple
 //   and the foundations' moments are those of the bulletin's approximate method (a point of zero moment
 //   midway between the base and the brace's foot of a uniform pole, the shear shared equally) within 15 %.
+// WoodHFrame.ALineBetweenThePolesGetsAJointOfTheArm: a load down at a distance a from a pole bends the cross-arm by
+//   P a (s - a) / s under it (a beam on two hinges); the joint is added once and not beside another one.
+// WoodHFrameTower.TheFramesStiffnessMarksIt: stiffness_sum() changes with the moduli and with a brace's timber on its side,
+//   which leave the mass and the joints.
 // WoodHFrameTower.ItsFoundationsAndItsBracesAreChecked: FrameTower reports the two poles' vertical loads
 //   and moments, flags each allowable, checks a brace as a column (the least of F_b A, Eq. 13-17 on the
 //   section left and the hardware's capacity) and gives the bolts a row with no utilisation.
@@ -379,6 +383,58 @@ TEST(WoodHFrame, WithoutABraceThePolesAreTwoCantileversUnderTheHingedArm)
         // nothing turns the poles in the frame's plane; the cross-arm's offset bends them along the line
         EXPECT_NEAR(r.reaction[0][3], 0.0, 1e-5 * P);
         EXPECT_NEAR(r.reaction[0][4] + r.reaction[1][4], -P * s.arm_offset(), 1e-8 * P);
+    }
+}
+
+TEST(WoodHFrame, ALineBetweenThePolesGetsAJointOfTheArm)
+{
+    TowerType type = h_type();
+    type.x_brace.clear(); type.brace_timber.clear();
+    WoodHFrameSpec s = spec_of(type, 19.0);
+    const std::size_t joints = build(s).in.joints.size(), members = build(s).in.members.size();
+    const double P = 5.0e3;
+    for (const double share : {0.05, 0.25, 0.8}) {
+        const double a = share * s.spacing, y = 0.5 * s.spacing - a;
+        // the load, again, and beside the centre and a pole: one joint
+        s.arm_loads = {y, y + 0.01, 0.04, -0.5 * s.spacing + 0.01};
+        const Built b = build(s);
+        ASSERT_TRUE(b.frame);
+        EXPECT_EQ(b.in.joints.size(), joints + 1); EXPECT_EQ(b.in.members.size(), members + 1); EXPECT_EQ(b.designs->size(), members + 1);
+        // tied as FrameTower ties a line: to the nearest member's two ends
+        const std::array<double,3> at{{s.arm_offset(), y, 19.0}};
+        const std::vector<std::size_t> ends = nearest_member_nodes(*b.frame, at);
+        std::vector<double> loads(b.frame->num_dofs(), 0.0);
+        RigidLink(*b.frame, at, 2, &ends, true).add_load({{0.0, 0.0, -P}}, loads);
+        const FrameSolution r = b.frame->solve(loads, 0.0);
+        double most = 0.0;
+        for (std::size_t e = 0; e < b.frame->elements().size(); ++e) {
+            if ((*b.designs)[b.frame->elements()[e].member].wood_width > 0.0) {
+                for (const std::size_t d : {3u, 4u, 9u, 10u}) { most = std::max(most, std::abs(r.element_force[e][d])); }
+            }
+        }
+        EXPECT_NEAR(most, P * a * (s.spacing - a) / s.spacing, 1e-3 * P * a) << share;
+    }
+    s.arm_loads = {0.5 * s.spacing};
+    EXPECT_NE(s.validate().find("between the poles"), std::string::npos);
+}
+
+TEST(WoodHFrameTower, TheFramesStiffnessMarksIt)
+{
+    auto marks = [] (const TowerType& t) {
+        const Built b = build(spec_of(t, 19.0));
+        const FrameTower ft(standing(t, Real(19.0)), b.frame, g, b.designs, "test", b.links);
+        return std::array<double,3>{{ft.mass(), ft.joint_sum(), ft.stiffness_sum()}};
+    };
+    const TowerType type = h_type();
+    const auto m = marks(type);
+    EXPECT_EQ(marks(type), m);
+    TowerType turned = type, softer = type;
+    std::swap(turned.brace_timber[0], turned.brace_timber[1]);
+    softer.wood_modulus *= Real(0.5);
+    for (const TowerType& t : {turned, softer}) {
+        const auto o = marks(t);
+        EXPECT_NEAR(o[0], m[0], 1e-9 * m[0]); EXPECT_NEAR(o[1], m[1], 1e-9 * m[1]);
+        EXPECT_GT(std::abs(o[2] - m[2]), 1e-7 * m[2]);
     }
 }
 

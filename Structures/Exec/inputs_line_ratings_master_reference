@@ -61,6 +61,10 @@ line_ratings.drake.resistance = 7.283e-5 8.688e-5             # AC resistance at
                                                               #   max_operating_temperature. Default: must be set
 line_ratings.drake.resistance_temperatures = 25.0 75.0        # The temperatures of the two resistances (C). 2 increasing Reals in
                                                               #   [-50, 500]. Default: must be set
+#line_ratings.drake.cover_thickness = 4.2e-3                   # Thickness of a covered conductor's polymer cover (m); diameter is then over
+                                                              #   the cover. Real >= 1e-5, below half the diameter. Default: none (bare)
+#line_ratings.drake.cover_conductivity = 0.29                 # The cover's thermal conductivity (W/(m K)). Real in [0.01, 10].
+                                                              #   Default: must be set with cover_thickness
 line_ratings.drake.mass_per_length = 1.628                    # Mass per unit length (kg/m), for the sag. Real in [0.001, 100].
                                                               #   Default: must be set with span_shape = sag
 line_ratings.drake.horizontal_tension = 30000.0               # The horizontal part of the tension (N), for the sag. Real in [1, 1e6].

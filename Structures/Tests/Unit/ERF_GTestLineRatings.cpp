@@ -344,6 +344,31 @@ TEST(LineRatings, EachSpanTakesItsWorstPointsRating)
     EXPECT_EQ(lim[2][1], "B"); EXPECT_EQ(lim[2][3], "0");
 }
 
+TEST(LineRatings, ACoveredWireIsRatedThroughItsCover)
+{
+    inputs("covered", route, {{"point_spacing", {50.0}}, {"drake.horizontal_tension", {3.0e5}},
+                              {"drake.cover_thickness", {4.0e-3}}, {"drake.cover_conductivity", {0.29}}});
+    Mesh m;
+    LineRatings r(0);
+    r.place(m.ba, &m.znd, m.geom);
+    const std::vector<SpanResult> s = r.rate(0, m.u, m.v, m.w, m.cons, &m.znd, m.geom, nullptr, 0.0);
+    ASSERT_EQ(s.size(), 3u);
+    const double T = air_temperature(), V = 2.4;
+    erf_conductors::LineThermalProps p = drake();
+    const double bare = erf_conductors::steady_rating(p, {}, 100.0, T, T, V, half_pi, 0.0);
+    p.cover.on = true; p.cover.thickness = 4.0e-3; p.cover.conductivity = 0.29;
+    const double covered = erf_conductors::steady_rating(p, {}, 100.0, T, T, V, half_pi, 0.0);
+    EXPECT_LT(covered, 0.95 * bare);
+    EXPECT_NEAR(s[0].rating, covered, 100.0 * tol);
+    // the wire without the keys stays bare
+    EXPECT_NEAR(s[1].rating, erf_conductors::steady_rating(drake(), {}, 75.0, T, T, 3.6, half_pi, 0.0), 100.0 * tol);
+    // the keys' checks
+    inputs("covered", route, {{"drake.cover_thickness", {4.0e-3}}});
+    EXPECT_NE(erf_gtest::abort_message([] { LineRatings q(0); }).find("line_ratings.drake.cover_conductivity is needed with cover_thickness"), std::string::npos);
+    inputs("covered", route, {{"drake.cover_thickness", {0.015}}, {"drake.cover_conductivity", {0.29}}});
+    EXPECT_NE(erf_gtest::abort_message([] { LineRatings q(0); }).find("line_ratings.drake.cover_thickness must be"), std::string::npos);
+}
+
 TEST(LineRatings, AFireLowersTheRatingAndTheOtherColumnKeepsIt)
 {
     const Keys fire_keys{{"point_spacing", {50.0}}, {"drake.horizontal_tension", {3.0e5}}, {"radiative_fraction", {0.3}},

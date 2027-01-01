@@ -27,6 +27,10 @@
  * L_ref its length then, so the span sags as it heats (MoorDyn sets the new length before the step).
  * The insulator strings are not heated.
  *
+ * A line with a cover (conductors.<line>.cover_thickness) conducts the heat through the cover to the metal
+ * (ERF_WireCover.H): its node temperature is the metal's, which sets the length, the strength and the rating, and the cover's
+ * fire-facing surface is compared with cover_damage_temperature.
+ *
  * The terms, their equations and their limits are in Docs/sphinx_doc/theory/Conductors.rst
  * ("Conductor temperature under a fire"); the inputs in Docs/sphinx_doc/ConductorInputs.rst.
  */
@@ -34,6 +38,7 @@
 #include "ERF_FireRadiation.H"
 #include "ERF_LineHeatBalance.H"
 #include "ERF_SunOnConductor.H"
+#include "ERF_WireCover.H"
 
 #include <AMReX_REAL.H>
 
@@ -56,7 +61,10 @@ class ConductorLine;
  *
  * For the lines with a max_operating_temperature it also writes <diagnostics_dir>/conductor_rating.dat: per span and
  * output step the rating with the fire's radiation and without it, each with the node that sets it and the weather
- * there. The ratings read the balance's terms and change nothing in it; they have no state and no checkpoint.
+ * there. For the lines with a cover it writes <diagnostics_dir>/conductor_cover.dat (per span and output step: the hottest
+ * fire-facing surface temperature, its node, that node's circumference-mean surface and metal temperatures and fire irradiance, how many of
+ * the span's nodes have reached cover_damage_temperature, and the time of the first, -1 for none) and the checkpoint
+ * <chk>/conductors/wire_cover. The ratings read the balance's terms and change nothing in it; they have no state and no checkpoint.
  */
 class LineThermal
 {
@@ -149,6 +157,13 @@ public:
     bool rates () const;
     /** The ratings' log, written when rates(). */
     std::string rating_log_file () const { return m_dir + "/conductor_rating.dat"; }
+    /** Whether any line has a cover. */
+    bool covered () const;
+    /** The covers' log, written when covered(). */
+    std::string cover_log_file () const { return m_dir + "/conductor_cover.dat"; }
+    /** The cover of a covered line's node m: its temperatures, and the time its damage temperature was reached [s] (-1: not yet). */
+    const CoverState& cover_state (std::size_t i, unsigned m) const { return m_cover[i][m]; }
+    double cover_damage_time (std::size_t i, unsigned m) const { return m_damage_time[i][m]; }
     /**
      * Span k's rating in the air, wind and (with_fire) fire irradiance of the last step, radiating to the surroundings
      * temperature; only for a line with a max_operating_temperature, after a step (not from a checkpoint alone).
@@ -158,6 +173,9 @@ public:
 private:
     void set_lengths (std::vector<std::unique_ptr<ConductorLine>>& lines) const;
     void write_log (double time, const std::vector<std::unique_ptr<ConductorLine>>& lines, bool first) const;
+    void write_cover_log (double time, const std::vector<std::unique_ptr<ConductorLine>>& lines, bool first) const;
+    void write_cover_checkpoint (const std::string& dir) const;
+    void restore_cover (const std::string& dir);
     void write_rating_log (double time, const std::vector<std::unique_ptr<ConductorLine>>& lines, bool first) const;
 
     ThermalSettings m_s;
@@ -175,6 +193,8 @@ private:
     std::vector<std::vector<std::array<double,3>>> m_air; //!< per line, per node: the air temperature [C], wind speed [m/s] and angle [rad] of the last step
     std::vector<std::vector<double>> m_span_T; //!< per line, per span: the mean temperature now [C]
     std::vector<std::vector<double>> m_Tref;  //!< per line, per span [C]
+    std::vector<std::vector<CoverState>> m_cover;   //!< per covered line, per node; empty for a bare line
+    std::vector<std::vector<double>> m_damage_time; //!< per covered line, per node [s]; -1 until the damage temperature is reached
     std::vector<std::vector<double>> m_Lref;  //!< per line, per span [m]
 };
 
