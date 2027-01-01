@@ -37,9 +37,19 @@ struct FoundationLoad
     std::array<amrex::Real,4> legs{{0.0, 0.0, 0.0, 0.0}};
     amrex::Real max_compression{0.0};                   //!< the largest leg compression; a pole's: the vertical load on its one foundation (N)
     amrex::Real max_uplift{0.0};                        //!< the largest leg tension, 0 when no leg is in tension; a pole's: its net upward load (N)
-    /** the largest uplift or compression exceeds its allowable, or a pole's overturning moment its own (where one is given) */
+    /**
+     * the largest uplift or compression exceeds its allowable, or a pole's overturning moment its own (where one is
+     * given); an H-frame's: any of the three, the overturning moment being the larger of its poles' own
+     */
     bool over_allowable{false};
     bool single_base{false};                            //!< a pole on one foundation: legs holds no leg forces (all 0)
+    /**
+     * an H-frame's two poles, each on its own foundation: legs[0] and legs[1] hold the vertical load on the
+     * foundation of the pole at +across and at -across (compression positive), legs[2] and legs[3] are 0
+     */
+    bool two_poles{false};
+    /** an H-frame's: the horizontal moment each pole's foundation holds, the weight's included (N m; +across first) */
+    std::array<amrex::Real,2> pole_overturning{{0.0, 0.0}};
 };
 
 /**
@@ -173,6 +183,12 @@ public:
     FoundationLoad foundation () const;
 
 private:
+    /**
+     * The drag nodes of a wood H-frame (structure = wood_h_frame), cf the shafts' force coefficient: the pole at
+     * +across (its shaft, then its peak), the pole at -across, then, past num_body_nodes(), the cross-arm from the
+     * tip at -across to the tip at +across (beside the poles, offset along the line) and the X-brace's four halves.
+     */
+    void build_h_frame_nodes (amrex::Real cf);
     std::string m_name;
     TowerType m_type;
     std::array<amrex::Real,3> m_base;                      //!< m

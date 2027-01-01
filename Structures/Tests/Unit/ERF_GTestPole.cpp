@@ -791,7 +791,7 @@ TEST(TowerType, APolesKeysAreChecked)
     { TowerType t = ok; t.segments = 4; refused(t, "conductors.pole.segments = 4 is too few for the shaft's taper"); refused(t, "give at least 5 segments"); }
     { TowerType t = ok; t.segments = 5; EXPECT_TRUE(t.validate().empty()) << t.validate(); }
     { TowerType t = ok; t.segments = 1; t.base_width = t.top_width; EXPECT_TRUE(t.validate().empty()) << t.validate(); }
-    { TowerType t = ok; t.structure = "tube"; refused(t, "structure must be lattice, pole or wood_pole, not 'tube'"); }
+    { TowerType t = ok; t.structure = "tube"; refused(t, "structure must be lattice, pole, wood_pole or wood_h_frame, not 'tube'"); }
     // the keys of a lattice tower and of a one-mode tower
     { TowerType t = ok; t.solidity = Real(0.2); refused(t, "conductors.pole.solidity is not given with conductors.pole.structure = pole"); }
     { TowerType t = ok; t.frame_panels = 6; refused(t, "frame_panels is not given with"); }

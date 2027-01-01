@@ -94,6 +94,7 @@ double slenderness_limit (MemberRole role)
         case MemberRole::Redundant: return 250.0;
         case MemberRole::Pole: return 0.0;   // none: ASCE/SEI 48 leaves a pole's stability to the analysis
         case MemberRole::Wood: return 0.0;   // none: a wood pole is checked on its bending stress
+        case MemberRole::Bolt: return 0.0;   // none: a bolt is not checked
     }
     return 200.0;
 }
@@ -228,6 +229,19 @@ std::vector<MemberCheck> check_members (const Frame& frame, const std::vector<Me
             out.push_back(check_wood_member(designs[m], length[m], s->E, c.depth, c.char_depth, wood[m]));
             continue;
         }
+        if (designs[m].role == MemberRole::Bolt) {
+            // a bolt carries its forces and is not checked: its row reports them, with no capacity and no utilisation
+            MemberCheck c;
+            c.member = designs[m].member;
+            c.role = MemberRole::Bolt;
+            c.length = length[m];
+            c.r = r;
+            c.E = s->E;
+            c.tension = tension[m];
+            c.compression = compression[m];
+            out.push_back(c);
+            continue;
+        }
         out.push_back(check_member(designs[m], length[m], p.A, r, s->E, t, tension[m], compression[m]));
     }
     return out;
@@ -282,6 +296,7 @@ const char* role_name (MemberRole role)
         case MemberRole::Redundant: return "redundant";
         case MemberRole::Pole: return "pole";
         case MemberRole::Wood: return "wood";
+        case MemberRole::Bolt: return "bolt";
     }
     return "bracing";
 }

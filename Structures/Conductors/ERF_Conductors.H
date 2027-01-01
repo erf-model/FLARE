@@ -708,6 +708,11 @@ std::string restart_mismatch (bool saved_tower_motion, bool towers_move, double 
  * checkpoint does not, and was written with every form 0). They decide the drag nodes, the drag and the frame
  * the checkpoint's sway, statistics and node forces belong to, so a restart cannot change them.
  */
+/**
+ * Why a checkpoint's frame of a tower (its mass, kg, and the sum of its joints' coordinates' magnitudes, m) is not
+ * the one the inputs give (both to 1e-9), naming the type's keys; empty when it is.
+ */
+std::string tower_frame_mismatch (const std::string& type_name, const std::array<double,2>& saved, const std::array<double,2>& now);
 std::string tower_forms_mismatch (const std::string& type_name, bool recorded, const std::array<int,3>& saved,
                                   const std::array<int,3>& now);
 } // namespace erf_conductors

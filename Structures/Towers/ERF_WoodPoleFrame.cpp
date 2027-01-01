@@ -122,12 +122,12 @@ bool write_wood_designs (const std::string& path, const std::vector<MemberDesign
     std::ofstream out(path, std::ios::trunc);
     if (!out) { return false; }
     out << "# " << title << "\n"
-        << "# MemberID  Role  Fb(Pa)  D(m)  DTop(m)  Width(m)  Depth(m)\n";
+        << "# MemberID  Role  Fb(Pa)  D(m)  DTop(m)  Width(m)  Depth(m)  BucklingLength(m)  AxialCapacity(N)\n";
     out << std::setprecision(10);
     for (const auto& d : designs) {
         const double top = (d.pole_diameter > 0.0) ? (d.pole_diameter_top > 0.0 ? d.pole_diameter_top : d.pole_diameter) : 0.0;
         out << d.member << " " << role_name(d.role) << " " << d.yield << " " << d.pole_diameter << " " << top << " "
-            << d.wood_width << " " << d.wood_depth << "\n";
+            << d.wood_width << " " << d.wood_depth << " " << d.wood_buckling_length << " " << d.wood_axial_capacity << "\n";
     }
     return static_cast<bool>(out);
 }

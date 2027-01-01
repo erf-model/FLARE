@@ -95,6 +95,10 @@ Tower::Tower (std::string name, const TowerType& type, const std::array<Real,3>&
     // the shaft is a square lattice whose faces lie along the cross-arm and across it: wind along a diagonal
     // meets more of its members than wind normal to a face
     const Real gain = (m_type.diagonal_wind_factor && !pole) ? lattice_diagonal_gain(phi) : Real(0.0);
+    if (m_type.is_h_frame()) {
+        build_h_frame_nodes(cf);
+        return;
+    }
     // the shaft up to the cross-arm, tapering, then the peak at the top width
     const int n = m_type.segments;
     const Real dz = m_arm_height / n;
@@ -181,6 +185,70 @@ Tower::Tower (std::string name, const TowerType& type, const std::array<Real,3>&
         const Real da = m_type.arm_length / na;
         for (int i = 0; i < na; ++i) {
             arm_node(-Real(0.5) * m_type.arm_length + (Real(i) + Real(0.5)) * da, za, da, m_type.arm_face());
+        }
+    }
+    m_force.assign(3 * m_nodes.size(), 0.0);
+    m_disp.assign(3 * m_nodes.size(), 0.0);
+    m_vel.assign(3 * m_nodes.size(), 0.0);
+    m_inertia.assign(3 * m_nodes.size(), 0.0);
+}
+
+void Tower::build_h_frame_nodes (Real cf)
+{
+    const std::string key = "conductors." + m_type.name + ".";
+    if (m_type.braced() && !(m_type.x_brace[1] < m_arm_height)) {
+        amrex::Abort("Tower " + m_name + ": " + key + "x_brace's head (" + std::to_string(m_type.x_brace[1]) + " m) must lie below the "
+                     "cross-arm (" + std::to_string(m_arm_height) + " m above the base)");
+    }
+    // the line's direction, the frame's x axis (FrameTower): the cross-arm lies beside the poles along it
+    const std::array<Real,3> along{{m_across[1], -m_across[0], Real(0.0)}};
+    const Real hs = Real(0.5) * m_type.pole_spacing;
+    auto point = [&] (Real x, Real y, Real z) {
+        return std::array<Real,3>{{m_base[0] + x * along[0] + y * m_across[0], m_base[1] + x * along[1] + y * m_across[1], m_base[2] + z}};
+    };
+    // the two poles, the one at +across first: each shaft up to the cross-arm, tapering, then its peak at the top width
+    const int n = m_type.segments;
+    const Real dz = m_arm_height / n;
+    for (const Real side : {Real(1.0), Real(-1.0)}) {
+        for (int i = 0; i < n; ++i) {
+            const Real z = (Real(i) + Real(0.5)) * dz;
+            const Real w = m_type.base_width + (m_type.top_width - m_type.base_width) * z / m_arm_height;
+            m_nodes.push_back(MemberNode{point(Real(0.0), side * hs, z), {{0.0, 0.0, 1.0}}, dz, w, cf, m_across, Real(0.0)});
+        }
+        if (m_type.peak > 0.0) {
+            const int np = std::max(1, static_cast<int>(std::ceil(m_type.peak / dz)));
+            const Real dp = m_type.peak / np;
+            for (int i = 0; i < np; ++i) {
+                const Real z = m_arm_height + (Real(i) + Real(0.5)) * dp;
+                m_nodes.push_back(MemberNode{point(Real(0.0), side * hs, z), {{0.0, 0.0, 1.0}}, dp, m_type.top_width, cf, m_across, Real(0.0)});
+            }
+        }
+    }
+    m_nbody = static_cast<int>(m_nodes.size());
+    // the cross-arm, a timber beside the poles, from the tip at -across to the tip at +across: a flat surface's
+    // coefficient on its vertical depth, over its whole length (it does not pass through the poles)
+    const Real flat = TowerType::flat_force_coefficient;
+    const Real e = Real(0.5) * (m_type.top_width + m_type.arm_timber[0]);
+    const Real half = Real(0.5) * m_type.arm_length;
+    auto arm_part = [&] (Real a, Real b, int count) {
+        const Real da = (b - a) / count;
+        for (int i = 0; i < count; ++i) {
+            m_nodes.push_back(MemberNode{point(e, a + (Real(i) + Real(0.5)) * da, m_arm_height), m_across, da, m_type.arm_face(), flat});
+        }
+    };
+    arm_part(-half, -hs, TowerType::arm_segments / 2);
+    arm_part(-hs, hs, TowerType::arm_segments_between);
+    arm_part(hs, half, TowerType::arm_segments / 2);
+    // the X-brace's four halves, each from a pole's axis to the crossing: its depth in the poles' plane faces the wind along the line
+    if (m_type.braced()) {
+        const Real zb = m_type.x_brace[0], zt = m_type.x_brace[1], zc = Real(0.5) * (zb + zt);
+        const Real len = Real(0.5) * std::hypot(m_type.pole_spacing, zt - zb);
+        for (const Real side : {Real(1.0), Real(-1.0)}) {
+            for (const Real z : {zb, zt}) {
+                // from the pole's joint at z to the crossing on the frame's axis
+                const std::array<Real,3> d{{-side * hs * m_across[0] / len, -side * hs * m_across[1] / len, (zc - z) / len}};
+                m_nodes.push_back(MemberNode{point(Real(0.0), Real(0.5) * side * hs, Real(0.5) * (z + zc)), d, len, m_type.brace_timber[1], flat});
+            }
         }
     }
     m_force.assign(3 * m_nodes.size(), 0.0);

@@ -205,16 +205,26 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
     // a pole's joints lie on its shaft's and its cross-arm's axes, a shaft segment or half an arm's side apart, and a
     // point is tied to the two ends of the member nearest to it (the lever rule along the member), with the moment
     // those two cannot carry as forces (about their line: a point off the axis, another line's attachment) as moments
-    m_single_base = type.is_pole();
-    const double reach = m_single_base ? std::max({static_cast<double>(type.base_width),
-                                                   static_cast<double>(tower.arm_height()) / type.segments,
-                                                   0.5 * static_cast<double>(type.arm_length)})
-                                       : static_cast<double>(type.base_width);
-    const std::size_t ties = m_single_base ? 2 : 4;
-    const std::string within = m_single_base ? "more than a shaft segment or half the cross-arm" : "more than the base width";
+    const bool poles = type.is_pole();
+    m_single_base = poles && !type.is_h_frame();
+    m_two_poles = type.is_h_frame();
+    double reach = poles ? std::max({static_cast<double>(type.base_width),
+                                     static_cast<double>(tower.arm_height()) / type.segments,
+                                     0.5 * static_cast<double>(type.arm_length)})
+                         : static_cast<double>(type.base_width);
+    // an H-frame's brace carries a drag node at the middle of each half, a quarter of the diagonal from its ends
+    if (type.braced()) {
+        reach = std::max(reach, 0.25 * std::hypot(static_cast<double>(type.pole_spacing),
+                                                  static_cast<double>(type.x_brace[1] - type.x_brace[0])));
+    }
+    // an H-frame's cross-arm lies beside the poles: the lines hang from it there, not from the poles' plane, so a
+    // line at the cross-arm's centre loads the two poles alike
+    const double arm_offset = m_two_poles ? 0.5 * static_cast<double>(type.top_width + type.arm_timber[0]) : 0.0;
+    const std::size_t ties = poles ? 2 : 4;
+    const std::string within = poles ? "more than a shaft segment or half the cross-arm" : "more than the base width";
     // a pole's point: among the ends of its nearest member; a lattice's: among the frame's link nodes
     auto link_to = [&] (const std::array<double,3>& p) {
-        if (!m_single_base) { return RigidLink(*m_frame, p, ties, &link_nodes); }
+        if (!poles) { return RigidLink(*m_frame, p, ties, &link_nodes); }
         const std::vector<std::size_t> ends = nearest_member_nodes(*m_frame, p);
         return RigidLink(*m_frame, p, ties, &ends, true);
     };
@@ -227,7 +237,9 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
         }
     }
     for (std::size_t a = 0; a < tower.attachments().size(); ++a) {
-        m_attach.push_back(link_to(local_point(tower.attachments()[a])));
+        std::array<double,3> hang = local_point(tower.attachments()[a]);
+        hang[0] += arm_offset;
+        m_attach.push_back(link_to(hang));
         if (!(m_attach.back().distance() <= reach)) {
             amrex::Abort("tower " + m_name + ": the line attachment " + std::to_string(a) + " lies " +
                          std::to_string(m_attach.back().distance()) + " m from the nearest node of " + key +
@@ -252,8 +264,8 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
                          "cross-arm height; give a frame file per tower height, or frame_panels");
         }
     }
-    // the cross-arm's centre, on the tower's axis, for the cross-arm's displacement in the logs
-    m_arm.push_back(link_to(std::array<double,3>{{0.0, 0.0, static_cast<double>(tower.arm_height())}}));
+    // the cross-arm's centre, on the tower's axis (an H-frame's: on its cross-arm), for the cross-arm's displacement in the logs
+    m_arm.push_back(link_to(std::array<double,3>{{arm_offset, 0.0, static_cast<double>(tower.arm_height())}}));
     const auto& sup = m_frame->inputs().supports;
     if (m_single_base) {
         // a pole's one support: the base centre, fixed in every direction (its foundation holds the moment)
@@ -264,12 +276,27 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
             amrex::Abort("tower " + m_name + ": support joint " + std::to_string(sup[0].joint) + " of " + key +
                          " must be the base centre, fixed in all six directions (a pole's foundation)");
         }
+    } else if (m_two_poles) {
+        // an H-frame's two supports: its poles' bases on the cross-arm's axis, fixed in every direction
+        if (sup.size() != 2) { amrex::Abort("tower " + m_name + ": " + key + " has " + std::to_string(sup.size()) + " supports; an H-frame stands on two poles"); }
+        const double hs = 0.5 * static_cast<double>(type.pole_spacing);
+        for (std::size_t s = 0; s < 2; ++s) {
+            const auto& x = m_frame->node_position(m_frame->node_of_joint(sup[s].joint));
+            const bool fixed = std::all_of(sup[s].fixed.begin(), sup[s].fixed.end(), [] (bool f) { return f; });
+            if (!(std::abs(x[0]) <= 1.0e-6 && std::abs(std::abs(x[1]) - hs) <= 1.0e-6 && std::abs(x[2]) <= 1.0e-6 && fixed)) {
+                amrex::Abort("tower " + m_name + ": support joint " + std::to_string(sup[s].joint) + " of " + key +
+                             " must be a pole's base, half the pole spacing from the base centre along the cross-arm, fixed in all six directions");
+            }
+            // FoundationLoad::legs' order: the pole at +across, then the one at -across
+            m_leg_support[(x[1] > 0.0) ? 0 : 1] = s;
+        }
+        if (m_leg_support[0] == m_leg_support[1]) { amrex::Abort("tower " + m_name + ": " + key + " has both supports on one side of the base centre"); }
     } else if (sup.size() != 4) {
         // the four supports, one per quadrant of the base, at z = 0
         amrex::Abort("tower " + m_name + ": " + key + " has " + std::to_string(sup.size()) + " supports; a lattice tower stands on four legs");
     }
     std::array<int,4> seen{{-1, -1, -1, -1}};
-    for (std::size_t s = 0; !m_single_base && s < 4; ++s) {
+    for (std::size_t s = 0; !m_single_base && !m_two_poles && s < 4; ++s) {
         const auto& x = m_frame->node_position(m_frame->node_of_joint(sup[s].joint));
         if (!(std::abs(x[2]) <= 1.0e-6 && x[0] != 0.0 && x[1] != 0.0)) {
             amrex::Abort("tower " + m_name + ": support joint " + std::to_string(sup[s].joint) + " of " + key +
@@ -585,9 +612,9 @@ std::string FrameTower::rebuild (const FrameInputs& in, bool keep_forces)
     std::vector<double> u = m_dyn->displacement();
     double a0 = m_a0, a1 = m_a1;
     if (keep_forces) {
-        // the same motion about the equilibrium under the present loads: K u, the member forces, is the same before
-        // and after, as on the path of a section that chars away slowly; the position moves by the change of the
-        // static deflection. The damping ratio holds at the new first frequency.
+        // the same motion about the equilibrium under the present loads; the position moves by the change of the
+        // static deflection, as on the path of a section that chars away slowly. On a determinate frame (one pole)
+        // the member forces are the same before and after; on an H-frame they move with the members' stiffnesses. The damping ratio holds at the new first frequency.
         const FrameSolution before = m_frame->solve(m_load, 0.0), after = frame->solve(m_load, 0.0);
         for (std::size_t i = 0; i < n; ++i) { u[i] += after.displacement[i] - before.displacement[i]; }
         if (m_zeta > 0.0) { rayleigh_coefficients(modes.frequency[0], m_zeta, 10.0 * modes.frequency[0], m_zeta, a0, a1); }
@@ -643,7 +670,8 @@ bool FrameTower::foundation (const Tower& tower, FoundationLoad& L) const
         const std::array<double,3> f{{r[0], r[1], r[2]}};
         const std::array<double,3> m = cross(x, f);
         for (std::size_t d = 0; d < 3; ++d) { force[d] += f[d]; moment[d] += m[d] + r[3 + d]; }
-        for (std::size_t leg = 0; !m_single_base && leg < 4; ++leg) { if (m_leg_support[leg] == s) { up[leg] = r[2] + m_static[s][2]; } }
+        const std::size_t nlegs = m_single_base ? 0 : (m_two_poles ? 2 : 4);
+        for (std::size_t leg = 0; leg < nlegs; ++leg) { if (m_leg_support[leg] == s) { up[leg] = r[2] + m_static[s][2]; } }
     }
     // the loads on the tower but its weight balance the dynamic reactions
     const auto F = to_erf({{-force[0], -force[1], -force[2]}});
@@ -661,6 +689,22 @@ bool FrameTower::foundation (const Tower& tower, FoundationLoad& L) const
         L.max_compression = std::max(L.vertical, Real(0.0));
         L.max_uplift = std::max(-L.vertical, Real(0.0));
         L.over_allowable = type.allowable_overturning > 0.0 && L.overturning > type.allowable_overturning;
+        return true;
+    }
+    if (m_two_poles) {
+        // each pole's own foundation: its vertical load, and the moment it holds, the weight's included
+        L.two_poles = true;
+        for (std::size_t k = 0; k < 2; ++k) {
+            const std::size_t s = m_leg_support[k];
+            L.legs[k] = static_cast<Real>(up[k]);
+            L.pole_overturning[k] = static_cast<Real>(std::hypot(reaction[s][3] + m_static[s][3], reaction[s][4] + m_static[s][4]));
+        }
+        L.vertical = L.legs[0] + L.legs[1];
+        L.max_compression = std::max({L.legs[0], L.legs[1], Real(0.0)});
+        L.max_uplift = std::max(Real(0.0), -std::min(L.legs[0], L.legs[1]));
+        L.over_allowable = (type.allowable_uplift > 0.0 && L.max_uplift > type.allowable_uplift) ||
+                           (type.allowable_compression > 0.0 && L.max_compression > type.allowable_compression) ||
+                           (type.allowable_overturning > 0.0 && std::max(L.pole_overturning[0], L.pole_overturning[1]) > type.allowable_overturning);
         return true;
     }
     double vertical = 0.0;

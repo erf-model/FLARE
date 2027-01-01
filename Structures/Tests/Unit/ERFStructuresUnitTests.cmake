@@ -121,6 +121,7 @@ function(erf_structures_unit_tests target)
   target_sources(${target} PRIVATE
     ${_erf_structures_tests_dir}/ERF_GTestPole.cpp
     ${_erf_structures_tests_dir}/ERF_GTestWoodPole.cpp
+    ${_erf_structures_tests_dir}/ERF_GTestWoodHFrame.cpp
   )
   # Motivation: a conductor's temperature under a fire (conductors.thermal_model = ieee738) must use the
   # IEEE 738-2023 terms as an independent Python calculation writes them out

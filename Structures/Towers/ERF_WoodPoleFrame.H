@@ -53,9 +53,10 @@ struct WoodPoleSpec
 std::string wood_pole_frame (const WoodPoleSpec& spec, FrameInputs& in, std::vector<MemberDesign>& designs, std::vector<int>* load_joints = nullptr);
 
 /**
- * Write the wood members' design data, one row per member: MemberID Role Fb(Pa) D(m) DTop(m) Width(m) Depth(m),
- * D the diameter a round member's stiffness is found from and DTop the one at its upper end (0 0 for a
- * rectangle, whose Width and Depth follow; 0 0 for a round member).
+ * Write the wood members' design data, one row per member: MemberID Role Fb(Pa) D(m) DTop(m) Width(m) Depth(m)
+ * BucklingLength(m) AxialCapacity(N), D the diameter a round member's stiffness is found from and DTop the one
+ * at its upper end (0 0 for a rectangle, whose Width and Depth follow; 0 0 for a round member); the last two
+ * are an H-frame's braces' (0 0 otherwise). An H-frame's bolts have a row of zeros with the role bolt.
  * Returns false when the file cannot be written. Not collective: call it on the I/O rank only.
  */
 bool write_wood_designs (const std::string& path, const std::vector<MemberDesign>& designs, const std::string& title);

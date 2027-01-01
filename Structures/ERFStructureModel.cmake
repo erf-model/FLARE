@@ -41,6 +41,7 @@ function(erf_structure_model_add target)
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_PoleFrame.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_WoodChecks.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_WoodPoleFrame.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_WoodHFrame.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_ConductorInputs.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_ASCE74.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_Gusts.cpp

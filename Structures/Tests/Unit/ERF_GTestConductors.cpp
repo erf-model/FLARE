@@ -2556,6 +2556,17 @@ TEST(Conductors, ARestartChecksTheTowerSwayAndTheSurfaceOffset)
     // the tower forms: the same continue; a change, or an older checkpoint (no record: every form 0) with a form on, is
     // refused naming the keys
     using erf_conductors::tower_forms_mismatch;
+    // the frame a checkpoint was written for: its mass and its joints, to 1e-9
+    using erf_conductors::tower_frame_mismatch;
+    EXPECT_TRUE(tower_frame_mismatch("hf", {{1851.3, 512.25}}, {{1851.3, 512.25}}).empty());
+    EXPECT_TRUE(tower_frame_mismatch("hf", {{1851.3, 512.25}}, {{1851.3 * (1.0 + 1e-12), 512.25}}).empty());
+    {
+        const std::string mass = tower_frame_mismatch("hf", {{1851.3, 512.25}}, {{1851.4, 512.25}});
+        EXPECT_NE(mass.find("is not the one the checkpoint was written for"), std::string::npos) << mass;
+        EXPECT_NE(mass.find("conductors.hf.structure"), std::string::npos) << mass;
+        EXPECT_NE(mass.find("pole_spacing"), std::string::npos) << mass;
+        EXPECT_FALSE(tower_frame_mismatch("hf", {{1851.3, 512.25}}, {{1851.3, 512.26}}).empty()) << "the joints alone";
+    }
     EXPECT_TRUE(tower_forms_mismatch("lattice", true, {{1, 1, 0}}, {{1, 1, 0}}).empty());
     EXPECT_TRUE(tower_forms_mismatch("lattice", false, {{0, 0, 0}}, {{0, 0, 0}}).empty()) << "an older checkpoint, old forms";
     const std::string changed = tower_forms_mismatch("lattice", true, {{1, 1, 1}}, {{1, 0, 1}});

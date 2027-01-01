@@ -42,8 +42,8 @@ struct WoodCharSettings
 {
     double rate{0.65e-3 / 60.0};   //!< beta_0, the one-dimensional char rate [m/s] (conductors.<type>.char_rate, given in mm/min)
     double onset_flux{0.0};        //!< E_on, the fire irradiance from which a member chars [W/m^2]
-    double layer{0.010};           //!< the zero-strength layer [m]
-    double build_time{0.0};        //!< the exposure over which it builds up [s]; 0: at once
+    double layer{0.007};           //!< the zero-strength layer [m]
+    double build_time{1200.0};     //!< the exposure over which it builds up [s]; 0: at once
 };
 
 /** The first problem with the settings (what names the type), or an empty string. */
@@ -119,6 +119,8 @@ public:
 
 private:
     void write_logs (double time, const std::vector<erf_towers::FrameTower*>& frames, bool first) const;
+    /** Whether member m of pole t is of wood (an H-frame's bolts are not: they do not char). */
+    bool is_wood (std::size_t t, std::size_t m) const;
     erf_towers::WoodSection section (std::size_t t, std::size_t m) const;
 
     std::vector<std::string> m_names;

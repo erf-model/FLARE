@@ -42,7 +42,7 @@ The wood pole `S1_t1` gives every number of `Conductors_WoodPole`: five of its f
 fire is prescribed, so the second line does not change it.
 
 The steel pole `S2_t1` stands 30 m from the fire's centre. Its hottest member takes 6.9 kW/m^2 and
-warms from 20 C to 38 C in 300 s, which is under the temperature at which steel loses strength, so its
+warms from the air's 26.8 C to 38.5 C in 300 s, which is under the temperature at which steel loses strength, so its
 frame is not rebuilt.
 
 `wood_char.dat` and `tower_S1_t1_member_char.dat` hold the wood pole only; `tower_temperature.dat` and

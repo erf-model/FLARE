@@ -72,15 +72,24 @@ WoodChar::WoodChar (const std::vector<std::string>& names, const std::vector<Woo
         const std::string err = check(m_s[t], "wood pole " + m_names[t] + ": ");
         if (!err.empty()) { Abort(err); }
         for (const auto& d : m_designs[t]) {
-            if (d.role != erf_towers::MemberRole::Wood) { Abort("wood pole " + m_names[t] + ": member " + std::to_string(d.member) + " is not wood"); }
+            // an H-frame's bolts stand among its wood members: they do not char
+            if (d.role != erf_towers::MemberRole::Wood && d.role != erf_towers::MemberRole::Bolt) {
+                Abort("wood pole " + m_names[t] + ": member " + std::to_string(d.member) + " is not wood");
+            }
         }
-        members += m_designs[t].size();
+        members += static_cast<std::size_t>(std::count_if(m_designs[t].begin(), m_designs[t].end(), [] (const erf_towers::MemberDesign& d) {
+            return d.role == erf_towers::MemberRole::Wood; }));
         m_depth.emplace_back(m_designs[t].size(), 0.0);
         m_exposed.emplace_back(m_designs[t].size(), 0.0);
         m_E.emplace_back(m_designs[t].size(), 0.0);
     }
-    Print() << "conductors: wood charring (reduced cross-section method) on " << m_names.size() << " wood pole(s), " << members
+    Print() << "conductors: wood charring (reduced cross-section method) on " << m_names.size() << " wood structure(s), " << members
             << " member(s); frames rebuilt when a member's bending stiffness moves by " << m_tol << "\n";
+}
+
+bool WoodChar::is_wood (std::size_t t, std::size_t m) const
+{
+    return m_designs[t][m].role == erf_towers::MemberRole::Wood;
 }
 
 erf_towers::WoodSection WoodChar::section (std::size_t t, std::size_t m) const
@@ -119,6 +128,7 @@ void WoodChar::advance (double time, double dt, const std::vector<erf_towers::Fr
                 Abort("conductors.thermal.towers: wood pole " + m_names[t] + ", member " + std::to_string(m_designs[t][m].member) +
                       ": the fire's irradiance is not finite");
             }
+            if (!is_wood(t, m)) { continue; }
             char_step(m_s[t], E[t][m], dt, m_depth[t][m], m_exposed[t][m]);
         }
         m_E[t] = E[t];
@@ -129,6 +139,7 @@ void WoodChar::advance (double time, double dt, const std::vector<erf_towers::Fr
         const auto& built = frames[t]->reduction();
         bool moved = false;
         for (std::size_t m = 0; m < nm && !moved; ++m) {
+            if (!is_wood(t, m)) { continue; }
             moved = wood_stiffness_change(section(t, m), built[m], c[m].depth, erf_towers::FrameTower::reduction_floor) > m_tol;
         }
         if (moved) {
@@ -165,6 +176,7 @@ void WoodChar::write_logs (double t, const std::vector<erf_towers::FrameTower*>&
         std::size_t at = 0;
         int through = 0, thin = 0;
         for (std::size_t m = 0; m < m_depth[tw].size(); ++m) {
+            if (!is_wood(tw, m)) { continue; }
             if (m_depth[tw][m] > dmax) { dmax = m_depth[tw][m]; at = m; }
             xmax = std::max(xmax, m_exposed[tw][m]);
             Emax = std::max(Emax, m_E[tw][m]);

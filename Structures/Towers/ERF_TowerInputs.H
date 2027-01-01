@@ -135,10 +135,24 @@ namespace erf_towers {
  *                                          is at least char_onset_flux; in (0, 3]; default 0.65)
  *   conductors.wood.char_onset_flux = 0.     (W/m^2; 0, the default: not given, or in [1000, 200000]. Must be given
  *                                          with conductors.thermal.towers = true, which chars the pole)
- *   conductors.wood.zero_strength_layer = 0.010 (m; the layer without strength under the char; in [0, 0.05];
- *                                          default 0.010)
- *   conductors.wood.zero_strength_time = 0.  (s; the exposure over which that layer builds up linearly; in
- *                                          [0, 7200]; default 0: the whole layer once a face has charred)
+ *   conductors.wood.zero_strength_layer = 0.007 (m; the layer without strength under the char; in [0, 0.05];
+ *                                          default 0.007)
+ *   conductors.wood.zero_strength_time = 1200. (s; the exposure over which that layer builds up linearly; in
+ *                                          [0, 7200]; default 1200; 0: the whole layer once a face has charred)
+ *   conductors.hframe.structure = wood_h_frame (two such wood poles pole_spacing apart on two foundations, with one
+ *                                          cross-arm across both, hinged to each, and optionally an X-brace. It
+ *                                          takes the wood pole's keys, allowable_uplift, allowable_compression and
+ *                                          allowable_overturning, each per pole, and the keys below)
+ *   conductors.hframe.pole_spacing = 4.7     (m; the poles' axes apart; > base_width; arm_length must exceed
+ *                                          pole_spacing + top_width; must be set for an H-frame)
+ *   conductors.hframe.x_brace = 9.0 13.7     (m; the heights above the base where the X-brace meets the poles, foot and
+ *                                          head; 0 < foot < head < the cross-arm's height, 0.05 m apart at least,
+ *                                          each on the end of a shaft segment or at least 0.05 m from it; not given:
+ *                                          no X-brace)
+ *   conductors.hframe.brace_timber = 0.086 0.137 (m; an X-brace timber's width along the line and its depth in the
+ *                                          poles' plane; both > 0; must be set with x_brace)
+ *   conductors.hframe.brace_capacity = 88964. (N; the tension or compression a brace's hardware holds; in [0, 1e7];
+ *                                          0: not checked; default 88964, 20,000 lb; needs x_brace)
  *
  * Every value must also be finite. The members mirror the keys, with the same units.
  */
@@ -193,9 +207,16 @@ struct TowerType
     amrex::Real char_rate{0.65};                       //!< mm/min: the one-dimensional char rate under a fire
     bool char_rate_given{false};                       //!< char_rate was given (a wood pole's)
     amrex::Real char_onset_flux{0.0};                  //!< W/m^2; 0: not given
-    amrex::Real zero_strength_layer{0.010};            //!< m
+    amrex::Real zero_strength_layer{0.007};            //!< m
     bool zero_strength_layer_given{false};             //!< zero_strength_layer was given (a wood pole's)
-    amrex::Real zero_strength_time{0.0};               //!< s; 0: the whole layer at once
+    amrex::Real zero_strength_time{1200.0};            //!< s; 0: the whole layer at once
+    bool zero_strength_time_given{false};              //!< zero_strength_time was given (a wood pole's)
+    amrex::Real pole_spacing{0.0};                     //!< m: a wood H-frame's poles apart, axis to axis
+    bool pole_spacing_given{false};                    //!< pole_spacing was given
+    std::vector<amrex::Real> x_brace;                  //!< m: the heights where an H-frame's X-brace meets the poles; empty: none
+    std::vector<amrex::Real> brace_timber;             //!< m: an X-brace timber's width along the line and depth in the poles' plane
+    amrex::Real brace_capacity{amrex::Real(88964.0)};  //!< N: the load a brace's hardware holds (20,000 lb); 0: not checked
+    bool brace_capacity_given{false};                  //!< brace_capacity was given (it needs x_brace)
 
     /** The number of drag nodes on the cross-arm, one per equal segment at its face's centroid (half on each side). */
     static constexpr int arm_segments = 4;
@@ -204,10 +225,19 @@ struct TowerType
     /** The force coefficient of a wood pole's rectangular cross-arm: a flat surface's wind pressure over a cylinder's, 0.004 / 0.00256 (RUS Bulletin 1724E-200, Appendix E). */
     static constexpr amrex::Real flat_force_coefficient = amrex::Real(1.5625);
 
-    /** Whether the tower is a solid wood pole (structure = wood_pole). */
-    bool is_wood () const { return structure == "wood_pole"; }
-    /** Whether the tower is a pole on one foundation (structure = pole, a steel tube, or wood_pole) and not a four-legged lattice. */
+    /** The number of drag nodes on an H-frame's cross-arm between its poles; each part outside them has arm_segments / 2. */
+    static constexpr int arm_segments_between = 4;
+
+    /** Whether the tower is two wood poles under one cross-arm (structure = wood_h_frame). */
+    bool is_h_frame () const { return structure == "wood_h_frame"; }
+    /** Whether the tower is of solid wood: one pole (structure = wood_pole) or an H-frame's two (wood_h_frame). */
+    bool is_wood () const { return structure == "wood_pole" || is_h_frame(); }
+    /** Whether the tower is made of poles (structure = pole, a steel tube, wood_pole or wood_h_frame) and not a four-legged lattice. */
     bool is_pole () const { return structure == "pole" || is_wood(); }
+    /** The number of shafts: an H-frame's two, else one. */
+    int shafts () const { return is_h_frame() ? 2 : 1; }
+    /** Whether an H-frame has an X-brace. */
+    bool braced () const { return is_h_frame() && !x_brace.empty(); }
     /** The depth of the cross-arm's face (m): arm_depth, or top_width when arm_depth is 0; a pole's is its arm tube's diameter, a wood pole's its timber's depth. */
     amrex::Real arm_face () const
     {
@@ -239,10 +269,12 @@ struct TowerType
     std::string validate () const;
     /** validate() for structure = pole: the pole's own keys in range, and no key of a lattice tower or of a one-mode tower. */
     std::string validate_pole () const;
-    /** validate() for structure = wood_pole: its own keys in range, and no key of a lattice tower, a one-mode tower or a steel pole. */
+    /** validate() for structure = wood_pole or wood_h_frame: its own keys in range, and no key of a lattice tower, a one-mode tower or a steel pole. */
     std::string validate_wood () const;
     /** The first wood pole key given on a type that is not one (an empty string: none). */
     std::string wood_key_given () const;
+    /** The first H-frame key given on a type that is not one (an empty string: none). */
+    std::string h_frame_key_given () const;
     /** With frequency = 0 given and no frame, the keys of a tower's motion that are given but unused (a warning). */
     std::string unused_on_a_still_tower () const;
 };
