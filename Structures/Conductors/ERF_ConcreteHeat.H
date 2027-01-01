@@ -18,8 +18,8 @@
  * for a fire on one side.
  *
  * Each ring keeps the highest temperature it has had, as do the strands at their depth: concrete does not recover its
- * strength on cooling, and for the strands the hot strength at the peak stands in for the strength left after cooling,
- * for which no source was at hand. When the outer face first reaches the type's spall_temperature, the outer
+ * strength on cooling. The strands do in part: they have the lower of the hot strength at their temperature now and the
+ * residual strength of their highest (Myers and Bailey 2009). When the outer face first reaches the type's spall_temperature, the outer
  * spall_depth of the wall falls off, once: the strength, the frame's stiffness and the new outer face follow. With
  * spall_depth = 0, the default, nothing spalls.
  *
@@ -89,7 +89,7 @@ void wall_step (ConcreteWall& w, const ConcreteHeatSettings& h, double convectio
 /** ConcreteHeat::advance() splits a longer step into equal parts no longer than this [s]. */
 inline constexpr double longest_wall_step = 2.0;
 
-/** What the wall's peak temperatures leave of its strength. */
+/** What the wall's temperatures leave of its strength: the concrete's by the peaks, the strands' by the present and the peak. */
 erf_towers::ConcreteDamage wall_damage (const ConcreteWall& w);
 
 /**
@@ -97,7 +97,7 @@ erf_towers::ConcreteDamage wall_damage (const ConcreteWall& w);
  * pole. It steps the walls and the cross-arms, sets the members' checks, rebuilds a frame whose cover has spalled,
  * writes <diagnostics_dir>/concrete_heat.dat (per pole and output step) and
  * <diagnostics_dir>/tower_<tower>_member_concrete.dat (per member: the strands' peak temperature and the fraction
- * of its ultimate moment left), and its checkpoint <chk>/conductors/concrete_heat.
+ * of its ultimate moment it has at the time), and its checkpoint <chk>/conductors/concrete_heat.
  */
 class ConcreteHeat
 {

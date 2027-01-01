@@ -26,12 +26,12 @@ import sys
 G = 9.81                     # ERF's gravity
 SIGMA = 5.670374419e-8
 ES, CAP, CRUSH = 1.9719e11, 0.90, 0.003
-# the strands' strength left, read from the hot-rolled and prestressing steel figure of NIST TN 1681 (Fig. 4.15): deg F, fraction
+# the strands' strength while hot, read from the hot-rolled and prestressing steel figure of NIST TN 1681 (Fig. 4.15): deg F, fraction
 STRAND = [(200, 1.0), (300, .983), (400, .94), (500, .865), (600, .76), (700, .64), (800, .50), (900, .375), (1000, .273),
           (1100, .185), (1200, .116), (1300, .069), (1400, .036)]
 
 
-def strand_factor(T):
+def strand_hot(T):
     f = 1.8 * T + 32.0
     if f <= STRAND[0][0]:
         return 1.0
@@ -39,6 +39,11 @@ def strand_factor(T):
         if f <= b:
             return x + (y - x) * (f - a) / (b - a)
     return STRAND[-1][1]
+
+
+def strand_factor(now, peak):
+    """The lower of the hot strength now and the strength after cooling from the peak (Myers and Bailey 2009, Eq. 1)."""
+    return min(strand_hot(now), 0.25 + 0.75 / (1.0 + (max(peak, 0.0) / 550.0) ** 6.5))
 
 
 def concrete_factor(T):
@@ -89,11 +94,12 @@ def main():
     area = lambda D, t: math.pi * t * (D - t)
     inertia = lambda D, t: math.pi * (D ** 4 - (D - 2 * t) ** 4) / 64.0
 
-    def ultimate(D, t, conc, kp, strips=1500):
+    def ultimate(D, t, conc, kp, strips=1500, low=1.0):
         """conc(depth) is the concrete's factor at a depth under the whole outer face; -1 where it is gone."""
         R = 0.5 * D
         beta = min(0.85, max(0.65, 0.85 - 0.05 * (fc / 6894.757293168 - 4000.0) / 1000.0))
-        e0 = fpe / ES + ns * As * fpe / (area(D, t) * Ec)
+        held = min(fpe, CAP * low * fpu)      # the prestress the strands kept at their hottest
+        e0 = held / ES + ns * As * held / (area(D, t) * Ec)
         rings = 60
         face = R
         prof = []
@@ -144,13 +150,14 @@ def main():
             best = m if best is None else min(best, m)
         return best
 
-    def squash(D, t, conc, kp):
+    def squash(D, t, conc, kp, low=1.0):
         """0.85 f'c over the area left, less the pull the strands keep at the crushing strain."""
         R, rings, s = 0.5 * D, 400, 0.0
         for i in range(rings):
             ro, ri = R - i * t / rings, R - (i + 1) * t / rings
             s += max(conc((i + 0.5) * t / rings), 0.0) * math.pi * (ro * ro - ri * ri)
-        e0 = fpe / ES + ns * As * fpe / (area(D, t) * Ec)
+        held = min(fpe, CAP * low * fpu)      # the prestress the strands kept at their hottest
+        e0 = held / ES + ns * As * held / (area(D, t) * Ec)
         lim = CAP * kp * fpu
         return 0.85 * fc * s - ns * As * min(lim, max(-lim, ES * (e0 - CRUSH)))
 
@@ -189,7 +196,7 @@ def main():
     summary = [r for r in rows("concrete_heat.dat") if r[1] == a.tower]
     log = rows("tower_%s_member_concrete.dat" % a.tower)
     tend = float(summary[-1][0])
-    hot, strand_peak, spalled, faces = [], [], [], []
+    hot, strand_peak, strand_now, spalled, faces = [], [], [], [], []
     for (D, t), e in zip([s[2] for s in shaft], E):
         R, m = 0.5 * D, int(round(t / 0.00125))
         # a uniform grid whose edge nearest the spalled depth is moved onto it
@@ -232,15 +239,16 @@ def main():
             sp = max(sp, now)
         spalled.append(gone)
         strand_peak.append(sp)
+        strand_now.append(now)
         faces.append(Tf)
 
         def conc(d, edge=edge, pk=pk, first=first, R=R, m=m):
             i = next((j for j in range(m) if R - d >= edge[j + 1]), m - 1)
             return -1.0 if i < first else concrete_factor(pk[i])
         hot.append(conc)
-    left, kp = [], [strand_factor(x) for x in strand_peak]
+    left, kp = [], [strand_factor(x, y) for x, y in zip(strand_now, strand_peak)]
     for i, s in enumerate(shaft):
-        left.append(tuple(ultimate(D, t, hot[i], kp[i]) for D, t in (s[0], s[1])))
+        left.append(tuple(ultimate(D, t, hot[i], kp[i], low=strand_hot(strand_peak[i])) for D, t in (s[0], s[1])))
     fraction = [min(l[0] / c[0], l[1] / c[1]) for l, c in zip(left, cold)]
     if not any(spalled) or all(spalled[:n]):
         bad.append("some members must spall and some must not: %s" % spalled)
@@ -284,23 +292,23 @@ def main():
     close(get(r0, "vertical"), sum(weight) + arm_weight - get(r0, "line_Fz"), 1e-6, "vertical load at t = 0")
 
     # 5. the governing utilisation
-    def governing(r, Mn, conc, k):
+    def governing(r, Mn, conc, k, low):
         best = (0.0, 0)
         for i in range(n):
-            Nn = min(squash(D, t, conc[i], k[i]) for D, t in shaft[i][:2])
+            Nn = min(squash(D, t, conc[i], k[i], low[i]) for D, t in shaft[i][:2])
             above = sum(weight[i + 1:]) + arm_weight - get(r, "line_Fz")
             for e, z, N in ((0, shaft[i][3], above + weight[i]), (1, shaft[i][4], above)):
                 u = moment(r, z) / Mn[i][e] + N / Nn
                 if u > best[0]:
                     best = (u, i + 1)
         return best
-    u0, m0 = governing(r0, cold, [whole] * n, [1.0] * n)
+    u0, m0 = governing(r0, cold, [whole] * n, [1.0] * n, [1.0] * n)
     close(get(r0, "utilisation"), u0, 2e-3, "the governing utilisation at t = 0")
     if int(get(r0, "member")) != m0:
         bad.append("the governing member at t = 0 is %d, the calculation gives %d" % (int(get(r0, "member")), m0))
     late = [r for r in data if r[0] > data[-1][0] - 40.0]
     mean = [sum(r[i] for r in late) / len(late) for i in range(len(late[0]))]
-    u1, m1 = governing(mean, left, hot, kp)
+    u1, m1 = governing(mean, left, hot, kp, [strand_hot(x) for x in strand_peak])
     close(get(mean, "utilisation"), u1, 0.015, "the governing utilisation over the run's end")
     if int(get(data[-1], "member")) != m1:
         bad.append("the governing member at the end is %d, the calculation gives %d" % (int(get(data[-1], "member")), m1))

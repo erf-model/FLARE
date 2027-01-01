@@ -184,7 +184,8 @@ erf_towers::ConcreteDamage wall_damage (const ConcreteWall& w)
         d.factor.push_back(erf_towers::concrete_strength_factor(w.peak[i]));
     }
     d.depth.push_back(R - w.edge[0]);
-    d.strand_factor = erf_towers::strand_strength_factor(w.strand_peak);
+    d.strand_factor = erf_towers::strand_factor(w.strand_temperature(), w.strand_peak);
+    d.strand_hottest = erf_towers::strand_strength_factor(w.strand_peak);
     return d;
 }
 
@@ -239,7 +240,8 @@ bool ConcreteHeat::is_concrete (std::size_t t, std::size_t m) const
 void ConcreteHeat::find_capacity (std::size_t t, std::size_t m)
 {
     erf_towers::ConcreteDamage now = wall_damage(m_wall[t][m]), &last = m_damage[t][m];
-    if (!last.depth.empty() && now.depth == last.depth && now.factor == last.factor && now.strand_factor == last.strand_factor) { return; }
+    if (!last.depth.empty() && now.depth == last.depth && now.factor == last.factor && now.strand_factor == last.strand_factor &&
+        now.strand_hottest == last.strand_hottest) { return; }
     erf_towers::ConcreteSection below, above;
     erf_towers::concrete_ends(m_designs[t][m], below, above);
     m_cap[t][m] = erf_towers::concrete_capacity(m_s[t].material, below, above, now);
@@ -333,7 +335,7 @@ void ConcreteHeat::write_logs (double t, bool truncate) const
         int at = 0, gone = 0;
         std::ofstream mo;
         if (erf_actuator::open_log(mo, files[p + 1], truncate)) {
-            mo << "# time, then per shaft member the strands' peak temperature (C) and the fraction of the ultimate moment left; members";
+            mo << "# time, then per shaft member the strands' peak temperature (C) and the fraction of the ultimate moment it has now; members";
             for (std::size_t m = 0; m < m_designs[p].size(); ++m) { if (is_concrete(p, m)) { mo << " " << m_designs[p][m].member; } }
             mo << "\n";
         }

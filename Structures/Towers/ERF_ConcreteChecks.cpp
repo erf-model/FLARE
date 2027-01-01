@@ -46,10 +46,14 @@ std::vector<Ring> rings (const ConcreteSection& s, const ConcreteDamage& d)
 
 double spalled (const ConcreteDamage& d) { return d.depth.empty() ? 0.0 : d.depth.front(); }
 
-/** A strand's strain before the section bends: the prestress and the concrete's own compression under it. */
-double initial_strain (const ConcreteMaterial& m, const ConcreteSection& s)
+/**
+ * A strand's strain before the section bends: the prestress and the concrete's own compression under it. A strand that
+ * yielded while hot has lost the prestress over what it could hold then, and does not get it back on cooling.
+ */
+double initial_strain (const ConcreteMaterial& m, const ConcreteSection& s, const ConcreteDamage& d)
 {
-    return m.prestress / strand_modulus + m.strands * m.strand_area * m.prestress / (s.area() * m.modulus);
+    const double prestress = std::min(m.prestress, strand_yield_ratio * d.strand_hottest * m.strand_strength);
+    return prestress / strand_modulus + m.strands * m.strand_area * prestress / (s.area() * m.modulus);
 }
 
 double strand_stress (const ConcreteMaterial& m, double strain, double factor)
@@ -92,7 +96,7 @@ double concrete_moment_capacity (const ConcreteMaterial& m, const ConcreteSectio
     const std::vector<Ring> wall = rings(s, d);
     const double face = 0.5 * s.diameter - spalled(d);          // the compression face's distance from the centre
     const double rs = 0.5 * s.diameter - m.strand_depth;
-    const double beta = concrete_block_ratio(m.strength), e0 = initial_strain(m, s);
+    const double beta = concrete_block_ratio(m.strength), e0 = initial_strain(m, s, d);
     double least = std::numeric_limits<double>::infinity();
     for (const double turn : {0.0, 0.5}) {
         double moment = 0.0;
@@ -144,7 +148,7 @@ double concrete_compression_capacity (const ConcreteMaterial& m, const ConcreteS
 {
     double C = 0.0;
     for (const Ring& r : rings(s, d)) { C += 0.85 * m.strength * r.k * pi * (r.ro * r.ro - r.ri * r.ri); }
-    const double f = strand_stress(m, initial_strain(m, s) - concrete_crushing_strain, d.strand_factor);
+    const double f = strand_stress(m, initial_strain(m, s, d) - concrete_crushing_strain, d.strand_factor);
     C -= m.strands * m.strand_area * std::max(0.0, f);
     // the capacity stays positive, so that a member with nothing left has a large utilisation and not an undefined one
     return std::max(C, 1.0e-6 * m.strength * s.area());
@@ -174,6 +178,17 @@ double strand_strength_factor (double T)
     const std::size_t i = static_cast<std::size_t>(x);
     if (i + 1 >= k.size()) { return k.back(); }
     return k[i] + (x - static_cast<double>(i)) * (k[i+1] - k[i]);
+}
+
+double strand_residual_factor (double peak)
+{
+    if (1.8 * peak + 32.0 <= 200.0) { return 1.0; }
+    return 0.25 + 0.75 / (1.0 + std::pow(peak / 550.0, 6.5));
+}
+
+double strand_factor (double theta, double peak)
+{
+    return std::min(strand_strength_factor(theta), strand_residual_factor(std::max(theta, peak)));
 }
 
 ConcreteCapacity concrete_capacity (const ConcreteMaterial& m, const ConcreteSection& below, const ConcreteSection& above, const ConcreteDamage& d)

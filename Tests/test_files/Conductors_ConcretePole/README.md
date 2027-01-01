@@ -47,6 +47,9 @@ No data files are downloaded or redistributed. The numbers come from these docum
   Note 1681: the thermal properties of concrete (after Lie 1992), the strength of hot high-strength
   concrete and of hot prestressing steel (Figure 4.15, after ACI 216.1-07), and the range of spalling
   temperatures and depths. A public document of the U.S. Government; with thanks to NIST and the editors.
+- Myers, J. J. and Bailey, W. L. (2009), Residual properties of seven-wire low relaxation prestressing tendon
+  subjected to extreme temperatures, *PCI/NBC*: the strands' strength after cooling (their Eq. 1, after MacLean
+  2007, and the mean losses of their tests). Copyrighted; not redistributed here. With thanks to the authors.
 
 ## How to run
 
@@ -64,6 +67,9 @@ the utilisations, and exits with 0:
   0.99 on the others (within 0.01);
 - a governing utilisation of 0.0661 at t = 0 and 0.112 over the last 40 s, in member 1 (within 0.2 % and 1.5 %);
 - a deflection of the cross-arm across the line of 0.062 m at the end (within 1 %).
+
+The fire burns to the end of the run, so the strands do not cool here. Their strength after cooling is covered by the
+unit tests `ConcreteHeat.TheStrandsRecoverInPart` and `ConcreteHeat.ASlimPoleDoesNotFailByCooling`.
 
 ## CTest
 

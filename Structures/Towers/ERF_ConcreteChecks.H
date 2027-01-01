@@ -63,7 +63,8 @@ struct ConcreteDamage
 {
     std::vector<double> depth;
     std::vector<double> factor;
-    double strand_factor{1.0};    //!< the fraction of f_pu the strands keep
+    double strand_factor{1.0};    //!< the fraction of f_pu the strands have
+    double strand_hottest{1.0};   //!< the lowest it was, at their highest temperature: they kept no more prestress than it let them hold
 };
 
 /** The stress block's depth over the neutral axis's: 0.85 up to 4000 psi, 0.05 less per 1000 psi above, at least 0.65. */
@@ -89,11 +90,21 @@ double strand_tension_capacity (const ConcreteMaterial& mat, double strand_facto
 double concrete_strength_factor (double theta);
 
 /**
- * The fraction of its tensile strength cold-drawn prestressing steel (250 or 270 ksi) keeps at theta: ACI 216.1-07's
+ * The fraction of its tensile strength cold-drawn prestressing steel (250 or 270 ksi) has while at theta: ACI 216.1-07's
  * curve as NIST TN 1681 plots it (Fig. 4.15), read from the figure at every 100 F to about 0.01 and linear between.
  * Above 760 C (1400 F), the curve's end, the value there.
  */
 double strand_strength_factor (double theta);
+
+/**
+ * The fraction it has once cooled from the highest temperature peak: 0.25 + 0.75 / (1 + (peak / 550)^6.5), which MacLean
+ * (2007) fitted to tests on wires of low-relaxation strand and to earlier data, as Eq. 1 of Myers and Bailey (2009). Their own tests, 260 to 704 C held for an
+ * hour, are within 0.04 of it. 1 up to 93 C (200 F), where the hot curve starts to fall.
+ */
+double strand_residual_factor (double peak);
+
+/** The fraction the strands have at theta after the highest temperature peak: the lower of the hot and the residual one. */
+double strand_factor (double theta, double peak);
 
 /** A concrete member's strengths at its two ends (N m), and as a column (N). */
 struct ConcreteCapacity

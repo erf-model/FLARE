@@ -7,7 +7,8 @@
 //   twelve heights, within 8 % and 5 %. The guide does not give the strands' depth; 1.2 in is taken.
 // ConcreteChecks.AHeatedSectionIsTheStripSum: cold and with a spalled, unevenly heated wall, the ultimate moment is
 //   the one of an independent strip integration in Python.
-// ConcreteChecks.TheStrengthCurves: points of NIST TN 1681's Fig. 4.13 (equations) and Fig. 4.15 (read values).
+// ConcreteChecks.TheStrengthCurves: points of NIST TN 1681's Fig. 4.13 (equations) and Fig. 4.15 (read values), and the strands'
+//   strength after cooling against the mean losses Myers and Bailey (2009) measured.
 // ConcreteChecks.TheUtilisationAddsBendingAndAxialForce: M / M_n + N / N_n at each end's own strength; over the cracking
 //   moment the member is flagged; forces that are not finite give a utilisation that is not.
 // ConcretePoleFrame.ItIsAHollowCantilever: tip deflection, mass, members' roles and the refusals.
@@ -17,6 +18,9 @@
 // ConcreteWall.ItSpallsOnce: at the trigger temperature the cover goes, the strands are bared, and nothing more falls.
 // ConcreteHeat.ItChecksTheHeatedPole: the class steps the walls and the cross-arm, hands the checks the heated strength,
 //   rebuilds the spalled frame, and comes back from a checkpoint to the bit.
+// ConcreteHeat.TheStrandsRecoverInPart: bared strands are weakest while hot; cooled, they keep their peak's residual strength,
+//   the concrete stays as weak as at its peak, and a restart from the cooling gives the same.
+// ConcreteHeat.ASlimPoleDoesNotFailByCooling: the prestress the strands lost while hot does not come back.
 // TowerType.AConcretePolesKeysAreChecked: every key out of range and every other structure's key.
 
 #include <array>
@@ -187,6 +191,11 @@ TEST(ConcreteChecks, AHeatedSectionIsTheStripSum)
     d.strand_factor = 0.5;
     EXPECT_NEAR(concrete_moment_capacity(si(), s, d, &c), 358461.6, 2e-4 * 358461.6);
     EXPECT_NEAR(c, 0.147472, 2e-4);
+    // cooled from 538 C: a part of the strength is back, of the prestress only what the hot strands held
+    d.strand_factor = 0.652;
+    d.strand_hottest = 0.273;
+    EXPECT_NEAR(concrete_moment_capacity(si(), s, d, &c), 447769.5, 2e-4 * 447769.5);
+    EXPECT_NEAR(c, 0.159782, 2e-4);
     // one ring without damage is the whole section
     ConcreteDamage whole;
     whole.depth = {0.0, 0.08763};
@@ -228,6 +237,18 @@ TEST(ConcreteChecks, TheStrengthCurves)
         EXPECT_LE(strand_strength_factor(T + 1.0), strand_strength_factor(T));
         EXPECT_LE(concrete_strength_factor(T + 1.0), concrete_strength_factor(T));
     }
+    // after cooling: what is left after the mean losses of Myers and Bailey's conclusion 1 (strand of 9.5 and 12.7 mm, an hour)
+    const double cooled[5][2] = {{260.0, 0.977}, {427.0, 0.881}, {538.0, 0.666}, {649.0, 0.406}, {704.0, 0.358}};
+    for (const auto& c : cooled) { EXPECT_NEAR(strand_residual_factor(c[0]), c[1], 0.04) << c[0]; }
+    EXPECT_NEAR(strand_residual_factor(550.0), 0.625, 1e-12);
+    EXPECT_EQ(strand_residual_factor(20.0), 1.0);
+    EXPECT_EQ(strand_residual_factor(-20.0), 1.0);
+    for (double T = 0.0; T < 1000.0; T += 1.0) {
+        EXPECT_LE(strand_residual_factor(T + 1.0), strand_residual_factor(T));
+        EXPECT_EQ(strand_factor(T, T), strand_strength_factor(T)) << "at the peak the hot strength is the lower";
+    }
+    EXPECT_EQ(strand_factor(20.0, 538.0), strand_residual_factor(538.0));
+    EXPECT_EQ(strand_factor(500.0, 538.0), strand_strength_factor(500.0));
     // TN 1681 Section 4.6: k and the heat capacity (the enthalpy's slope)
     EXPECT_NEAR(concrete_conductivity(400.0), 1.56, 1e-12);
     EXPECT_NEAR(concrete_conductivity(1000.0), 1.22, 1e-12);
@@ -529,6 +550,86 @@ TEST(ConcreteHeat, ItChecksTheHeatedPole)
     EXPECT_NE(erf_conductors::check(bad, "x: ").find("concrete_cells"), std::string::npos);
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
+}
+
+TEST(ConcreteHeat, TheStrandsRecoverInPart)
+{
+    const TowerType type = concrete_type();
+    Tower tw = standing(type, Real(14.0));
+    const ConcretePoleSpec spec = spec_of(type, 14.0);
+    const Built b = build(spec);
+    const std::filesystem::path root = erf_gtest_temp_path("erf_gtest_concretecools");
+    std::filesystem::create_directories(root);
+    const std::string dir = root.string();
+    ConcreteHeatSettings h;
+    h.material = spec.material;
+    h.spall_depth = 0.035;          // past the strands, 30 mm deep
+    h.spall_temperature = 300.0;
+    TowerThermalSettings steel;
+    FrameTower ft(tw, b.frame, g, b.designs, "c1", b.links), ft2(tw, b.frame, g, b.designs, "c1", b.links);
+    std::vector<FrameTower*> frames{&ft}, frames2{&ft2};
+    ConcreteHeat ch({"c1"}, {h}, {*b.designs}, steel, dir), back({"c1"}, {h}, {*b.designs}, steel, dir);
+    const std::size_t nm = b.designs->size();
+    const std::vector<std::vector<double>> Ta{std::vector<double>(nm, 20.0)};
+    std::vector<std::vector<double>> E{std::vector<double>(nm, 0.0)};
+    const double cold = ch.capacities(0)[0].moment;
+    E[0][0] = 1.2e5;
+    double time = 0.0;
+    auto step = [&] (ConcreteHeat& c, std::vector<FrameTower*>& f, double at) { c.advance(at, 10.0, f, Ta, E, false); };
+    for (int n = 0; n < 30; ++n, time += 10.0) { step(ch, frames, time); }
+    const ConcreteWall& w = ch.wall(0, 0);
+    ASSERT_TRUE(w.spalled());
+    ASSERT_GT(w.strand_peak, 500.0);
+    const double hot = ch.capacities(0)[0].moment;
+    const erf_towers::ConcreteDamage at_peak = wall_damage(w);
+    EXPECT_EQ(at_peak.strand_factor, strand_strength_factor(w.strand_temperature()));
+    E[0][0] = 0.0;
+    for (int n = 0; n < 2; ++n, time += 10.0) { step(ch, frames, time); }
+    const double cooling = ch.capacities(0)[0].moment;
+    EXPECT_GT(cooling, hot);
+    EXPECT_EQ(wall_damage(w).strand_factor, strand_strength_factor(w.strand_temperature())) << "still hot: the hot strength, at the temperature now";
+    ch.write_checkpoint(dir);
+    ASSERT_TRUE(ft2.set_state(ft.state()));
+    back.restore(dir);
+    EXPECT_EQ(back.capacities(0)[0].moment, cooling);
+    for (int n = 0; n < 720; ++n, time += 10.0) { step(ch, frames, time); step(back, frames2, time); }
+    EXPECT_EQ(back.capacities(0)[0].moment, ch.capacities(0)[0].moment);
+    ASSERT_LT(w.strand_temperature(), 90.0);
+    const erf_towers::ConcreteDamage after = wall_damage(w);
+    EXPECT_EQ(after.strand_factor, strand_residual_factor(w.strand_peak));
+    for (std::size_t i = 0; i < after.factor.size(); ++i) { EXPECT_LE(after.factor[i], at_peak.factor[i]) << "the concrete does not recover"; }
+    EXPECT_GT(ch.capacities(0)[0].moment, 1.5 * hot);
+    EXPECT_LT(ch.capacities(0)[0].moment, 0.8 * cold);
+    // the check uses it
+    tw.set_loads(std::vector<Real>(3 * tw.nodes().size(), Real(0.0)));
+    EXPECT_NEAR(ft.member_checks(tw)[0].tension_capacity, ch.capacities(0)[0].tension, 1e-9 * ch.capacities(0)[0].tension);
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+}
+
+TEST(ConcreteHeat, ASlimPoleDoesNotFailByCooling)
+{
+    // the guide's section at the top, 100 kW/m^2 for half an hour: its strands yield under the prestress while hot. Had they
+    // the whole prestress again on cooling, they would crush the concrete, which stays weak
+    const ConcreteSection s{0.28448, 0.0635};
+    ConcreteHeatSettings h;
+    h.material = si();
+    h.spall_depth = 0.025; h.spall_temperature = 250.0;
+    ConcreteWall w = make_wall(s, h);
+    w.start(20.0);
+    for (int n = 0; n < 900; ++n) { wall_step(w, h, 20.0, 2.0, 20.0, 20.0, 1.0e5); }
+    const double end = concrete_moment_capacity(h.material, s, wall_damage(w));
+    const double squash = concrete_compression_capacity(h.material, s, wall_damage(w));
+    ASSERT_GT(w.strand_peak, 600.0);
+    double least = end, crush = squash;
+    for (int n = 0; n < 720; ++n) {
+        wall_step(w, h, 20.0, 10.0, 20.0, 20.0, 0.0);
+        least = std::min(least, concrete_moment_capacity(h.material, s, wall_damage(w)));
+        crush = std::min(crush, concrete_compression_capacity(h.material, s, wall_damage(w)));
+    }
+    EXPECT_GT(least, 0.95 * end);
+    EXPECT_GT(crush, 0.90 * squash);
+    EXPECT_GT(concrete_moment_capacity(h.material, s, wall_damage(w)), 2.0 * end);
 }
 
 TEST(TowerType, AConcretePolesKeysAreChecked)

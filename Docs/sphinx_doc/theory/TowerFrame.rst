@@ -746,7 +746,7 @@ members do (:doc:`Conductors`, "Tower steel temperature under a fire"): its
 strength follows its temperature, its stiffness in the frame does not.
 
 **Strength left.** Every ring keeps the highest temperature it has had, and so do
-the strands. In the moment above :math:`f'_c` is multiplied in each ring by TN
+the strands. The concrete does not recover its strength on cooling; the strands do in part. In the moment above :math:`f'_c` is multiplied in each ring by TN
 1681's factor for high-strength concrete in compression (its Figure 4.13),
 
 .. math::
@@ -754,14 +754,47 @@ the strands. In the moment above :math:`f'_c` is multiplied in each ring by TN
    \frac{f'_{c,T}}{f'_c} = \begin{cases} 1 & T \le 50 \\ 1.28 - 0.0056\,T & 50 < T \le 100 \\
       0.72 & 100 < T \le 350 \\ 1.31 - 0.00168\,T & 350 < T \le 778 \\ 0 & T > 778 , \end{cases}
 
-and :math:`f_{pu}` by the factor of cold-drawn prestressing steel, read from TN
-1681's Figure 4.15 (after ACI 216.1-07) to about 0.01:
+and :math:`f_{pu}` by the lower of two factors,
+
+.. math::
+
+   k_s = \min\left( k_{hot}(T),\; k_{res}(T_{max}) \right), \qquad
+   k_{res}(T_{max}) = 0.25 + \frac{0.75}{1 + (T_{max}/550)^{6.5}} ,
+
+with the strands' temperature now :math:`T` and their highest :math:`T_{max}` (°C). :math:`k_{hot}` is the
+strength of cold-drawn prestressing steel while hot, read from TN 1681's Figure 4.15 (after ACI 216.1-07) to
+about 0.01:
 
 ======================  ====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====
 :math:`T` (°F)          200   300    400    500    600    700    800    900    1000   1100   1200   1300   1400
 :math:`T` (°C)          93    149    204    260    316    371    427    482    538    593    649    704    760
 factor                  1     0.983  0.94   0.865  0.76   0.64   0.50   0.375  0.273  0.185  0.116  0.069  0.036
 ======================  ====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====  =====
+
+Both factors are 1 up to 93 °C. :math:`k_{res}` is the strength after cooling that MacLean (2007) fitted to
+his tests on wires of low-relaxation strand and to earlier data, as Myers and Bailey (2009) give it in their Eq. 1. Against the mean losses of
+their own tests on 9.5 and 12.7 mm Grade 270 strand, held hot for an hour:
+
+========================  =====  =====  =====  =====  =====
+:math:`T_{max}` (°C)      260    427    538    649    704
+measured after cooling    0.977  0.881  0.666  0.406  0.358
+:math:`k_{res}`           0.994  0.879  0.652  0.441  0.375
+:math:`k_{hot}`           0.865  0.50   0.273  0.116  0.069
+========================  =====  =====  =====  =====  =====
+
+**Why two factors.** A pole that holds its line under the fire needs the hot strength. One that is loaded after the
+fire has the residual strength. At its highest temperature a strand has the lower, hot one, so its strength
+falls as the pole heats and rises in part as it cools.
+
+**Prestress left.** A strand that yields under its prestress while hot keeps only the stress it can hold then, and
+cooling does not bring the rest back. In :math:`\varepsilon_{pe}` and :math:`\varepsilon_{ce}` the prestress is therefore
+
+.. math::
+
+   f_{pe,T} = \min\left( f_{pe},\; 0.9\, k_{hot}(T_{max})\, f_{pu} \right) .
+
+For a prestress of 640 MPa in Grade 270 strand this matters from about 480 °C. With the whole prestress kept, the recovered
+strands of a slim pole would crush its weakened concrete as it cools.
 
 **Spalling.** When the outer face of a member first reaches ``spall_temperature``,
 the outer ``spall_depth`` of its wall falls off, all around and once. The concrete
@@ -791,25 +824,27 @@ line should run with and without spalling.
 **Outputs.** ``concrete_heat.dat`` has one row per concrete pole and output step: the
 hottest outer face (°C), the strands' highest peak temperature (°C) and its member, the largest
 irradiance (W/m²), the number of members spalled, the least fraction of an
-ultimate moment left, the hottest cross-arm member (°C) and the frame's rebuilds.
+ultimate moment left at the time, the hottest cross-arm member (°C) and the frame's rebuilds.
 ``tower_<tower>_member_concrete.dat`` has every shaft member's strand peak temperature
-and fraction of its ultimate moment left. ``frame_<tower>_members.dat`` lists each
+and the fraction of its ultimate moment it has at the time, which can rise as the strands cool. ``frame_<tower>_members.dat`` lists each
 member's sections and cold strengths. In the capacity record a shaft member has the
-capacity :math:`0.9 f_{pu} n_s A_s` at its strands' peak temperature and the demand
+capacity :math:`0.9 f_{pu} n_s A_s` with the factor :math:`k_s` of the time and the demand
 :math:`u` times that.
 
 **Limits.**
 
 - The irradiance of the side that faces the fire is taken all around the shaft. For a fire on one side
   this overstates the loss of strength.
-- The strands' factor is the strength while hot. Used at the peak temperature after
-  the pole has cooled, it stands in for the residual strength, for which the sources
-  used here give no data; steel usually recovers a part of its strength. The concrete's factor is
-  also a hot one. Phan and Carino (2001) measured 0.80, 0.81, 0.74 and 0.50 after
+- The strands of the tests behind :math:`k_{res}` were not under stress while heated, and were held hot for an hour or more.
+  Held for 35 minutes they lost less from 538 °C, so a short fire leaves more than computed. Above 704 °C the
+  formula is beyond those tests.
+- Strands heated past about 430 to 540 °C break without yielding. The ultimate moment here lets every strand keep its
+  largest stress while others reach theirs, so it is on the high side for such a pole.
+- The concrete's factor is a hot one. Phan and Carino (2001) measured 0.80, 0.81, 0.74 and 0.50 after
   cooling from 100, 200, 300 and 450 °C, where the model takes 0.72, 0.72, 0.72 and 0.55.
 - Spalling happens once per member, at once and to one depth.
 - The heat that evaporating water takes up is left out, so the wall is somewhat hotter than a moist one.
-- Thermal strains, the loss of prestress by heating and the loss of bond between strand and
+- Thermal strains, the loss of prestress by heating other than by yielding, and the loss of bond between strand and
   concrete are not modelled.
 - The frame stays uncracked and its stiffness does not fall with temperature, only with
   spalling. A member flagged ``thin`` deflects more than computed.
@@ -837,7 +872,9 @@ Phan, L. T., McAllister, T. P., Gross, J. L. and Hurley, M. J., editors (2010), 
 Practice Guidelines for Structural Fire Resistance Design of Concrete and Steel
 Buildings*, NIST Technical Note 1681 (Sections 4.2, 4.4.5 and 4.6). Phan, L. T. and Carino, N.
 J. (2001), *Mechanical Properties of High-Strength Concrete at Elevated Temperatures*,
-NISTIR 6726. Fouad, F. H., Ackerman, M. and Barnett, R. (2022), Fire testing of
+NISTIR 6726. Myers, J. J. and Bailey, W. L. (2009), Residual properties of seven-wire low relaxation
+prestressing tendon subjected to extreme temperatures, *PCI/NBC*. MacLean, K. (2007), *Post-fire assessment of
+unbonded post-tensioned concrete slabs*, MSc thesis, Queen's University (as cited there). Fouad, F. H., Ackerman, M. and Barnett, R. (2022), Fire testing of
 concrete and steel electric utility poles, *Electrical Transmission and Substation
 Structures 2022*, 596-608, doi:10.1061/9780784484463.048. RUS Bulletins 1724E-206 and
 1724E-216, U.S. Department of Agriculture, Rural Utilities Service (usual strengths, covers
@@ -1291,7 +1328,7 @@ the frame itself writes nothing).
   48-19's equations. For a wood member, the strengths are :math:`F_b A` on the
   section left and ``thin`` marks a section under the least width for the
   one-dimensional char rate. For a concrete member, :math:`F_y` is :math:`f'_c`, the strengths
-  are :math:`P_n` in tension and compression at the peak temperatures and ``thin`` marks a
+  are :math:`P_n` in tension and compression with the strengths left at the time and ``thin`` marks a
   moment over the cracking moment.
 - ``tower_<tower>_frame.dat``, every ``node_output_int`` steps: the frame nodes'
   displacements (frame axes, from where the frame stands under its weight at its
