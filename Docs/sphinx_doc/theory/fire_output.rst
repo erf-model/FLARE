@@ -234,7 +234,9 @@ these accumulators, burn and load their neighbours (:ref:`sec:WUIStructureIgniti
 The CSV then gains ``state, t_ignition_s, cause, structure_flux_Wm2,
 incident_flux_max_Wm2`` (the columns are absent when the option is off), the
 plotfile ``fire_structure_state``, ``fire_structure_ignition_time`` and
-``fire_structure_rad_flux``, and the checkpoint ``FireStructureState``.
+``fire_structure_rad_flux``, and the checkpoint ``FireStructureState``. With
+``structures.ignition.flame_contact`` two more columns follow,
+``footprint_heat_load_MJm2`` and ``footprint_flux_Wm2``.
 
 Models in use
 -------------

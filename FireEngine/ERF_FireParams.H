@@ -2028,7 +2028,8 @@ struct FireParams
                   "structures.ignition.peak_flux_W_m2", "structures.ignition.fuel_load_J_m2",
                   "structures.ignition.growth_time_s", "structures.ignition.decay_fraction",
                   "structures.ignition.rad_fraction",
-                  "structures.ignition.rad_radius_m", "structures.ignition.flame_contact"});
+                  "structures.ignition.rad_radius_m", "structures.ignition.flame_contact",
+                  "structures.ignition.flame_flux_W_m2", "structures.ignition.flame_dHc_J_kg"});
        keys_need("structures.ignition.flame_contact", structures.ignition.flame_contact,
                  {"structures.ignition.flame_flux_W_m2", "structures.ignition.flame_dHc_J_kg"});
        if (heat_open_fraction && !structures.enable) {

@@ -168,6 +168,10 @@ public:
     /// Forget the flames of the last step
     void clear ();
 
+    /// Flames that reach past their own footprint, and the longest reach [m]
+    int count () const noexcept { return static_cast<int>(m_flames.size()); }
+    amrex::Real longest_reach () const noexcept;
+
     /**
      * @brief Add the flame of one structure, unless it is upright or out
      *

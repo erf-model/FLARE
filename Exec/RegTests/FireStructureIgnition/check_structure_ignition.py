@@ -202,6 +202,15 @@ def check_flame(v, on):
     check("the flame ends on B", 0.0 < reach - gap < dx, f"reach {reach:.2f} m across a {gap:.1f} m gap")
     check("flame flux at step 10", w < 1e-6 * u and err <= 1e-6 * 5.0e4,
           f"release {q:.0f} W/m2, wind {u:.2f} m/s, flame {L:.2f} m; largest difference {err:.2e} W/m2")
+    # the two footprint columns of the CSV against the same plotfile
+    load = fields(p, ["fire_heat_load"])[0]["fire_heat_load"]
+    row = [r for r in by_id[2] if abs(f(r, "time_s") - (hdr["time"] - 0.5)) < 1e-6][0]
+    flux_b = max(got[i][j] for i, j in cells(sid, 2.0))
+    load_b = max(load[i][j] for i, j in cells(sid, 2.0)) * 1.0e-6
+    check("footprint columns of the CSV", flux_b > 0.0 and load_b > 0.0
+          and abs(f(row, "footprint_flux_Wm2") - flux_b) <= 1e-6 * flux_b
+          and abs(f(row, "footprint_heat_load_MJm2") - load_b) <= 1e-6 * load_b,
+          f"B: flux {flux_b:.0f} W/m2, load {load_b:.4f} MJ/m2")
 
 def check_restart():
     print("== restart")

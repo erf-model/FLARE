@@ -1185,21 +1185,28 @@ at the first regrid).
 ``FireStructureIgnition`` (MPI builds, not Windows) runs
 ``run_structure_ignition.sh`` on one rank: a grass fire lit against the wall
 of a house, with a second house 20 m downwind and a third 90 m further, for
-40 steps with structure ignition off and on, in a radiation-only variant and
-restarted from step 20 (:ref:`sec:WUIStructureIgnition`). It requires the
+40 steps with structure ignition off and on, in a radiation-only variant, with
+the flame of the first house as the only heat on the second, with that flame
+switched off, and restarted from step 20 (:ref:`sec:WUIStructureIgnition`). It requires the
 first house to ignite from the heat load at its wall, a second house to
 ignite later (from the first's radiation alone in the radiation-only variant,
 where the front never reaches its wall band and the third house stays
 unignited), the first house to release its peak flux and burn out with zero
 release after, the plotfile state to agree with the CSV, the incident flux of
 the step-10 plotfile to equal the point-source sum recomputed in the checker,
+the second house to ignite with the flame and not without it, the flame's flux
+to equal the published formulas recomputed in the checker and the footprint
+columns of the CSV to equal the plotfile,
 the restart to reproduce the last CSV rows, and the same checker to fail on
 the ignition-off run, whose CSV has no state column.
 ``FireStructureIgnition_no_exposure_abort``,
 ``FireStructureIgnition_curve_abort`` and ``FireStructureIgnition_decay_abort``
 pass when the run stops at start-up without the exposure accumulators the rule
 reads, with a burn curve whose growth phase alone would release more than
-(1 - ``decay_fraction``) of the fuel load, and with ``decay_fraction`` = 1.
+(1 - ``decay_fraction``) of the fuel load, and with ``decay_fraction`` = 1. The
+three ``FireStructureIgnition_flame_*_abort`` tests pass when it stops for a
+flame flux or a heat of combustion out of range, or for ``flame_contact``
+without the heat-load criterion.
 
 PBL start-up check
 ------------------

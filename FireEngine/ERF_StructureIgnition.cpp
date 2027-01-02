@@ -191,9 +191,16 @@ void StructureIgnition::apply_heat_sources (Real time, MultiFab& heat_flux, cons
         FlameContact::surrounding_wind(*wind, structure_id, h_q, m_foot_i, m_foot_j,
                                        m_fg.geom.Domain(), 2 * m_fg.C, u, v);
         m_flame->clear();
+        int n_burning = 0;
         for (int s = 1; s <= m_n; ++s) {
             if (h_q[s] <= 0.0_rt) { continue; }
+            ++n_burning;
             m_flame->add_flame(s, h_q[s], u[s], v[s], m_foot_i[s], m_foot_j[s], m_fg.geom);
+        }
+        if (m_debug && n_burning > 0) {
+            Print() << "[FIRE STRUCTURE] flames of " << m_flame->count() << " of " << n_burning
+                    << " burning structures lean past the footprint; longest reach "
+                    << m_flame->longest_reach() << " m\n";
         }
         m_flame->lay_flux(*m_rad_flux, structure_id, m_fg.geom);
     }

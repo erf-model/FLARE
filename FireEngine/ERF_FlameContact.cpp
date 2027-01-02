@@ -17,6 +17,13 @@ void FlameContact::clear ()
     m_py.clear();
 }
 
+Real FlameContact::longest_reach () const noexcept
+{
+    Real r = 0.0_rt;
+    for (const Flame& f : m_flames) { r = std::max(r, f.reach); }
+    return r;
+}
+
 void FlameContact::add_flame (int id, Real q, Real u, Real v,
                               const std::vector<int>& fi, const std::vector<int>& fj,
                               const Geometry& geom)

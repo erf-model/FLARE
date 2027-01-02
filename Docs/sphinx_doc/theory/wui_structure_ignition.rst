@@ -151,8 +151,11 @@ place of the vapour density,
    \cos\theta = u_*^{-1/2} \quad (u_* > 1), \qquad
    u_* = \frac{U}{(m'' g D / \rho_a)^{1/3}},
 
-upright for :math:`u_* \le 1`, where :math:`U` is the speed of the wind at the
-reference height, before the wind adjustment factor, averaged over the open
+upright for :math:`u_* \le 1` (below about 1.4 m/s for a 20 m house at
+250 kW/m²), so a flame in light wind covers nothing. :math:`U` is the speed of
+the wind at the height the fire samples it, :cpp:`erf.fire.wind_ref_ht` (6.096 m
+with ``use_per_fuel_wind_ht``), before the wind adjustment factor, so the reach
+depends on that input. It is averaged over the open
 ground within two atmospheric cells of the footprint's bounding box. The
 footprint itself is left out because air inside an immersed-forcing building is
 nearly at rest; the wake behind the house is part of the mean. The flame covers
@@ -214,7 +217,12 @@ State, output and restart
 The burn curve is not part of the state: a restart builds it again from the
 deck's four inputs, and the flames from the ``flame_*`` inputs, which must
 therefore be those of the run being restarted
-(a shorter curve can end a house's burn at the restart's first step).
+(a shorter curve can end a house's burn at the restart's first step). A restart
+may turn ``flame_contact`` on. The heat load on the footprints then counts from
+the start of the run, with the radiation received before, so a structure past the
+threshold ignites at the first step; give such a restart a new
+:cpp:`erf.fire.exposure.file`, because its rows have two columns more than the
+header of the old one.
 
 The state lives on the fire grid as a four-component field on the footprint
 cells: the state code (0 unignited, 1 burning, 2 burned out), the ignition
@@ -281,6 +289,8 @@ Limitations
   rough size for a long terrace, a shape the fit does not cover. His fit for
   flames in wind (equation 25) starts at about the same mass flux and gives
   about a third of the length for the sheds above, so the still-air fit is used.
+- The side :math:`D` comes from the fire cells of the footprint. A 20 m house that
+  covers 30 m of them has a flame a third longer than one of 20 m.
 - A cell covered in part takes longer to reach the heat-load threshold, so the
   ignition time near the tip of a flame depends on the cell size.
 - The ember source is the surface-fire spotting model with an equivalent

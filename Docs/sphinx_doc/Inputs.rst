@@ -6659,6 +6659,7 @@ Fuel and moisture
 |                                                | structure: flame_flux_W_m2 over the flame's reach downwind | heat_load_J_m2 > 0             |                        |
 |                                                | of the footprint. The heat load of the footprint itself    |                                |                        |
 |                                                | then also counts for its ignition (theory page)            |                                |                        |
+|                                                | No contact in calm or light wind                           |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 |**erf.fire.structures.ignition.flame_flux_W_m2**| Heat flux of a cell inside the flame [W/m2]; a cell the    | Real in (0, 3e5]               | 5.0e4 (placeholder)    |
 |                                                | flame covers in part takes the covered share               |                                |                        |

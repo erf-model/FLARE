@@ -73,7 +73,8 @@ outputs, and runs the checker on `inputs_off`, where it must fail.
 
 ## Reference results
 
-RelWithDebInfo build, one rank, 2026-11-10, with the test curve above:
+RelWithDebInfo build, one rank, 2026-11-10, with the test curve above; `flame`
+and `noflame`, Release build, one rank, 2027-01-01:
 
 | variant | A ignites | B ignites | C ignites | A burns out | largest incident flux on B [kW/m²] |
 |---|---|---|---|---|---|
