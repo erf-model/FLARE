@@ -365,7 +365,7 @@ TEST(WoodPoleTower, ItsMembersAreCheckedOnWhatTheFireLeaves)
     const Built b = build(spec_of(type, static_cast<double>(static_cast<Real>(H))));
     FrameTower ft(tw, b.frame, g, b.designs, "the wood pole", b.links);
     ASSERT_TRUE(ft.has_member_checks());
-    EXPECT_TRUE(ft.has_wood());
+    EXPECT_TRUE(ft.has_reducible());
     ASSERT_EQ(ft.reduction().size(), b.designs->size());
     // a pull of 2 kN along the line at each tip of the cross-arm: M = 4 kN x H at the groundline, on its diameter there
     const double F = 2.0e3;
@@ -514,10 +514,10 @@ TEST(WoodPoleTower, TheFrameIsRebuiltOnReducedSections)
     ptw.add_attachment(P3{{100.0, 197.0, 74.0}});
     ptw.add_attachment(P3{{100.0, 203.0, 74.0}});
     FrameTower pft(ptw, pf, g, std::make_shared<const std::vector<MemberDesign>>(pd), "the pole", pl);
-    EXPECT_FALSE(pft.has_wood());
+    EXPECT_FALSE(pft.has_reducible());
     EXPECT_TRUE(pft.reduction().empty());
     EXPECT_EQ(pft.state().size(), 1 + 4 * pf->num_dofs() + pd.size());
-    EXPECT_NE(pft.set_reduction(std::vector<double>(pd.size(), 0.0)).find("has no wood members to reduce"), std::string::npos);
+    EXPECT_NE(pft.set_reduction(std::vector<double>(pd.size(), 0.0)).find("has no wood or concrete members to reduce"), std::string::npos);
 }
 
 TEST(WoodPoleTower, ARebuildKeepsTheMemberForcesAndTheDampingRatio)

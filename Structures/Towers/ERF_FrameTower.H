@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "ERF_ConcreteChecks.H"
 #include "ERF_Frame.H"
 #include "ERF_FrameDynamics.H"
 #include "ERF_MemberChecks.H"
@@ -220,13 +221,14 @@ public:
 
     /** The least fraction of a wood member's dimension the frame's stiffness keeps (the checks follow the section further, ERF_WoodChecks.H). */
     static constexpr double reduction_floor = 0.25;
-    /** Whether the frame has wood members, whose sections a fire reduces (set_reduction()). */
-    bool has_wood () const { return !m_reduced.empty(); }
-    /** The depth taken off the faces of each member's section in the frame as it is built now (m, one per member; empty without wood members). */
+    /** Whether the frame has wood or concrete members, whose sections a fire reduces (set_reduction()). */
+    bool has_reducible () const { return !m_reduced.empty(); }
+    /** The depth taken off the faces of each member's section in the frame as it is built now (m, one per member; empty without wood or concrete members). */
     const std::vector<double>& reduction () const { return m_reduced; }
     /**
-     * Rebuild the frame with depth[m] (m, >= 0, one per member; 0 for a member that is not wood) taken off every face of
-     * member m's solid section, no dimension below reduction_floor times its first value, and carry on from the same
+     * Rebuild the frame with depth[m] (m, >= 0, one per member; 0 for a member of steel) taken off every face of
+     * member m's solid section, no dimension below reduction_floor times its first value, or off the outer face of its
+     * hollow concrete section (less than its wall), and carry on from the same
      * position and velocity, as set_temperature() does: the stiffness, the static equilibrium and the first natural
      * frequency follow the reduced sections; each member keeps its mass (its density is raised by the area lost). Returns an empty string, or the problem (and changes nothing).
      */
@@ -236,6 +238,8 @@ public:
      * on, without rebuilding the frame. Not saved by state(): the caller sets it again after a restart. Empty: nothing.
      */
     void set_check_char (const std::vector<MemberChar>& charred);
+    /** The same for a concrete pole: the capacities a fire has left its members (one per member, the steel cross-arm's not used). Empty: the cold ones. */
+    void set_check_concrete (const std::vector<ConcreteCapacity>& capacity);
 
 private:
     /** Replace the frame by one built from in, keeping the position and the velocity (set_temperature(), set_reduction()). */
@@ -274,8 +278,9 @@ private:
     std::vector<double> m_theta;                 //!< the members' temperatures (C)
     std::vector<double> m_check_theta;           //!< set_check_temperature(); empty: m_theta
     std::vector<FrameSection> m_sections0;       //!< the frame's sections as first built, which set_reduction() reduces
-    std::vector<double> m_reduced;               //!< reduction(); empty without wood members
+    std::vector<double> m_reduced;               //!< reduction(); empty without wood or concrete members
     std::vector<MemberChar> m_check_char;        //!< set_check_char(); empty: nothing charred
+    std::vector<ConcreteCapacity> m_check_concrete; //!< set_check_concrete(); empty: cold
     std::string m_source;                        //!< where the frame came from, for messages
     double m_gravity{0.0};                       //!< m/s^2
     double m_stiffness_sum{0.0};                 //!< stiffness_sum()

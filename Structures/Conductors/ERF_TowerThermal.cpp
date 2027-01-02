@@ -107,6 +107,15 @@ double steel_enthalpy (double theta)
     return h900 + 650.0 * (theta - 900.0);
 }
 
+MemberSection tube_section (const erf_towers::MemberDesign& d)
+{
+    // its wall's area, its outside perimeter and, as for the other sections, the mean projected width of its outline,
+    // the perimeter over pi (the diameter of a round tube)
+    const erf_towers::PoleProperties p =
+        erf_towers::pole_properties(erf_towers::PoleSection{d.pole_diameter, d.pole_wall, d.pole_sides, d.pole_bend_radius});
+    return MemberSection{p.A, p.perimeter, p.perimeter / pi};
+}
+
 bool member_section (const erf_towers::FrameInputs& in, const std::vector<erf_towers::MemberDesign>* designs, std::size_t m,
                      MemberSection& sec, std::string& err)
 {
@@ -126,14 +135,7 @@ bool member_section (const erf_towers::FrameInputs& in, const std::vector<erf_to
         return false;
     }
     if (designs != nullptr && m < designs->size() && (*designs)[m].pole_diameter > 0.0) {
-        // a pole's tube, round or polygonal: its wall's area, its outside perimeter and, as for the other sections, the
-        // mean projected width of its outline, the perimeter over pi (the diameter of a round tube)
-        const erf_towers::MemberDesign& d = (*designs)[m];
-        const erf_towers::PoleProperties p =
-            erf_towers::pole_properties(erf_towers::PoleSection{d.pole_diameter, d.pole_wall, d.pole_sides, d.pole_bend_radius});
-        sec.area = p.A;
-        sec.perimeter = p.perimeter;
-        sec.width = p.perimeter / pi;
+        sec = tube_section((*designs)[m]);
         return true;
     }
     const erf_towers::FrameSection* s = in.section(mem.section, mem.shape);
@@ -249,8 +251,6 @@ TowerThermal::TowerThermal (const TowerThermalSettings& s, const std::vector<std
     if (!err.empty()) { Abort(err); }
 }
 
-namespace {
-
 TowerThermalSettings read_tower_settings ()
 {
     TowerThermalSettings s;
@@ -261,8 +261,6 @@ TowerThermalSettings read_tower_settings ()
     pt.query("surroundings_rate", s.surroundings_rate);   // the conductors' key: one rule for both
     return s;
 }
-
-} // namespace
 
 TowerThermal::TowerThermal (const std::vector<std::string>& names, const std::vector<std::vector<MemberSection>>& sections,
                             const std::string& diagnostics_dir)

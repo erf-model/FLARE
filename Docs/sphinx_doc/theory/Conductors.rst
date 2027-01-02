@@ -535,6 +535,7 @@ Towers
 
 The suspension towers of a line with a ``tower_type`` are lattice towers,
 tubular steel poles (``structure = pole``; :doc:`TowerFrame`, "Tubular steel
+poles"), prestressed concrete poles (``structure = concrete_pole``; "Concrete
 poles"), wood poles (``structure = wood_pole``; "Wood poles") or wood H-frames
 (``structure = wood_h_frame``; "Wood H-frames"), loaded by the wind (``conductors.tower_types``, a block of its own per
 type). A tower stands on the terrain under its suspension point: a square
@@ -640,7 +641,7 @@ footing's bearing and pull-out capacity (0, the default, is not checked). A
 pull along the diagonal loads the corner leg :math:`\sqrt{2}` times more
 than the same pull face-on.
 
-A pole (``structure = pole`` or ``wood_pole``) has one foundation and no legs.
+A pole (``structure = pole``, ``concrete_pole`` or ``wood_pole``) has one foundation and no legs.
 Its vertical load is :math:`P`, and its overturning moment
 :math:`\sqrt{M_x^2 + M_y^2}` is flagged against ``allowable_overturning``. A
 wood H-frame (``structure = wood_h_frame``) has one foundation under each of
@@ -1349,6 +1350,10 @@ and existing logs are unchanged, and it writes ``capacities.csv`` and
      - utilisation times the yield force, :math:`u\,F_y A`
        (:doc:`TowerFrame`, "Tubular steel poles")
      - yield force :math:`F_y A` at the member's temperature
+   * - shaft member of a concrete pole (one per member)
+     - utilisation times the strands' tension capacity,
+       :math:`u\,(0.9 f_{pu} n_s A_s)` (:doc:`TowerFrame`, "Concrete poles")
+     - :math:`0.9 f_{pu} n_s A_s` at the strands' peak temperature
    * - member of a wood pole (one per member)
      - utilisation times the bending strength on the area left,
        :math:`u\,F_b A` (:doc:`TowerFrame`, "Wood poles")
@@ -4557,11 +4562,12 @@ Limitations
 
 * The cover does not melt, drip, char or burn, and releases no heat. After ignition
   a real cover heats the metal further, so the metal can be hotter than computed. Before it, the mean
-  profile loses a little too little heat and the metal is slightly too warm.
+  profile loses too little heat and the metal is too warm: by about 7 % of its rise near the time
+  of ignition and by 12 to 17 % after 300 s.
 * All the fire counts as being on the facing side. For a wire with fire on
   several sides this is an upper bound.
 * The sun is spread over the circumference on both profiles. In calm air a strong sun makes
-  the sunlit side about 10 °C warmer than computed, which matters only for a low damage temperature.
+  the sunlit side about 10 to 16 °C warmer than computed, which matters only for a low damage temperature.
 * ``resistance`` is linear in the temperature and must stay positive from -150 °C. The AC values that
   catalogs give at 25 and 75 °C for small ACSR wires with one aluminium layer can rise too steeply for that;
   the value at 75 °C from the DC resistance and aluminium's temperature coefficient passes.
@@ -5050,7 +5056,9 @@ frame model (``frame_file`` or ``frame_panels``, see :ref:`sec:TowerFrame`). Eve
 such steel tower is heated. A wood pole or H-frame (``structure = wood_pole``
 or ``wood_h_frame``) has no steel
 temperature: the same key chars its members instead, from the same fire
-irradiance (:doc:`TowerFrame`, "Wood poles"; class ``WoodChar``). Without the key
+irradiance (:doc:`TowerFrame`, "Wood poles"; class ``WoodChar``). A concrete pole
+(``structure = concrete_pole``) heats through its wall, and its steel cross-arm as the
+steel here (:doc:`TowerFrame`, "Concrete poles"; class ``ConcreteHeat``). Without the key
 nothing changes.
 
 Heat balance of a member

@@ -408,6 +408,42 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                WORKING_DIRECTORY ${_sp_dir})
       set_tests_properties(Conductors_SteelPole_Release PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 600
                            PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_sp_dir}/rel/run.log")
+      # a prestressed concrete pole heated by a fire beside it, whose lower members spall: the moments, the walls'
+      # temperatures, the spalling, the loads and the utilisation against a script that shares no code with ERF
+      set(_cp_src ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_ConcretePole)
+      set(_cp_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/Conductors_ConcretePole)
+      file(MAKE_DIRECTORY ${_cp_dir})
+      file(COPY ${_cp_src}/Conductors_ConcretePole.i ${_cp_src}/input_sounding DESTINATION ${_cp_dir})
+      add_test(NAME Conductors_ConcretePole
+               COMMAND sh -c "rm -rf conductors S1*.dat && ${_fh_mpi} ${_fh_exe} Conductors_ConcretePole.i amrex.call_addr2line=0 > run.log 2>&1 && \"${Python3_EXECUTABLE}\" -I ${_cp_src}/check_concrete_pole.py"
+               WORKING_DIRECTORY ${_cp_dir})
+      set_tests_properties(Conductors_ConcretePole PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 900
+                           PROCESSORS 2 ATTACHED_FILES_ON_FAIL "${_cp_dir}/run.log")
+      add_test_restart_parity(Conductors_ConcretePole_Restart Conductors_ConcretePole 135 150
+          COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
+          DATALOG "conductors/concrete_heat.dat conductors/tower_S1_t1_member_concrete.dat conductors/towers.dat conductors/capacities.csv"
+          DATALOG_SIGDIGITS 10 CHK_LEG_END 150)
+      set_tests_properties(Conductors_ConcretePole_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
+      # a steel pole's line beside it: the steel members' air temperatures are sampled in the same call, ahead of the
+      # concrete's, and the concrete pole's logs must be those of the pole alone to the last digit
+      file(COPY ${_cp_src}/Conductors_ConcreteSteelPoles.i DESTINATION ${_cp_dir})
+      add_test(NAME Conductors_ConcreteSteelPoles
+               COMMAND sh -c "rm -rf alone both && mkdir alone both && cp Conductors_ConcretePole.i input_sounding alone && cp Conductors_ConcretePole.i Conductors_ConcreteSteelPoles.i input_sounding both && (cd alone && ${_fh_mpi} ${_fh_exe} Conductors_ConcretePole.i max_step=40 amrex.call_addr2line=0 > run.log 2>&1) && (cd both && ${_fh_mpi} ${_fh_exe} Conductors_ConcreteSteelPoles.i max_step=40 amrex.call_addr2line=0 > run.log 2>&1) && cmp alone/conductors/concrete_heat.dat both/conductors/concrete_heat.dat && cmp alone/conductors/tower_S1_t1_member_concrete.dat both/conductors/tower_S1_t1_member_concrete.dat && test -s both/conductors/tower_S2_t1_member_temperature.dat"
+               WORKING_DIRECTORY ${_cp_dir})
+      set_tests_properties(Conductors_ConcreteSteelPoles PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 900 PROCESSORS 2)
+      # a restart without the heating from a checkpoint with a spalled member: refused
+      add_test_restart_abort(Conductors_ConcretePole_RestartUnheatedAbort Conductors_ConcretePole 135
+          "has spalled in the checkpoint, so the restart needs conductors.thermal.towers = true" RESTART_OPTIONS "conductors.thermal.towers=false")
+      set_tests_properties(Conductors_ConcretePole_RestartUnheatedAbort PROPERTIES LABELS "regression;conductors;fire;abort")
+      # nor with the wall split into another number of rings (the deck's 48 are not the default)
+      add_test_restart_abort(Conductors_ConcretePole_RestartCellsAbort Conductors_ConcretePole 135
+          "has concrete_cells = 48, spall_depth = 0.025000 and strand_depth = 0.030480 there" RESTART_OPTIONS "conductors.spun.concrete_cells=40")
+      set_tests_properties(Conductors_ConcretePole_RestartCellsAbort PROPERTIES LABELS "regression;conductors;fire;abort")
+      # inputs that the run does not use are named
+      add_test(NAME Conductors_ConcretePole_UnusedKeysNamed
+               COMMAND sh -c "mkdir -p unused && cd unused && cp ../Conductors_ConcretePole.i ../input_sounding . && ${_fh_mpi} ${_fh_exe} Conductors_ConcretePole.i max_step=1 conductors.thermal.towers=false amrex.call_addr2line=0 > off.log 2>&1 && grep -q 'conductors.spun.spall_depth is not used: conductors.thermal.towers is false' off.log && grep -q 'conductors.spun.concrete_cells is not used' off.log && ${_fh_mpi} ${_fh_exe} Conductors_ConcretePole.i max_step=1 conductors.thermal.tower_reduction_tolerance=0.02 amrex.call_addr2line=0 > on.log 2>&1 && grep -q 'conductors.thermal.tower_reduction_tolerance is not used' on.log && ! grep -q 'spall_depth is not used' on.log"
+               WORKING_DIRECTORY ${_cp_dir})
+      set_tests_properties(Conductors_ConcretePole_UnusedKeysNamed PROPERTIES LABELS "regression;conductors;fire" TIMEOUT 600 PROCESSORS 2)
       # Motivation: a wood pole (conductors.<type>.structure = wood_pole) must carry the wind and the line on one
       # foundation, be checked on its bending strength (RUS Bulletin 1724E-200) and lose section where a fire chars it.
       # Conductors_WoodPole stands the bulletin's Douglas fir 55 ft class 1 pole in a prescribed 25 m/s wind beside a
@@ -640,6 +676,9 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   add_test_abort(Conductors_WireCover_ThicknessRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
       "conductors.S1.cover_thickness must be at least 1e-5 m and below half the diameter"
       "${_sl_thermal} conductors.S1.cover_thickness=4.0 conductors.S1.cover_conductivity=0.3 conductors.S1.cover_heat_capacity=2e6")
+  add_test_abort(Conductors_WireCover_CellsRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
+      "conductors.S1.cover_cells must be in .4, 200."
+      "${_sl_thermal} conductors.S1.cover_thickness=4e-3 conductors.S1.cover_conductivity=0.3 conductors.S1.cover_heat_capacity=2e6 conductors.S1.cover_cells=3")
   add_test_abort(Conductors_WireCover_DamageRangeAbort ${_sl_wind} Conductors_PrescribedWind.i
       "conductors.S1.cover_damage_temperature must be in .50, 1000. C"
       "${_sl_thermal} conductors.S1.cover_thickness=4e-3 conductors.S1.cover_conductivity=0.3 conductors.S1.cover_heat_capacity=2e6 conductors.S1.cover_damage_temperature=10")
@@ -671,7 +710,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
     # a pole's inputs: each lattice-only key, a missing or too thin wall, and a pole key on a lattice type stop the run
     set(_sp_case ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_SteelPole)
     add_test_abort(Conductors_SteelPole_StructureAbort ${_sp_case} Conductors_SteelPole.i
-        "conductors.pole.structure must be lattice, pole, wood_pole or wood_h_frame, not .tube." "conductors.pole.structure=tube max_step=1")
+        "conductors.pole.structure must be lattice, pole, concrete_pole, wood_pole or wood_h_frame, not .tube." "conductors.pole.structure=tube max_step=1")
     add_test_abort(Conductors_SteelPole_SolidityAbort ${_sp_case} Conductors_SteelPole.i
         "conductors.pole.solidity is not given with conductors.pole.structure = pole" "conductors.pole.solidity=0.2 max_step=1")
     add_test_abort(Conductors_SteelPole_UpliftAbort ${_sp_case} Conductors_SteelPole.i
@@ -707,6 +746,57 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                          Conductors_SteelPole_BendRadiusAbort Conductors_SteelPole_ArmTubeAbort
                          Conductors_SteelPole_OverturningRangeAbort Conductors_SteelPole_LatticeKeyAbort
                          Conductors_SteelPole_LatticeOverturningAbort
+                         PROPERTIES LABELS "regression;conductors;fire;abort")
+    # a concrete pole's inputs: each of its keys out of range, a steel pole's key on it and its key on a steel pole
+    set(_cp_case ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_ConcretePole)
+    add_test_abort(Conductors_ConcretePole_StrengthAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.concrete_strength must be in .2e7, 1.5e8." "conductors.spun.concrete_strength=6.2e4 max_step=1")
+    add_test_abort(Conductors_ConcretePole_ModulusAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.concrete_modulus must be in .1e10, 1e11." "conductors.spun.concrete_modulus=0 max_step=1")
+    add_test_abort(Conductors_ConcretePole_DensityAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.concrete_density must be in .1500, 3500." "conductors.spun.concrete_density=2.4 max_step=1")
+    add_test_abort(Conductors_ConcretePole_WallAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.concrete_wall must be finite, positive and under half the shaft's diameter" "conductors.spun.concrete_wall=0.2 max_step=1")
+    add_test_abort(Conductors_ConcretePole_StrandCountAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.strand_count must be in .4, 200." "conductors.spun.strand_count=2 max_step=1")
+    add_test_abort(Conductors_ConcretePole_StrandAreaAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.strand_area must be in .1e-6, 1e-3." "conductors.spun.strand_area=0.153 max_step=1")
+    add_test_abort(Conductors_ConcretePole_StrandStrengthAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.strand_strength must be in .1e9, 2.5e9." "conductors.spun.strand_strength=1.8e6 max_step=1")
+    add_test_abort(Conductors_ConcretePole_PrestressAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.strand_prestress must be positive and at most 0.8 strand_strength" "conductors.spun.strand_prestress=1.6e9 max_step=1")
+    add_test_abort(Conductors_ConcretePole_StrandDepthAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.strand_depth must be positive and under the wall's thickness" "conductors.spun.strand_depth=0.07 max_step=1")
+    add_test_abort(Conductors_ConcretePole_EmissivityAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.concrete_emissivity must be in .0, 1." "conductors.spun.concrete_emissivity=1.5 max_step=1")
+    add_test_abort(Conductors_ConcretePole_CellsAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.concrete_cells must be in .10, 200." "conductors.spun.concrete_cells=5 max_step=1")
+    add_test_abort(Conductors_ConcretePole_SpallDepthAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.spall_depth must be in .0, 0.8 times the thinnest wall." "conductors.spun.spall_depth=0.06 max_step=1")
+    add_test_abort(Conductors_ConcretePole_SpallNeedsTemperatureAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.spall_temperature must be given with conductors.spun.spall_depth" "conductors.spun.spall_temperature=0 max_step=1")
+    add_test_abort(Conductors_ConcretePole_SpallRangeAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.spall_temperature must be in .100, 1000." "conductors.spun.spall_temperature=50 max_step=1")
+    add_test_abort(Conductors_ConcretePole_SteelPoleKeyAbort ${_cp_case} Conductors_ConcretePole.i
+        "conductors.spun.pole_wall is not given with conductors.spun.structure = concrete_pole" "conductors.spun.pole_wall=0.01 max_step=1")
+    add_test_abort(Conductors_ConcretePole_KeyOnSteelPoleAbort ${_sp_case} Conductors_SteelPole.i
+        "conductors.pole.strand_count needs conductors.pole.structure = concrete_pole" "conductors.pole.strand_count=12 max_step=1")
+    set_tests_properties(Conductors_ConcretePole_StrengthAbort
+                         Conductors_ConcretePole_ModulusAbort
+                         Conductors_ConcretePole_DensityAbort
+                         Conductors_ConcretePole_WallAbort
+                         Conductors_ConcretePole_StrandCountAbort
+                         Conductors_ConcretePole_StrandAreaAbort
+                         Conductors_ConcretePole_StrandStrengthAbort
+                         Conductors_ConcretePole_PrestressAbort
+                         Conductors_ConcretePole_StrandDepthAbort
+                         Conductors_ConcretePole_EmissivityAbort
+                         Conductors_ConcretePole_CellsAbort
+                         Conductors_ConcretePole_SpallDepthAbort
+                         Conductors_ConcretePole_SpallNeedsTemperatureAbort
+                         Conductors_ConcretePole_SpallRangeAbort
+                         Conductors_ConcretePole_SteelPoleKeyAbort
+                         Conductors_ConcretePole_KeyOnSteelPoleAbort
                          PROPERTIES LABELS "regression;conductors;fire;abort")
     # a wood pole's inputs: the other structures' keys, each wood key out of range, a missing onset flux with the
     # charring on, and a wood key on a steel pole stop the run
@@ -1276,6 +1366,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
                        Conductors_StrengthLoss_AlloyAbort Conductors_WireCover_NeedsModelAbort
                        Conductors_WireCover_NeedsConductivityAbort Conductors_WireCover_NeedsHeatCapacityAbort
                        Conductors_WireCover_ThicknessRangeAbort Conductors_WireCover_DamageRangeAbort
+                       Conductors_WireCover_CellsRangeAbort
                        PROPERTIES LABELS "regression;conductors")
 endif()
 

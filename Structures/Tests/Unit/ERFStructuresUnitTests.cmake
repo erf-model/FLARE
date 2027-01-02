@@ -120,6 +120,7 @@ function(erf_structures_unit_tests target)
   # key must be refused on it.
   target_sources(${target} PRIVATE
     ${_erf_structures_tests_dir}/ERF_GTestPole.cpp
+    ${_erf_structures_tests_dir}/ERF_GTestConcretePole.cpp
     ${_erf_structures_tests_dir}/ERF_GTestWoodPole.cpp
     ${_erf_structures_tests_dir}/ERF_GTestWoodHFrame.cpp
   )

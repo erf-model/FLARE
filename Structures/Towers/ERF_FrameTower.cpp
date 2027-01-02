@@ -316,7 +316,7 @@ FrameTower::FrameTower (const Tower& tower, std::shared_ptr<const Frame> frame, 
     m_theta = m_frame->inputs().temperature;
     if (m_theta.empty()) { m_theta.assign(nm, 20.0); }
     m_sections0 = m_frame->inputs().sections;
-    if (m_designs && std::any_of(m_designs->begin(), m_designs->end(), [] (const MemberDesign& d) { return d.role == MemberRole::Wood; })) {
+    if (m_designs && std::any_of(m_designs->begin(), m_designs->end(), [] (const MemberDesign& d) { return d.role == MemberRole::Wood || d.role == MemberRole::Concrete; })) {
         m_reduced.assign(nm, 0.0);
     }
     // the static equilibrium under the frame's weight, about which it moves
@@ -451,7 +451,7 @@ std::vector<double> FrameTower::state () const
     std::vector<double> s = m_dyn->state();
     s.insert(s.end(), m_load.begin(), m_load.end());
     s.insert(s.end(), m_theta.begin(), m_theta.end());
-    // a frame with wood members: the depths its sections are reduced by
+    // a frame with wood or concrete members: the depths its sections are reduced by
     s.insert(s.end(), m_reduced.begin(), m_reduced.end());
     return s;
 }
@@ -528,7 +528,13 @@ std::vector<MemberCheck> FrameTower::member_checks (const Tower& tower) const
 {
     if (!m_designs) { return {}; }
     return check_members(*m_frame, *m_designs, element_forces(tower), m_check_theta.empty() ? m_theta : m_check_theta,
-                         m_check_char.empty() ? nullptr : &m_check_char);
+                         m_check_char.empty() ? nullptr : &m_check_char, m_check_concrete.empty() ? nullptr : &m_check_concrete);
+}
+
+void FrameTower::set_check_concrete (const std::vector<ConcreteCapacity>& capacity)
+{
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(capacity.empty() || capacity.size() == m_theta.size(), "FrameTower::set_check_concrete: one entry per member");
+    m_check_concrete = capacity;
 }
 
 void FrameTower::set_check_char (const std::vector<MemberChar>& charred)
@@ -539,19 +545,19 @@ void FrameTower::set_check_char (const std::vector<MemberChar>& charred)
 
 std::string FrameTower::set_reduction (const std::vector<double>& depth)
 {
-    if (m_reduced.empty()) { return "tower " + m_name + ": " + m_source + " has no wood members to reduce"; }
+    if (m_reduced.empty()) { return "tower " + m_name + ": " + m_source + " has no wood or concrete members to reduce"; }
     if (depth.size() != m_reduced.size()) {
         return "tower " + m_name + ": " + std::to_string(depth.size()) + " depths for " + std::to_string(m_reduced.size()) + " members";
     }
     FrameInputs in = m_frame->inputs();
     for (std::size_t m = 0; m < depth.size(); ++m) {
         if (!(std::isfinite(depth[m]) && depth[m] >= 0.0)) { return "tower " + m_name + ": member " + std::to_string(m + 1) + " has a depth that is not finite and >= 0"; }
-        const bool wood = ((*m_designs)[m].role == MemberRole::Wood);
-        if (!wood) {
-            if (depth[m] != 0.0) { return "tower " + m_name + ": member " + std::to_string(m + 1) + " is not wood: its section cannot be reduced"; }
+        const MemberRole role = (*m_designs)[m].role;
+        if (role != MemberRole::Wood && role != MemberRole::Concrete) {
+            if (depth[m] != 0.0) { return "tower " + m_name + ": member " + std::to_string(m + 1) + " is neither wood nor concrete: its section cannot be reduced"; }
             continue;
         }
-        // a wood member has its own property set (ERF_WoodPoleFrame.H)
+        // a wood or concrete member has its own property set (ERF_WoodPoleFrame.H, ERF_ConcretePoleFrame.H)
         std::size_t k = in.sections.size();
         for (std::size_t i = 0; i < in.sections.size(); ++i) {
             if (in.sections[i].id == in.members[m].section && in.sections[i].shape == in.members[m].shape) { k = i; break; }
@@ -560,7 +566,14 @@ std::string FrameTower::set_reduction (const std::vector<double>& depth)
         const FrameSection& s0 = m_sections0[k];
         auto left = [&] (double x) { return std::max(x - 2.0 * depth[m], reduction_floor * x); };
         // the member keeps its mass: the char and the heated wood stay on it, and what the char has lost is neglected
-        if (s0.shape == SectionShape::Circular && s0.t == 0.0) {
+        if (role == MemberRole::Concrete) {
+            if (!(s0.shape == SectionShape::Circular && depth[m] < s0.t)) {
+                return "tower " + m_name + ": member " + std::to_string(m + 1) + " would lose its whole wall";
+            }
+            in.sections[k].D = s0.D - 2.0 * depth[m];
+            in.sections[k].t = s0.t - depth[m];
+            in.sections[k].rho = s0.rho * (s0.t * (s0.D - s0.t)) / (in.sections[k].t * (in.sections[k].D - in.sections[k].t));
+        } else if (s0.shape == SectionShape::Circular && s0.t == 0.0) {
             in.sections[k].D = left(s0.D);
             in.sections[k].rho = s0.rho * (s0.D * s0.D) / (in.sections[k].D * in.sections[k].D);
         } else if (s0.shape == SectionShape::Rectangular && s0.t == 0.0) {

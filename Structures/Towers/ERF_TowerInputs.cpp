@@ -2,6 +2,7 @@
 
 #include "ERF_TowerInputs.H"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -94,6 +95,106 @@ std::string TowerType::validate_pole () const
     if (!non_negative(yield_strength)) { return key + "yield_strength must be finite and >= 0 (Pa; 0: 3.45e8)"; }
     if (!(std::isfinite(steel_temperature) && steel_temperature > -273.15 && steel_temperature < 1200.0)) {
         return key + "steel_temperature must be above -273.15 and below 1200 (C): the steel keeps no stiffness at 1200 C";
+    }
+    if (!(damping_ratio > 0.0 && damping_ratio < 1.0)) {
+        return key + "damping_ratio must be in (0, 1) for a frame (fraction of critical): without structural damping the "
+                     "members' drag makes its higher modes grow";
+    }
+    if (!non_negative(allowable_overturning)) { return key + "allowable_overturning must be finite and >= 0 (N m; 0: not checked)"; }
+    return std::string();
+}
+
+std::string TowerType::concrete_key_given () const
+{
+    const std::pair<const char*, bool> keys[] = {
+        {"concrete_strength", concrete_strength != 0.0}, {"concrete_modulus", concrete_modulus != 0.0}, {"concrete_density", concrete_density_given},
+        {"concrete_wall", !concrete_wall.empty()}, {"strand_count", strand_count != 0}, {"strand_area", strand_area != 0.0},
+        {"strand_strength", strand_strength != 0.0}, {"strand_prestress", strand_prestress != 0.0}, {"strand_depth", strand_depth != 0.0},
+        {"concrete_emissivity", concrete_emissivity_given}, {"concrete_cells", concrete_cells_given}, {"spall_depth", spall_depth != 0.0},
+        {"spall_temperature", spall_temperature != 0.0}};
+    for (const auto& kv : keys) { if (kv.second) { return kv.first; } }
+    return std::string();
+}
+
+std::string TowerType::validate_concrete () const
+{
+    const std::string key = "conductors." + name + ".";
+    const std::string with = " with " + key + "structure = concrete_pole";
+    if (!positive(base_width)) { return key + "base_width must be finite and positive (m; a concrete pole's outside diameter at the ground)"; }
+    if (!(positive(top_width) && top_width <= base_width)) {
+        return key + "top_width must be finite, positive and at most base_width (m; a concrete pole's outside diameter at the cross-arm)";
+    }
+    // the keys of a lattice tower, of a tower on four footings, of a tower that moves in one mode and of the other poles
+    const std::pair<const char*, bool> refused[] = {
+        {"solidity", solidity != 0.0}, {"arm_depth", arm_depth != 0.0}, {"weight", weight != 0.0}, {"leg_spacing", leg_spacing != 0.0},
+        {"allowable_uplift", allowable_uplift != 0.0}, {"allowable_compression", allowable_compression != 0.0},
+        {"frequency", frequency_given || frequency != 0.0}, {"foundation_rotational_stiffness", foundation_rotational_stiffness != 0.0},
+        {"foundation_lateral_stiffness", foundation_lateral_stiffness != 0.0}, {"frame_file", !frame_file.empty()},
+        {"member_file", !member_file.empty()}, {"frame_panels", frame_panels != 0}, {"leg_angle", !leg_angle.empty()},
+        {"brace_angle", !brace_angle.empty()}, {"bracing", !bracing.empty()}, {"angle_principal_axes", angle_axes_given},
+        {"diagonal_wind_factor", diagonal_given}, {"pole_wall", pole_wall != 0.0}, {"pole_sides", pole_sides != 0},
+        {"pole_bend_radius", pole_bend_radius != 0.0}, {"steel_temperature", steel_temperature != Real(20.0)}};
+    for (const auto& kv : refused) {
+        if (kv.second) {
+            return key + kv.first + " is not given" + with + ": the frame is generated from base_width, top_width, concrete_wall, "
+                   "arm_tube, the concrete_* and the strand_* keys, and it stands on one foundation (allowable_overturning)";
+        }
+    }
+    if (!arm_outside_shaft) { return key + "arm_outside_shaft = false is not given" + with + ": a pole's cross-arm lies outside its shaft"; }
+    auto within = [] (Real v, double lo, double hi) { return std::isfinite(v) && static_cast<double>(v) >= lo * (1.0 - 1.0e-6) && static_cast<double>(v) <= hi * (1.0 + 1.0e-6); };
+    if (!within(concrete_strength, 2.0e7, 1.5e8)) { return key + "concrete_strength must be in [2e7, 1.5e8]" + with + " (Pa; f'c)"; }
+    if (!within(concrete_modulus, 1.0e10, 1.0e11)) { return key + "concrete_modulus must be in [1e10, 1e11]" + with + " (Pa)"; }
+    if (!within(concrete_density, 1500.0, 3500.0)) { return key + "concrete_density must be in [1500, 3500] (kg/m^3)"; }
+    if (concrete_wall.empty() || concrete_wall.size() > 2) {
+        return key + "concrete_wall needs one value, or two" + with + ": the shaft's wall at the ground and at the cross-arm (m)";
+    }
+    if (!(positive(wall_base()) && positive(wall_top()) && Real(2.0) * wall_base() < base_width && Real(2.0) * wall_top() < top_width)) {
+        return key + "concrete_wall must be finite, positive and under half the shaft's diameter (m; the shaft is hollow)";
+    }
+    const Real thinnest = std::min(wall_base(), wall_top());
+    if (strand_count < 4 || strand_count > 200) { return key + "strand_count must be in [4, 200]" + with; }
+    if (!within(strand_area, 1.0e-6, 1.0e-3)) { return key + "strand_area must be in [1e-6, 1e-3]" + with + " (m^2; one strand's steel)"; }
+    if (!within(strand_strength, 1.0e9, 2.5e9)) { return key + "strand_strength must be in [1e9, 2.5e9]" + with + " (Pa; the strands' breaking stress)"; }
+    if (!(positive(strand_prestress) && strand_prestress <= Real(0.8) * strand_strength)) {
+        return key + "strand_prestress must be positive and at most 0.8 strand_strength" + with + " (Pa; the effective stress after losses)";
+    }
+    if (!(positive(strand_depth) && strand_depth < thinnest)) {
+        return key + "strand_depth must be positive and under the wall's thickness" + with + " (m; from the outer face to the strands' centres)";
+    }
+    if (!(std::isfinite(concrete_emissivity) && concrete_emissivity > 0.0 && concrete_emissivity <= 1.0)) { return key + "concrete_emissivity must be in (0, 1]"; }
+    if (concrete_cells < 10 || concrete_cells > 200) { return key + "concrete_cells must be in [10, 200] (rings through the wall)"; }
+    if (!(std::isfinite(spall_depth) && spall_depth >= 0.0 && spall_depth <= Real(0.8) * thinnest)) {
+        return key + "spall_depth must be in [0, 0.8 times the thinnest wall] (m; 0: no spalling)";
+    }
+    if (spall_depth > 0.0 && spall_temperature == 0.0) {
+        return key + "spall_temperature must be given with " + key + "spall_depth (C; the outer face's temperature at which it falls off)";
+    }
+    if (spall_depth == 0.0 && spall_temperature != 0.0) { return key + "spall_temperature needs " + key + "spall_depth (m; the depth that falls off)"; }
+    if (spall_depth > 0.0 && !within(spall_temperature, 100.0, 1000.0)) { return key + "spall_temperature must be in [100, 1000] (C)"; }
+    if (arm_tube.size() != 2) { return key + "arm_tube needs two values" + with + ", the round steel cross-arm's outside diameter and wall thickness (m)"; }
+    if (!non_negative(yield_strength)) { return key + "yield_strength must be finite and >= 0 (Pa; the cross-arm's steel; 0: 3.45e8)"; }
+    {
+        const PoleSection s{static_cast<double>(arm_tube[0]), static_cast<double>(arm_tube[1]), 0, 0.0};
+        const std::string err = s.validate(key + "arm_tube");
+        if (!err.empty()) { return err; }
+        if (!pole_within_equations(s, static_cast<double>(yield()), pole_steel_modulus)) {
+            return key + "arm_tube's wall is too thin for its diameter: ASCE/SEI 48-19's equations cover a round tube up to D/t = 0.414 E/Fy";
+        }
+    }
+    if (!(arm_tube[0] <= top_width)) { return key + "arm_tube's diameter must be at most top_width, the shaft it is fixed to (m)"; }
+    if (!(positive(arm_length) && arm_length > top_width)) {
+        return key + "arm_length must be finite and exceed top_width (m; the cross-arm from tip to tip, through the shaft)";
+    }
+    if (!non_negative(peak)) { return key + "peak must be finite and >= 0 (m)"; }
+    if (!non_negative(drag_coefficient)) { return key + "drag_coefficient must be finite and >= 0 (0: 1, a round shaft)"; }
+    if (segments < 1 || segments > 200) { return key + "segments must be in [1, 200]" + with + " (the shaft's beam elements up to the cross-arm)"; }
+    if (static_cast<double>(base_width - top_width) > 0.3 * static_cast<double>(top_width) * segments) {
+        return key + "segments = " + std::to_string(segments) + " is too few for the shaft's taper" + with + ": the shaft is stepped, "
+               "one section per segment, and (base_width - top_width) / segments must be at most 0.3 top_width";
+    }
+    if (!std::isfinite(epsilon)) { return key + "epsilon must be finite"; }
+    if (epsilon_given && !(epsilon > 0.0)) {
+        return key + "epsilon must be positive (in units of the anchor level's dx; not given: conductors.epsilon)";
     }
     if (!(damping_ratio > 0.0 && damping_ratio < 1.0)) {
         return key + "damping_ratio must be in (0, 1) for a frame (fraction of critical): without structural damping the "
@@ -230,8 +331,12 @@ std::string TowerType::validate_wood () const
 std::string TowerType::validate () const
 {
     const std::string key = "conductors." + name + ".";
-    if (!structure.empty() && structure != "lattice" && structure != "pole" && structure != "wood_pole" && structure != "wood_h_frame") {
-        return key + "structure must be lattice, pole, wood_pole or wood_h_frame, not '" + structure + "'";
+    if (!structure.empty() && structure != "lattice" && structure != "pole" && structure != "concrete_pole" && structure != "wood_pole" && structure != "wood_h_frame") {
+        return key + "structure must be lattice, pole, concrete_pole, wood_pole or wood_h_frame, not '" + structure + "'";
+    }
+    if (!is_concrete()) {
+        const std::string given = concrete_key_given();
+        if (!given.empty()) { return key + given + " needs " + key + "structure = concrete_pole (a prestressed concrete pole)"; }
     }
     if (is_wood()) { return validate_wood(); }
     {
@@ -240,6 +345,7 @@ std::string TowerType::validate () const
         const std::string hgiven = h_frame_key_given();
         if (!hgiven.empty()) { return key + hgiven + " needs " + key + "structure = wood_h_frame (two wood poles under one cross-arm)"; }
     }
+    if (is_concrete()) { return validate_concrete(); }
     if (is_pole()) { return validate_pole(); }
     {
         // a pole's keys on a lattice tower

@@ -510,7 +510,7 @@ TEST(WoodHFrameTower, ItsFoundationsAndItsBracesAreChecked)
     const Built b = build(spec_of(type, h));
     FrameTower ft(tw, b.frame, g, b.designs, "the wood H-frame", b.links);
     ASSERT_TRUE(ft.has_member_checks());
-    EXPECT_TRUE(ft.has_wood());
+    EXPECT_TRUE(ft.has_reducible());
     const double W = ft.mass() * g;
     // still air, no lines: each pole carries half the weight
     tw.set_loads(std::vector<Real>(3 * tw.nodes().size(), Real(0.0)));
