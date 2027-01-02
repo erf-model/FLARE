@@ -77,6 +77,9 @@ struct ConcreteWall
 
 ConcreteWall make_wall (const erf_towers::ConcreteSection& s, const ConcreteHeatSettings& h);
 
+/** The rings of a wall left once its outer spall_depth [m] has fallen off: all of them for 0. */
+std::size_t rings_under_spall (const ConcreteWall& w, double spall_depth);
+
 /**
  * One backward-Euler step over dt: the rings' heat content is conserved (the capacity is the secant of
  * concrete_enthalpy() over the step) and the properties are those at the step's end, found by iteration. Updates the
@@ -125,8 +128,13 @@ public:
     void set_checks (const std::vector<erf_towers::FrameTower*>& frames) const;
 
     void write_checkpoint (const std::string& dir) const;
-    /** Read the walls back; aborts when the poles, members, cells, spall depth or strand depth differ. Without the file the walls start at the restart. */
+    /**
+     * Read the walls back; aborts when the poles, members, cells, spall depth or strand depth differ, or when a wall has a number of rings
+     * that no spalling leaves. Without the file the walls start at the restart.
+     */
     void restore (const std::string& dir);
+    /** The first member whose wall has spalled and whose frame has not, or the other way round; an empty string when they agree. */
+    std::string mismatch (const std::vector<erf_towers::FrameTower*>& frames) const;
     std::vector<std::string> log_files () const;
 
 private:

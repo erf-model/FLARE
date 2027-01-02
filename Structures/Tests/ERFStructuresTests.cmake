@@ -28,6 +28,10 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
            COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Tests/tests/test_run_conductors.py"
                    "${CMAKE_COMMAND}")
   set_tests_properties(RunConductorsSelfTest PROPERTIES LABELS "unit;conductors" TIMEOUT 300 PROCESSORS 1)
+  # every input line of the reference deck has a value and white space before its comment
+  add_test(NAME ConductorsMasterDeck
+           COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Tests/tests/test_conductors_master_deck.py")
+  set_tests_properties(ConductorsMasterDeck PROPERTIES LABELS "unit;conductors" TIMEOUT 300 PROCESSORS 1)
 endif()
 
 # Power-line conductors (MoorDyn-C lines): single spans, circuits, towers and transformers,
@@ -439,6 +443,11 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
       add_test_restart_abort(Conductors_ConcretePole_RestartCellsAbort Conductors_ConcretePole 135
           "has concrete_cells = 48, spall_depth = 0.025000 and strand_depth = 0.030480 there" RESTART_OPTIONS "conductors.spun.concrete_cells=40")
       set_tests_properties(Conductors_ConcretePole_RestartCellsAbort PROPERTIES LABELS "regression;conductors;fire;abort")
+      # nor from a checkpoint whose first member has its whole wall (48 rings) while the frame has it spalled
+      add_test(NAME Conductors_ConcretePole_RestartMismatchAbort
+               COMMAND sh -c "rm -rf mismatch && mkdir mismatch && cd mismatch && cp ../Conductors_ConcretePole.i ../input_sounding . && ${_fh_mpi} ${_fh_exe} Conductors_ConcretePole.i max_step=60 erf.check_int=60 amrex.call_addr2line=0 > run.log 2>&1 && f=chk00060/conductors/concrete_heat && awk 'NR==3{\$3=48}{print}' $f > edited && ! cmp -s $f edited && mv edited $f && ! ${_fh_mpi} ${_fh_exe} Conductors_ConcretePole.i max_step=61 erf.restart=chk00060 amrex.call_addr2line=0 > restart.log 2>&1 && grep -q 'has spalled in its frame but not in its wall' restart.log"
+               WORKING_DIRECTORY ${_cp_dir})
+      set_tests_properties(Conductors_ConcretePole_RestartMismatchAbort PROPERTIES LABELS "regression;conductors;fire;abort" TIMEOUT 600 PROCESSORS 2)
       # inputs that the run does not use are named
       add_test(NAME Conductors_ConcretePole_UnusedKeysNamed
                COMMAND sh -c "mkdir -p unused && cd unused && cp ../Conductors_ConcretePole.i ../input_sounding . && ${_fh_mpi} ${_fh_exe} Conductors_ConcretePole.i max_step=1 conductors.thermal.towers=false amrex.call_addr2line=0 > off.log 2>&1 && grep -q 'conductors.spun.spall_depth is not used: conductors.thermal.towers is false' off.log && grep -q 'conductors.spun.concrete_cells is not used' off.log && ${_fh_mpi} ${_fh_exe} Conductors_ConcretePole.i max_step=1 conductors.thermal.tower_reduction_tolerance=0.02 amrex.call_addr2line=0 > on.log 2>&1 && grep -q 'conductors.thermal.tower_reduction_tolerance is not used' on.log && ! grep -q 'spall_depth is not used' on.log"

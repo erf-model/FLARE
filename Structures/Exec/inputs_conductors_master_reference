@@ -655,7 +655,7 @@ conductors.lattice.epsilon = 2.0                 # Real > 0 (cells). Width of th
 #conductors.spun.concrete_strength = 6.2053e7      # Real in [2e7, 1.5e8] (Pa). f'c (9000 psi). Must be set
 #conductors.spun.concrete_modulus = 3.73e10       # Real in [1e10, 1e11] (Pa). Must be set
 #conductors.spun.concrete_density = 2400.0        # Real in [1500, 3500] (kg/m^3). Default: 2400
-#conductors.spun.concrete_wall   = 0.08763 0.0635# 1 or 2 Reals > 0 (m), each under half the diameter there. The
+#conductors.spun.concrete_wall   = 0.08763 0.0635 # 1 or 2 Reals > 0 (m), each under half the diameter there. The
 #                                                #   wall at the ground and at the cross-arm. Must be set
 #conductors.spun.strand_count    = 16            # Integer in [4, 200]. Must be set
 #conductors.spun.strand_area     = 9.8709e-5     # Real in [1e-6, 1e-3] (m^2). One strand's steel. Must be set

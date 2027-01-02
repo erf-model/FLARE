@@ -108,6 +108,14 @@ ConcreteWall make_wall (const erf_towers::ConcreteSection& s, const ConcreteHeat
     return w;
 }
 
+std::size_t rings_under_spall (const ConcreteWall& w, double spall_depth)
+{
+    const double left = w.edge.back() - spall_depth;
+    std::size_t kept = w.T.size();
+    while (kept > 1 && w.edge[kept] > left * (1.0 + 1.0e-12)) { --kept; }
+    return kept;
+}
+
 void wall_step (ConcreteWall& w, const ConcreteHeatSettings& h, double convection, double dt, double T_a, double T_s, double E,
                 const std::string& where)
 {
@@ -168,8 +176,7 @@ void wall_step (ConcreteWall& w, const ConcreteHeatSettings& h, double convectio
     w.surface = face;
     w.strand_peak = std::max(w.strand_peak, w.strand_temperature());
     if (!w.spalled() && h.spall_depth > 0.0 && w.surface >= h.spall_temperature) {
-        const double left = w.edge.back() - h.spall_depth;
-        while (w.kept > 1 && w.edge[w.kept] > left * (1.0 + 1.0e-12)) { --w.kept; }
+        w.kept = rings_under_spall(w, h.spall_depth);
         w.surface = w.T[w.kept - 1];
         w.strand_peak = std::max(w.strand_peak, w.strand_temperature());
     }
@@ -314,6 +321,22 @@ void ConcreteHeat::set_checks (const std::vector<erf_towers::FrameTower*>& frame
     }
 }
 
+std::string ConcreteHeat::mismatch (const std::vector<erf_towers::FrameTower*>& frames) const
+{
+    for (std::size_t t = 0; t < m_names.size(); ++t) {
+        const std::vector<double>& lost = frames[t]->reduction();
+        for (std::size_t m = 0; m < m_designs[t].size(); ++m) {
+            const bool wall_spalled = is_concrete(t, m) && m_wall[t][m].spalled();
+            const bool frame_spalled = m < lost.size() && lost[m] > 0.0;
+            if (wall_spalled != frame_spalled) {
+                return "member " + std::to_string(m_designs[t][m].member) + " of concrete pole " + m_names[t] + " has spalled in its " +
+                       (wall_spalled ? "wall but not in its frame" : "frame but not in its wall");
+            }
+        }
+    }
+    return "";
+}
+
 std::vector<std::string> ConcreteHeat::log_files () const
 {
     std::vector<std::string> f{m_dir + "/concrete_heat.dat"};
@@ -406,7 +429,7 @@ void ConcreteHeat::restore (const std::string& dir)
         std::size_t nm = 0;
         int cells = 0;
         double spall = 0.0, strands = 0.0;
-        if (!(in >> name >> nm >> cells >> spall >> strands >> m_rebuilds[t])) { Abort("malformed " + file); }
+        if (!(in >> name >> nm >> cells >> spall >> strands >> m_rebuilds[t]) || m_rebuilds[t] < 0) { Abort("malformed " + file); }
         if (name != m_names[t] || nm != m_designs[t].size()) {
             Abort(file + ": concrete pole " + name + " does not match concrete pole " + m_names[t] + " of this run (its name or members)");
         }
@@ -417,11 +440,15 @@ void ConcreteHeat::restore (const std::string& dir)
                   std::to_string(m_s[t].spall_depth) + " and " + std::to_string(m_s[t].material.strand_depth) + " in the inputs; a restart keeps them");
         }
         for (std::size_t m = 0; m < nm; ++m) {
-            if (!(in >> m_Ts[t][m] >> m_arm[t][m])) { Abort("malformed " + file); }
+            if (!(in >> m_Ts[t][m] >> m_arm[t][m]) || !std::isfinite(m_Ts[t][m]) || !std::isfinite(m_arm[t][m])) { Abort("malformed " + file); }
             if (!is_concrete(t, m)) { continue; }
             ConcreteWall& w = m_wall[t][m];
-            if (!(in >> w.kept >> w.surface >> w.strand_peak) || w.kept < 1 || w.kept > w.T.size()) { Abort("malformed " + file); }
-            for (auto* v : {&w.T, &w.peak}) { for (double& x : *v) { if (!(in >> x)) { Abort("malformed " + file); } } }
+            if (!(in >> w.kept >> w.surface >> w.strand_peak) || !std::isfinite(w.surface) || !std::isfinite(w.strand_peak)) { Abort("malformed " + file); }
+            if (w.kept != w.T.size() && w.kept != rings_under_spall(w, m_s[t].spall_depth)) {
+                Abort(file + ": member " + std::to_string(m_designs[t][m].member) + " of concrete pole " + name + " has " + std::to_string(w.kept) +
+                      " of " + std::to_string(w.T.size()) + " rings left, which is neither the whole wall nor the wall under spall_depth");
+            }
+            for (auto* v : {&w.T, &w.peak}) { for (double& x : *v) { if (!(in >> x) || !std::isfinite(x)) { Abort("malformed " + file); } } }
             find_capacity(t, m);
         }
     }
