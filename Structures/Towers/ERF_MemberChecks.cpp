@@ -3,6 +3,7 @@
 
 #include "ERF_MemberChecks.H"
 #include "ERF_PoleChecks.H"
+#include "ERF_ConcreteChecks.H"
 #include "ERF_WoodChecks.H"
 
 #include <algorithm>
@@ -70,7 +71,7 @@ AngleProperties angle_properties (double b, double t)
 
 double effective_slenderness (MemberRole role, EndLoading ends, EndRestraint restraint, double s)
 {
-    if (role == MemberRole::Leg || role == MemberRole::Pole || role == MemberRole::Wood) { return s; }
+    if (role == MemberRole::Leg || role == MemberRole::Pole || role == MemberRole::Wood || role == MemberRole::Concrete) { return s; }
     if (s <= 120.0) {
         switch (ends) {
             case EndLoading::Concentric: return s;
@@ -93,6 +94,7 @@ double slenderness_limit (MemberRole role)
         case MemberRole::Bracing: return 200.0;
         case MemberRole::Redundant: return 250.0;
         case MemberRole::Pole: return 0.0;   // none: ASCE/SEI 48 leaves a pole's stability to the analysis
+        case MemberRole::Concrete: return 0.0;   // none: checked on its ultimate moment
         case MemberRole::Wood: return 0.0;   // none: a wood pole is checked on its bending stress
         case MemberRole::Bolt: return 0.0;   // none: a bolt is not checked
     }
@@ -179,7 +181,7 @@ MemberCheck check_member (const MemberDesign& d, double length, double A, double
 
 std::vector<MemberCheck> check_members (const Frame& frame, const std::vector<MemberDesign>& designs,
                                         const std::vector<std::array<double,12>>& f, const std::vector<double>& theta,
-                                        const std::vector<MemberChar>* charred)
+                                        const std::vector<MemberChar>* charred, const std::vector<ConcreteCapacity>* concrete)
 {
     const FrameInputs& in = frame.inputs();
     const auto& elems = frame.elements();
@@ -187,12 +189,14 @@ std::vector<MemberCheck> check_members (const Frame& frame, const std::vector<Me
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(f.size() == elems.size(), "check_members: one set of end forces per element is needed");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(theta.empty() || theta.size() == in.members.size(), "check_members: one temperature per member");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(charred == nullptr || charred->size() == in.members.size(), "check_members: one char depth per member");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(concrete == nullptr || concrete->size() == in.members.size(), "check_members: one set of capacities per member");
     const std::size_t nm = in.members.size();
     std::vector<double> length(nm, 0.0), tension(nm, 0.0), compression(nm, 0.0);
     std::vector<const FrameElement*> first(nm, nullptr);
     // a pole's member is a beam: the forces at each end of its elements (local axes, z along the member)
     std::vector<std::vector<PoleForces>> ends(nm);
     std::vector<std::vector<WoodForces>> wood(nm);
+    std::vector<std::vector<ConcreteForces>> shaft(nm);
     for (std::size_t e = 0; e < elems.size(); ++e) {
         const std::size_t m = elems[e].member;
         length[m] += elems[e].length;
@@ -203,6 +207,9 @@ std::vector<MemberCheck> check_members (const Frame& frame, const std::vector<Me
         } else if (designs[m].role == MemberRole::Wood) {
             wood[m].push_back(WoodForces{-f[e][2], f[e][3], f[e][4]});
             wood[m].push_back(WoodForces{f[e][8], f[e][9], f[e][10]});
+        } else if (designs[m].role == MemberRole::Concrete) {
+            shaft[m].push_back(ConcreteForces{-f[e][2], std::hypot(f[e][3], f[e][4])});
+            shaft[m].push_back(ConcreteForces{f[e][8], std::hypot(f[e][9], f[e][10])});
         }
         // the axial force at each end, tension positive: the force on the element along its local z at node_b, and against it at node_a
         for (const double n : {-f[e][2], f[e][8]}) {
@@ -227,6 +234,10 @@ std::vector<MemberCheck> check_members (const Frame& frame, const std::vector<Me
         if (designs[m].role == MemberRole::Wood) {
             const MemberChar c = (charred != nullptr) ? (*charred)[m] : MemberChar();
             out.push_back(check_wood_member(designs[m], length[m], s->E, c.depth, c.char_depth, wood[m]));
+            continue;
+        }
+        if (designs[m].role == MemberRole::Concrete) {
+            out.push_back(check_concrete_member(designs[m], length[m], r, s->E, (concrete != nullptr) ? &(*concrete)[m] : nullptr, shaft[m]));
             continue;
         }
         if (designs[m].role == MemberRole::Bolt) {
@@ -296,6 +307,7 @@ const char* role_name (MemberRole role)
         case MemberRole::Redundant: return "redundant";
         case MemberRole::Pole: return "pole";
         case MemberRole::Wood: return "wood";
+        case MemberRole::Concrete: return "concrete";
         case MemberRole::Bolt: return "bolt";
     }
     return "bracing";

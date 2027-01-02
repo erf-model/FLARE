@@ -40,6 +40,8 @@ function(erf_structure_model_add target)
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_LatticeFrame.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_PoleChecks.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_PoleFrame.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_ConcreteChecks.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_ConcretePoleFrame.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_WoodChecks.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_WoodPoleFrame.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Towers/ERF_WoodHFrame.cpp
@@ -58,6 +60,7 @@ function(erf_structure_model_add target)
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_StrengthLoss.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_TowerThermal.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_WoodChar.cpp
+    ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_ConcreteHeat.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_Conductors.cpp
     ${ERF_STRUCTURE_MODEL_DIR}/Conductors/ERF_ConductorModel.cpp
   )

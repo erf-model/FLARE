@@ -44,6 +44,7 @@ enum class MemberRole {
     Redundant,  //!< a member bracing others, with no calculated load of its own: KL/r from its end conditions, KL/r <= 250
     Pole,       //!< a tubular pole's shaft or cross-arm: a beam checked in bending, axial force, shear and torsion (ERF_PoleChecks.H)
     Wood,       //!< a wood pole's solid shaft or cross-arm: a beam checked in bending and axial force on the section a fire leaves (ERF_WoodChecks.H)
+    Concrete,   //!< a concrete pole's hollow prestressed shaft: a beam checked in bending and axial force on the strength a fire leaves (ERF_ConcreteChecks.H)
     Bolt        //!< the through-bolt of a wood H-frame's cross-arm, a hinge about its own axis (ERF_WoodHFrame.H): it carries load but is not checked and does not char
 };
 
@@ -83,6 +84,13 @@ struct MemberDesign
     double pole_wall{0.0};                          //!< and its wall thickness (m)
     int pole_sides{0};                              //!< 0: round; 8, 12 or 16: a regular polygon
     double pole_bend_radius{0.0};                   //!< the inside bend radius at a polygon's corners (m)
+    double concrete_wall_top{0.0};                  //!< a concrete shaft segment's wall at its upper end (m; 0: pole_wall)
+    double concrete_moment{0.0};                    //!< a concrete member's ultimate moment, whole and cold, at its first end (N m)
+    double concrete_moment_top{0.0};                //!< and at its second
+    double concrete_cracking{0.0};                  //!< the moment that cracks it at its first end (N m)
+    double concrete_cracking_top{0.0};              //!< and at its second
+    double concrete_tension{0.0};                   //!< its axial strengths (N)
+    double concrete_compression{0.0};
     double wood_width{0.0};                         //!< a rectangular wood member's width along its local x axis (m; 0: round, pole_diameter)
     double wood_depth{0.0};                         //!< and its depth along its local y axis (m)
     double wood_buckling_length{0.0};               //!< a wood brace's effective unbraced length kl (m; 0: not checked as a column)
@@ -116,9 +124,11 @@ struct MemberCheck
     double compression{0.0};        //!< the largest compression along the member (N, >= 0)
     double utilisation{0.0};        //!< max(tension / tension_capacity, compression / compression_capacity)
     bool slender{false};            //!< the slenderness exceeds the role's limit
-    bool thin{false};               //!< w/t exceeds 25, ASCE 10-15's largest for angles; a wood member: narrower than the one-dimensional char rate covers
+    bool thin{false};               //!< w/t exceeds 25, ASCE 10-15's largest for angles; a wood member: narrower than the one-dimensional char rate covers; a concrete member: over its cracking moment
     bool through{false};            //!< a wood member charred through: nothing is left of one of its dimensions
 };
+
+struct ConcreteCapacity;
 
 /** The effective slenderness KL/r of a member of the role, end loading and restraint, at slenderness L/r (ASCE 10-15). */
 double effective_slenderness (MemberRole role, EndLoading ends, EndRestraint restraint, double slenderness);
@@ -164,11 +174,13 @@ MemberCheck check_member (const MemberDesign& d, double length, double A, double
  * designs holds one row per frame member in the frame's member order (match_designs()); theta the
  * members' temperatures (C, one per member; empty: 20 C); charred, when not null, what a fire has
  * taken off each member (one per member; used by the wood members only, whose section in the frame
- * may already be a reduced one: they are checked on the design's own dimensions).
+ * may already be a reduced one: they are checked on the design's own dimensions); concrete, when not
+ * null, the capacities a fire has left each member (used by the concrete members only).
  */
 std::vector<MemberCheck> check_members (const Frame& frame, const std::vector<MemberDesign>& designs,
                                         const std::vector<std::array<double,12>>& f, const std::vector<double>& theta,
-                                        const std::vector<MemberChar>* charred = nullptr);
+                                        const std::vector<MemberChar>* charred = nullptr,
+                                        const std::vector<ConcreteCapacity>* concrete = nullptr);
 
 /**
  * Put designs in the order of in.members and check them: one row per member, every row a member of
@@ -194,7 +206,7 @@ std::string read_member_designs (const std::string& path, std::vector<MemberDesi
  */
 bool write_member_designs (const std::string& path, const std::vector<MemberDesign>& designs, const std::string& title);
 
-/** The word a member file uses for a role: leg, bracing or redundant (pole and wood: a generated pole's members, which no member file gives). */
+/** The word a member file uses for a role: leg, bracing or redundant (pole, wood, concrete and bolt: a generated pole's members, which no member file gives). */
 const char* role_name (MemberRole role);
 
 } // namespace erf_towers

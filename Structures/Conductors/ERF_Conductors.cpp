@@ -32,6 +32,7 @@
 #include "ERF_LatticeFrame.H"
 #include "ERF_PoleChecks.H"
 #include "ERF_PoleFrame.H"
+#include "ERF_ConcretePoleFrame.H"
 #include "ERF_WoodChecks.H"
 #include "ERF_WoodHFrame.H"
 #include "ERF_WoodPoleFrame.H"
@@ -71,6 +72,20 @@ std::string first_uncovered (const BoxArray& ba, const Geometry& geom, const std
     }
     return std::string();
 }
+/** What a concrete pole's shaft is made of, from its type's keys. */
+erf_towers::ConcreteMaterial concrete_material (const erf_towers::TowerType& type)
+{
+    erf_towers::ConcreteMaterial m;
+    m.strength = static_cast<double>(type.concrete_strength);
+    m.modulus = static_cast<double>(type.concrete_modulus);
+    m.strands = type.strand_count;
+    m.strand_area = static_cast<double>(type.strand_area);
+    m.strand_strength = static_cast<double>(type.strand_strength);
+    m.prestress = static_cast<double>(type.strand_prestress);
+    m.strand_depth = static_cast<double>(type.strand_depth);
+    return m;
+}
+
 } // namespace
 
 namespace {
@@ -241,6 +256,17 @@ Conductors::Conductors (ConductorInputs_t in, int anchor)
                 if (pw.contains(key)) {
                     Print() << "conductors: WARNING conductors." << t.name << "." << key
                             << " is not used: conductors.thermal.towers is false, so the wood does not char\n";
+                }
+            }
+        }
+        // nor a concrete pole's heating
+        for (const auto& t : m_in.tower_types) {
+            if (!t.is_concrete()) { continue; }
+            ParmParse pc("conductors." + t.name);
+            for (const char* key : {"concrete_emissivity", "concrete_cells", "spall_depth", "spall_temperature"}) {
+                if (pc.contains(key)) {
+                    Print() << "conductors: WARNING conductors." << t.name << "." << key
+                            << " is not used: conductors.thermal.towers is false, so the concrete does not heat\n";
                 }
             }
         }
@@ -477,6 +503,10 @@ Conductors::set_ground (const MultiFab* z_phys_nd, const Geometry& geom, const s
                         Print() << "    members (bending strength F_b S, RUS Bulletin 1724E-200, in still air): utilisation "
                                 << checks[worst].utilisation << " at most, member " << checks[worst].member << " (tower_"
                                 << m_towers[t].name() << "_members.csv)\n";
+                    } else if (m_towers[t].type().is_concrete()) {
+                        Print() << "    members (PCI 1997 ultimate moment, without its factor of 0.90; the cross-arm ASCE/SEI 48-19, in still air): utilisation "
+                                << checks[worst].utilisation << " at most, member " << checks[worst].member << "; " << thin
+                                << " over the cracking moment or the steel's equations (tower_" << m_towers[t].name() << "_members.csv)\n";
                     } else if (m_towers[t].type().is_pole()) {
                         Print() << "    members (ASCE/SEI 48-19, in still air): utilisation " << checks[worst].utilisation
                                 << " at most, member " << checks[worst].member << "; " << thin
@@ -737,6 +767,25 @@ Conductors::make_frame (const erf_towers::Tower& tw) const
             err = erf_towers::wood_pole_frame(spec, fin, designs, &load_joints);
         }
         if (!err.empty()) { err = "tower " + tw.name() + " (cross-arm " + std::to_string(spec.arm_height) + " m): " + err; }
+    } else if (type.is_concrete()) {
+        written = m_in.diagnostics_dir + "/frame_" + tw.name() + ".dat";
+        tf.source = "the concrete pole generated for " + key + " (structure = concrete_pole, written to " + written + ")";
+        erf_towers::ConcretePoleSpec spec;
+        spec.base_diameter = static_cast<double>(type.base_width);
+        spec.top_diameter = static_cast<double>(type.top_width);
+        spec.base_wall = static_cast<double>(type.wall_base());
+        spec.top_wall = static_cast<double>(type.wall_top());
+        spec.arm_height = static_cast<double>(tw.arm_height());
+        spec.arm_length = static_cast<double>(type.arm_length);
+        spec.arm_diameter = static_cast<double>(type.arm_tube[0]);
+        spec.arm_wall = static_cast<double>(type.arm_tube[1]);
+        spec.arm_yield = static_cast<double>(type.yield());
+        spec.peak = static_cast<double>(type.peak);
+        spec.segments = type.segments;
+        spec.density = static_cast<double>(type.concrete_density);
+        spec.material = concrete_material(type);
+        err = erf_towers::concrete_pole_frame(spec, fin, designs, &load_joints);
+        if (!err.empty()) { err = "tower " + tw.name() + " (cross-arm " + std::to_string(spec.arm_height) + " m): " + err; }
     } else if (type.is_pole()) {
         written = m_in.diagnostics_dir + "/frame_" + tw.name() + ".dat";
         tf.source = "the pole generated for " + key + " (structure = pole, written to " + written + ")";
@@ -798,12 +847,13 @@ Conductors::make_frame (const erf_towers::Tower& tw) const
     // a generated frame is written out, to read or to run through SubDyn
     if (!written.empty() && ParallelDescriptor::IOProcessor()) {
         std::ostringstream title;
-        title << (type.is_h_frame() ? "Wood H-frame" : type.is_wood() ? "Wood pole" : type.is_pole() ? "Tubular pole" : "Lattice tower") << " generated by ERF for " << key << " with its cross-arm at " << tw.arm_height()
+        title << (type.is_h_frame() ? "Wood H-frame" : type.is_wood() ? "Wood pole" : type.is_concrete() ? "Concrete pole" : type.is_pole() ? "Tubular pole" : "Lattice tower") << " generated by ERF for " << key << " with its cross-arm at " << tw.arm_height()
               << " m (tower-local axes: x along the line, y along the cross-arm, z up)";
         err = erf_towers::write_subdyn(fin, written, title.str());
         if (!err.empty()) { Abort(tf.source + ": " + err); }
         const std::string mfile = m_in.diagnostics_dir + "/frame_" + tw.name() + "_members.dat";
         const bool wrote = type.is_wood() ? erf_towers::write_wood_designs(mfile, *tf.designs, "Member design data of " + written)
+                         : type.is_concrete() ? erf_towers::write_concrete_designs(mfile, *tf.designs, "Member design data of " + written)
                          : type.is_pole() ? erf_towers::write_pole_designs(mfile, *tf.designs, "Member design data of " + written)
                                           : erf_towers::write_member_designs(mfile, *tf.designs, "Member design data of " + written);
         if (!wrote) {
@@ -854,8 +904,14 @@ Conductors::build_tower_thermal ()
     m_charred.clear();
     m_char_points.clear();
     m_char_axes.clear();
+    m_concrete_heat.reset();
+    m_concrete.clear();
+    m_concrete_points.clear();
+    m_concrete_axes.clear();
     if (!erf_conductors::TowerThermal::selected()) { return; }
-    std::vector<std::string> names, wood_names;
+    std::vector<std::string> names, wood_names, concrete_names;
+    std::vector<erf_conductors::ConcreteHeatSettings> concrete_settings;
+    std::vector<std::vector<erf_towers::MemberDesign>> concrete_designs;
     std::vector<std::vector<erf_conductors::MemberSection>> sections;
     std::vector<erf_conductors::WoodCharSettings> wood_settings;
     std::vector<std::vector<erf_towers::MemberDesign>> wood_designs;
@@ -863,19 +919,19 @@ Conductors::build_tower_thermal ()
         const erf_towers::FrameTower* fr = frame_tower(t);
         if (fr == nullptr) { continue; }
         const erf_towers::TowerType& type = m_towers[t].type();
-        const bool wood = type.is_wood();
+        const bool wood = type.is_wood(), concrete = type.is_concrete();
         if (type.steel_temperature != Real(20.0)) {
             Abort("conductors." + type.name + ".steel_temperature cannot be set with conductors.thermal.towers = true: the members' "
                   "temperatures follow the fire");
         }
         const erf_towers::FrameInputs& in = fr->frame().inputs();
-        std::vector<erf_conductors::MemberSection> sec(wood ? 0 : in.members.size());
+        std::vector<erf_conductors::MemberSection> sec((wood || concrete) ? 0 : in.members.size());
         std::vector<double> pts, axes;
         pts.reserve(9 * in.members.size());
         axes.reserve(9 * in.members.size());
         for (std::size_t m = 0; m < in.members.size(); ++m) {
             std::string err;
-            if (!wood && !erf_conductors::member_section(in, fr->designs(), m, sec[m], err)) {
+            if (!wood && !concrete && !erf_conductors::member_section(in, fr->designs(), m, sec[m], err)) {
                 Abort("conductors.thermal.towers: tower " + m_towers[t].name() + " (" + fr->source() + "): " + err);
             }
             // FrameInputs::validate() has checked that every member's joints exist
@@ -911,19 +967,35 @@ Conductors::build_tower_thermal ()
             m_char_axes.push_back(std::move(axes));
             continue;
         }
+        if (concrete) {
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(fr->designs() != nullptr, "Conductors::build_tower_thermal: a concrete pole has its members' design data");
+            erf_conductors::ConcreteHeatSettings cs;
+            cs.material = concrete_material(type);
+            cs.emissivity = static_cast<double>(type.concrete_emissivity);
+            cs.spall_depth = static_cast<double>(type.spall_depth);
+            cs.spall_temperature = static_cast<double>(type.spall_temperature);
+            cs.cells = type.concrete_cells;
+            m_concrete.push_back(t);
+            concrete_names.push_back(m_towers[t].name());
+            concrete_settings.push_back(cs);
+            concrete_designs.push_back(*fr->designs());
+            m_concrete_points.push_back(std::move(pts));
+            m_concrete_axes.push_back(std::move(axes));
+            continue;
+        }
         m_heated.push_back(t);
         names.push_back(m_towers[t].name());
         sections.push_back(std::move(sec));
         m_member_points.push_back(std::move(pts));
         m_member_axes.push_back(std::move(axes));
     }
-    if (m_heated.empty() && m_charred.empty()) {
+    if (m_heated.empty() && m_charred.empty() && m_concrete.empty()) {
         Abort("conductors.thermal.towers = true needs a tower that bends as a frame (conductors.<type>.frame_file, frame_panels or "
-              "structure = pole, wood_pole or wood_h_frame)");
+              "structure = pole, concrete_pole, wood_pole or wood_h_frame)");
     }
     if (!m_heated.empty()) {
         m_tower_thermal = std::make_unique<erf_conductors::TowerThermal>(names, sections, m_in.diagnostics_dir);
-    } else {
+    } else if (m_concrete.empty()) {
         // the steel's settings without a steel frame tower are not read
         ParmParse pt("conductors.thermal");
         for (const char* key : {"tower_emissivity", "tower_convection"}) {
@@ -931,6 +1003,15 @@ Conductors::build_tower_thermal ()
                 Print() << "conductors: WARNING conductors.thermal." << key << " is not used: the towers that the fire acts on are "
                         << "wood poles, which char\n";
             }
+        }
+    }
+    if (!m_concrete.empty()) {
+        // the cross-arms' steel settings, whose convection is the concrete's too
+        m_concrete_heat = std::make_unique<erf_conductors::ConcreteHeat>(concrete_names, concrete_settings, concrete_designs,
+                                                                         erf_conductors::read_tower_settings(), m_in.diagnostics_dir);
+        if (m_heated.empty() && m_charred.empty() && ParmParse("conductors.thermal").contains("tower_reduction_tolerance")) {
+            Print() << "conductors: WARNING conductors.thermal.tower_reduction_tolerance is not used: a concrete pole's frame is rebuilt "
+                    << "when its cover spalls\n";
         }
     }
     if (!m_charred.empty()) {
@@ -942,6 +1023,14 @@ Conductors::build_tower_thermal ()
         m_wood_char = std::make_unique<erf_conductors::WoodChar>(wood_names, wood_settings, wood_designs, ts.reduction_tolerance,
                                                                  m_in.diagnostics_dir);
     }
+}
+
+void
+Conductors::remove_concrete_logs () const
+{
+    std::error_code ec;
+    std::filesystem::remove(m_in.diagnostics_dir + "/concrete_heat.dat", ec);
+    for (const auto& tw : m_towers) { std::filesystem::remove(m_in.diagnostics_dir + "/tower_" + tw.name() + "_member_concrete.dat", ec); }
 }
 
 std::vector<erf_towers::MemberCheck>
@@ -1042,21 +1131,8 @@ Conductors::tower_wind (const MultiFab& U, const MultiFab& V, const MultiFab& W,
     // the members' current positions: a moving tower's nodes have left where they stood
     for (const auto& t : m_towers) { for (const auto& n : t.current_nodes()) { pos.insert(pos.end(), {n.pos[0], n.pos[1], n.pos[2]}); } }
     std::vector<Real> uvw(pos.size(), 0.0);
-    if (!m_in.has_prescribed_velocity) {
-        // an H-frame's poles stand beside the tower's centre, whose ground both start from: on a slope across the line the
-        // uphill pole's lowest nodes may be below the terrain, and take the wind at its surface (their drag stays where they are)
-        const auto two_poles = [] (const erf_towers::Tower& t) { return t.type().is_h_frame(); };
-        if (std::any_of(m_towers.begin(), m_towers.end(), two_poles)) {
-            std::vector<Real> gh;
-            ground_heights(z_phys_nd, geom, pos, gh);
-            std::size_t p = 0;
-            for (const auto& t : m_towers) {
-                for (std::size_t n = 0; n < t.nodes().size(); ++n, ++p) { if (two_poles(t)) { pos[3*p+2] = std::max(pos[3*p+2], gh[p]); } }
-            }
-        }
-    }
-    if (nodes != nullptr) { *nodes = pos; }
     if (m_in.has_prescribed_velocity) {
+        if (nodes != nullptr) { *nodes = pos; }
         for (std::size_t p = 0; p < uvw.size() / 3; ++p) { for (int d = 0; d < 3; ++d) { uvw[3*p+d] = m_in.prescribed_velocity[d]; } }
         return uvw;
     }
@@ -1081,6 +1157,18 @@ Conductors::tower_wind (const MultiFab& U, const MultiFab& V, const MultiFab& W,
               (m_in.drag_on_flow ? std::string(" (with drag_on_flow, its drag's reach too)")
                                  : std::string(" or lower conductors.anchor_level")));
     }
+    // an H-frame's poles stand beside the tower's centre, whose ground both start from: on a slope across the line the
+    // uphill pole's lowest nodes may be below the terrain, and take the wind at its surface (their drag stays where they are)
+    const auto two_poles = [] (const erf_towers::Tower& t) { return t.type().is_h_frame(); };
+    if (std::any_of(m_towers.begin(), m_towers.end(), two_poles)) {
+        std::vector<Real> gh;
+        ground_heights(z_phys_nd, geom, pos, gh);
+        std::size_t p = 0;
+        for (const auto& t : m_towers) {
+            for (std::size_t n = 0; n < t.nodes().size(); ++n, ++p) { if (two_poles(t)) { pos[3*p+2] = std::max(pos[3*p+2], gh[p]); } }
+        }
+    }
+    if (nodes != nullptr) { *nodes = pos; }
     erf_actuator::sample_velocity(U, V, W, z_phys_nd, geom, pos, uvw);
     const std::string err = erf_conductors::first_nonfinite(uvw, 3, "the wind (m/s) at tower node");
     if (!err.empty()) { Abort("conductors: " + err + " (nodes of all towers in order); the flow on the anchor level holds NaN or Inf"); }
@@ -1819,7 +1907,8 @@ Conductors::check_tower_capacities (std::size_t tw, double t, std::vector<std::s
                       " has no design strength (its steel at 1200 C or above), so its capacity cannot be checked");
             }
             double demand = 0.0, capacity = 0.0;
-            if (checks[m].role == erf_towers::MemberRole::Pole || checks[m].role == erf_towers::MemberRole::Wood) {
+            if (checks[m].role == erf_towers::MemberRole::Pole || checks[m].role == erf_towers::MemberRole::Wood ||
+                checks[m].role == erf_towers::MemberRole::Concrete) {
                 // a pole's member is checked on combined stresses: its utilisation as a force, on its yield force (a wood
                 // member's: on its bending strength times the area the fire has left)
                 capacity = checks[m].tension_capacity;
@@ -2276,6 +2365,7 @@ Conductors::log_files () const
     if (m_strength) { f.push_back(m_strength->log_file()); }
     if (m_tower_thermal) { for (const std::string& t : m_tower_thermal->log_files()) { f.push_back(t); } }
     if (m_wood_char) { for (const std::string& t : m_wood_char->log_files()) { f.push_back(t); } }
+    if (m_concrete_heat) { for (const std::string& t : m_concrete_heat->log_files()) { f.push_back(t); } }
     return f;
 }
 
@@ -2432,9 +2522,14 @@ Conductors::restore (const std::string& dir)
             if (!why.empty()) { Abort("the conductor checkpoint '" + dir + "/tower_motion': tower " + m_towers[t].name() + ": " + why); }
             if (!m_models[t]->set_state(st)) { Abort("the conductor checkpoint '" + dir + "/tower_motion' does not fit tower " + m_towers[t].name()); }
             if (const erf_towers::FrameTower* fr = frame_tower(t)) {
-                // a wood pole's frame came back on the sections the fire had left: the checks need the char depths too
+                // a wood or concrete pole's frame came back on the sections the fire had left: the checks need the char depths too
                 const auto& red = fr->reduction();
-                if (!m_wood_char && std::any_of(red.begin(), red.end(), [] (double d) { return d > 0.0; })) {
+                const bool reduced = std::any_of(red.begin(), red.end(), [] (double d) { return d > 0.0; });
+                if (!m_concrete_heat && m_towers[t].type().is_concrete() && reduced) {
+                    Abort("the conductor checkpoint '" + dir + "/tower_motion': concrete pole " + m_towers[t].name() + " has spalled in the "
+                          "checkpoint, so the restart needs conductors.thermal.towers = true");
+                }
+                if (!m_wood_char && m_towers[t].type().is_wood() && reduced) {
                     Abort("the conductor checkpoint '" + dir + "/tower_motion': wood pole " + m_towers[t].name() + " is charred in the "
                           "checkpoint, so the restart needs conductors.thermal.towers = true");
                 }
@@ -2704,7 +2799,8 @@ Conductors::restore (const std::string& dir)
         m_thermal->restore(dir, m_lines);
     } else if (erf_actuator::file_exists_everywhere(dir + "/thermal")) {
         Print() << "conductors: the checkpoint's conductor temperatures are not used in this run (no conductors.thermal_model): "
-                << "the spans return to their input lengths at the first step, and conductor_temperature.dat of the earlier run is removed\n";
+                << "the spans return to their input lengths at the first step, and conductor_temperature.dat of the earlier run is removed"
+                << (erf_actuator::file_exists_everywhere(dir + "/wire_cover") ? "; the covers' temperatures and the times they were damaged are dropped too, with conductor_cover.dat\n" : "\n");
     }
     // the strength the conductors have lost to heating
     if (m_strength) {
@@ -2737,6 +2833,28 @@ Conductors::restore (const std::string& dir)
         if (m_wood_char->started()) {
             for (std::size_t h = 0; h < m_charred.size(); ++h) { frame_tower(m_charred[h])->set_check_char(m_wood_char->charred(h)); }
         }
+    }
+    // the concrete poles' walls (the spalled frames came back with tower_motion)
+    if (m_concrete_heat) {
+        std::vector<erf_towers::FrameTower*> poles;
+        for (const std::size_t t : m_concrete) { poles.push_back(frame_tower(t)); }
+        if (!erf_actuator::file_exists_everywhere(dir + "/concrete_heat")) {
+            for (const auto* p : poles) {
+                for (const double x : p->reduction()) {
+                    if (x > 0.0) { Abort("the conductor checkpoint '" + dir + "' has a concrete pole's frame spalled but no concrete_heat file"); }
+                }
+            }
+        }
+        m_concrete_heat->restore(dir);
+        if (m_concrete_heat->started()) {
+            const std::string differs = m_concrete_heat->mismatch(poles);
+            if (!differs.empty()) { Abort("the conductor checkpoint '" + dir + "' does not fit together: " + differs); }
+            m_concrete_heat->set_checks(poles);
+        }
+    } else if (erf_actuator::file_exists_everywhere(dir + "/concrete_heat")) {
+        Print() << "conductors: WARNING the checkpoint's concrete temperatures are not used in this run (conductors.thermal.towers is "
+                << "false): the concrete poles are checked at their cold strength\n";
+        if (ParallelDescriptor::IOProcessor()) { remove_concrete_logs(); }
     }
     if (!m_wood_char && erf_actuator::file_exists_everywhere(dir + "/wood_char")) {
         // a pole whose frame was already rebuilt on charred sections has stopped the restart above (tower_motion)
@@ -2876,6 +2994,7 @@ Conductors::write_checkpoint (const std::string& chkdir) const
         if (m_strength) { m_strength->write_checkpoint(dir); }
         if (m_tower_thermal) { m_tower_thermal->write_checkpoint(dir); }
         if (m_wood_char) { m_wood_char->write_checkpoint(dir); }
+        if (m_concrete_heat) { m_concrete_heat->write_checkpoint(dir); }
         if (!m_cap.empty()) {
             std::ofstream cp(dir + "/capacities", std::ios::trunc);
             cp << m_cap.state();
@@ -3161,6 +3280,7 @@ Conductors::advance (int lev, double time, double dt,
                     std::filesystem::remove(m_in.diagnostics_dir + "/tower_" + tw.name() + "_member_temperature.dat", ec);
                 }
             }
+            if (!m_concrete_heat) { remove_concrete_logs(); }
             if (!m_wood_char) {
                 // and the char logs of an earlier run that charred its wood poles
                 std::error_code ec;
@@ -3478,9 +3598,10 @@ Conductors::step_thermal (double time, double dt, const std::vector<std::vector<
         all.insert(all.end(), p.begin(), p.end());
     }
     const std::size_t line_values = all.size() / 3;
-    if (m_tower_thermal) {
+    if (m_tower_thermal || m_concrete_heat) {
         std::vector<Real> mp;
         for (const auto& v : m_member_points) { for (const double x : v) { mp.push_back(static_cast<Real>(x)); } }
+        for (const auto& v : m_concrete_points) { for (const double x : v) { mp.push_back(static_cast<Real>(x)); } }
         // a point below the terrain (a leg on a slope: the frame stands on its flat footing at the tower's centre) takes
         // the air at the terrain; the irradiance keeps the point where it is
         std::vector<Real> gh;
@@ -3566,30 +3687,40 @@ Conductors::step_thermal (double time, double dt, const std::vector<std::vector<
         }
         m_wood_char->advance(time, dt, poles, Ec, write_row);
     }
-    if (!m_tower_thermal) { return; }
+    if (!m_tower_thermal && !m_concrete_heat) { return; }
     // each member's air temperature and the fire's irradiance on it: the Gauss means over its three points
     const auto& gw = erf_conductors::gauss_weights();
-    std::vector<std::vector<double>> Tm(m_heated.size()), Em(m_heated.size());
-    std::vector<erf_towers::FrameTower*> frames(m_heated.size(), nullptr);
     std::size_t q0 = 0;
-    for (std::size_t h = 0; h < m_heated.size(); ++h) {
-        frames[h] = frame_tower(m_heated[h]);
-        const std::vector<double>& pts = m_member_points[h];
-        const std::size_t nm = pts.size() / 9;
-        const std::vector<double> E = src.empty() ? std::vector<double>(3 * nm, 0.0)
-            : erf_conductors::fire_irradiance(pts, m_member_axes[h], src, m_thermal->settings().radiative_fraction,
-                                              m_thermal->settings().cutoff_radius, r_min2, period);
-        Tm[h].assign(nm, 0.0);
-        Em[h].assign(nm, 0.0);
-        for (std::size_t m = 0; m < nm; ++m) {
-            for (std::size_t k = 0; k < 3; ++k) {
-                Tm[h][m] += gw[k] * T_pts[q0 + 3 * m + k];
-                Em[h][m] += gw[k] * E[3 * m + k];
+    std::vector<std::vector<double>> Tm, Em;
+    std::vector<erf_towers::FrameTower*> frames;
+    auto members = [&] (const std::vector<std::size_t>& towers, const std::vector<std::vector<double>>& points,
+                        const std::vector<std::vector<double>>& axes) {
+        Tm.assign(towers.size(), {});
+        Em.assign(towers.size(), {});
+        frames.assign(towers.size(), nullptr);
+        for (std::size_t h = 0; h < towers.size(); ++h) {
+            frames[h] = frame_tower(towers[h]);
+            const std::vector<double>& pts = points[h];
+            const std::size_t nm = pts.size() / 9;
+            const std::vector<double> E = src.empty() ? std::vector<double>(3 * nm, 0.0)
+                : erf_conductors::fire_irradiance(pts, axes[h], src, m_thermal->settings().radiative_fraction,
+                                                  m_thermal->settings().cutoff_radius, r_min2, period);
+            Tm[h].assign(nm, 0.0);
+            Em[h].assign(nm, 0.0);
+            for (std::size_t m = 0; m < nm; ++m) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    Tm[h][m] += gw[k] * T_pts[q0 + 3 * m + k];
+                    Em[h][m] += gw[k] * E[3 * m + k];
+                }
             }
+            q0 += 3 * nm;
         }
-        q0 += 3 * nm;
-    }
-    m_tower_thermal->advance(time, dt, frames, Tm, Em, write_row);
+    };
+    // the steel towers' points come first in T_pts, then the concrete poles'
+    members(m_heated, m_member_points, m_member_axes);
+    if (m_tower_thermal) { m_tower_thermal->advance(time, dt, frames, Tm, Em, write_row); }
+    members(m_concrete, m_concrete_points, m_concrete_axes);
+    if (m_concrete_heat) { m_concrete_heat->advance(time, dt, frames, Tm, Em, write_row); }
 }
 
 void
@@ -4069,11 +4200,11 @@ std::string restart_mismatch (bool saved_tower_motion, bool towers_move, double 
 {
     if (towers_move && !saved_tower_motion) {
         return "it holds no tower sway, but a tower type of conductors.tower_types moves (a frequency, frame_file, "
-               "frame_panels or structure = pole, wood_pole or wood_h_frame); the tower types must match the run being restarted";
+               "frame_panels or structure = pole, concrete_pole, wood_pole or wood_h_frame); the tower types must match the run being restarted";
     }
     if (saved_tower_motion && !towers_move) {
         return "it holds tower sway, but no tower type of conductors.tower_types moves (a frequency, frame_file, "
-               "frame_panels or structure = pole, wood_pole or wood_h_frame); the tower types must match the run being restarted";
+               "frame_panels or structure = pole, concrete_pole, wood_pole or wood_h_frame); the tower types must match the run being restarted";
     }
     if (std::isfinite(saved_offset) && std::abs(saved_offset - surface_offset) > 1.0e-12 * std::max(1.0, std::abs(surface_offset))) {
         return "conductors.surface_offset (" + std::to_string(surface_offset) + " m) differs from the checkpoint's (" +
@@ -4093,7 +4224,8 @@ std::string tower_frame_mismatch (const std::string& type_name, const std::array
        << " m, stiffness sum " << now[2] << ") is not the one the checkpoint was written for (" << saved[0] << " kg, " << saved[1] << " m, " << saved[2] << "); the saved motion "
           "belongs to that frame, so a restart must keep conductors." << type_name << ".structure and the dimensions the frame "
           "is made from (base_width, top_width, the wall or timbers, arm_length, peak, segments, pole_spacing, x_brace, "
-          "brace_timber, the densities and moduli, or the frame's file)";
+          "brace_timber, the densities and moduli, or the frame's file), its steel_temperature, and the places where lines hang "
+          "between an H-frame's poles";
     return os.str();
 }
 

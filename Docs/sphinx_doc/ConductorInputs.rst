@@ -25,7 +25,8 @@ tower types, named in ``conductors.tower_types`` with blocks
 ``conductors.<type>.*``, make a line's towers lattice towers loaded by the
 wind, which bend under their loads when the type has a ``frequency`` or a frame
 (``frame_file`` or ``frame_panels``), or with ``structure = pole`` tubular steel
-poles and with ``structure = wood_pole`` wood poles on one foundation, or with
+poles, with ``structure = concrete_pole`` prestressed concrete poles and with
+``structure = wood_pole`` wood poles on one foundation, or with
 ``structure = wood_h_frame`` two wood poles under one cross-arm, which always
 bend as a frame.
 
@@ -211,10 +212,10 @@ other types these must be set.
 | **conductors.<line>.tower_type**                          | the suspension towers of the line are towers of this     | one of the tower     | none                     |
 |                                                           | type, loaded by the wind on their members and by the     | types; needs towers  |                          |
 |                                                           | line: lattice towers on four footings or, with structure |                      |                          |
-|                                                           | = pole or wood_pole, tubular steel poles or wood poles   |                      |                          |
-|                                                           | on one foundation, or with structure = wood_h_frame two  |                      |                          |
-|                                                           | wood poles under one cross-arm (towers.dat); none: the   |                      |                          |
-|                                                           | towers are points                                        |                      |                          |
+|                                                           | = pole, concrete_pole or wood_pole, tubular steel,       |                      |                          |
+|                                                           | prestressed concrete or wood poles on one foundation, or |                      |                          |
+|                                                           | with structure = wood_h_frame two wood poles under one   |                      |                          |
+|                                                           | cross-arm (towers.dat); none: the towers are points      |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.share_towers**                        | the line hangs from the towers of this line (which has   | a line of            | none: its own towers     |
 |                                                           | the tower_type), each at its own towers point on them: a | conductors.lines     |                          |
@@ -489,19 +490,24 @@ other types these must be set.
 |                                                           | char_rate while its irradiance is at least               | char_onset_flux on   |                          |
 |                                                           | char_onset_flux, and the frame is rebuilt on the         | every wood pole's    |                          |
 |                                                           | sections left (wood_char.dat; theory: Wood poles, Wood   | type                 |                          |
-|                                                           | H-frames)                                                |                      |                          |
+|                                                           | H-frames). A concrete pole's shaft members heat through  |                      |                          |
+|                                                           | their walls and can spall, and its steel cross-arm is    |                      |                          |
+|                                                           | heated as steel (concrete_heat.dat; theory: Concrete     |                      |                          |
+|                                                           | poles)                                                   |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.tower_emissivity**                   | the steel's emissivity, also its absorptivity of the     | Real in (0, 1]       | 0.7                      |
 |                                                           | fire's radiation                                         |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.tower_convection**                   | the convection coefficient between the members and the   | Real in [0, 200]     | 25                       |
-|                                                           | air (W/(m^2 K))                                          |                      |                          |
+|                                                           | air (W/(m^2 K)); a concrete pole's too                   |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.tower_reduction_tolerance**          | rebuild a tower's frame when any member's k_y or k_E (EN | Real in (0, 0.2]     | 0.01                     |
 |                                                           | 1993-1-2 Table 3.1) has moved by more than this fraction |                      |                          |
 |                                                           | of the larger of its two values from the frame's; a wood |                      |                          |
 |                                                           | pole's, when a member's bending stiffness has moved by   |                      |                          |
-|                                                           | more than this fraction of the frame's                   |                      |                          |
+|                                                           | more than this fraction of the frame's. A concrete       |                      |                          |
+|                                                           | pole's frame is rebuilt when a member spalls, whatever   |                      |                          |
+|                                                           | this is                                                  |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.ground_contact**                             | the terrain holds the lines up: each line's MoorDyn      | true or false;       | false                    |
 |                                                           | system takes the anchor level's terrain under it, raised | MoorDyn's internal   |                          |
@@ -579,35 +585,46 @@ other types these must be set.
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.tower_types**                                | names of the tower types the lines' towers can be        | Strings (not the     | none                     |
 |                                                           | (lattice towers, tubular steel poles with structure =    | name of a line or    |                          |
-|                                                           | pole, wood poles with structure = wood_pole, or wood     | transformer)         |                          |
-|                                                           | H-frames with structure = wood_h_frame), each with its   |                      |                          |
-|                                                           | own block; needs conductors.lines                        |                      |                          |
+|                                                           | pole, prestressed concrete poles with structure =        | transformer)         |                          |
+|                                                           | concrete_pole, wood poles with structure = wood_pole, or |                      |                          |
+|                                                           | wood H-frames with structure = wood_h_frame), each with  |                      |                          |
+|                                                           | its own block; needs conductors.lines                    |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.structure**                           | what the tower is. lattice: a four-legged lattice tower. | lattice, pole,       | lattice                  |
-|                                                           | pole: a tubular steel pole on one foundation, which      | wood_pole or         |                          |
-|                                                           | bends as a frame ERF generates from base_width,          | wood_h_frame         |                          |
-|                                                           | top_width, pole_wall, pole_sides, arm_tube, arm_length,  |                      |                          |
+|                                                           | pole: a tubular steel pole on one foundation, which      | concrete_pole,       |                          |
+|                                                           | bends as a frame ERF generates from base_width,          | wood_pole or         |                          |
+|                                                           | top_width, pole_wall, pole_sides, arm_tube, arm_length,  | wood_h_frame         |                          |
 |                                                           | peak and segments; its members are checked in bending by |                      |                          |
-|                                                           | ASCE/SEI 48-19 (theory: Tubular steel poles). wood_pole: |                      |                          |
-|                                                           | a solid round wood pole with a rectangular timber cross- |                      |                          |
-|                                                           | arm on one foundation, whose frame ERF generates from    |                      |                          |
-|                                                           | base_width, top_width, arm_timber, arm_length, peak,     |                      |                          |
-|                                                           | segments and the wood_* keys; its members are checked on |                      |                          |
-|                                                           | their bending strength, and a fire chars them with       |                      |                          |
-|                                                           | conductors.thermal.towers (theory: Wood poles).          |                      |                          |
-|                                                           | wood_h_frame: two such wood poles pole_spacing apart     |                      |                          |
-|                                                           | under one timber cross-arm bolted beside their tops,     |                      |                          |
-|                                                           | each on its own foundation, with an optional X-brace     |                      |                          |
-|                                                           | between them (x_brace, brace_timber, brace_capacity;     |                      |                          |
-|                                                           | theory: Wood H-frames); it takes the wood pole's keys,   |                      |                          |
-|                                                           | and allowable_uplift and allowable_compression for each  |                      |                          |
-|                                                           | pole's foundation. A pole of either kind takes none of   |                      |                          |
-|                                                           | solidity, arm_depth, leg_spacing, allowable_uplift,      |                      |                          |
-|                                                           | allowable_compression, frequency, weight, the foundation |                      |                          |
-|                                                           | stiffnesses, frame_file, member_file, frame_panels,      |                      |                          |
-|                                                           | leg_angle, brace_angle, bracing, angle_principal_axes,   |                      |                          |
+|                                                           | ASCE/SEI 48-19 (theory: Tubular steel poles).            |                      |                          |
+|                                                           | concrete_pole: a hollow round prestressed concrete pole  |                      |                          |
+|                                                           | with a round steel cross-arm on one foundation, whose    |                      |                          |
+|                                                           | frame ERF generates from base_width, top_width,          |                      |                          |
+|                                                           | concrete_wall, arm_tube, arm_length, peak, segments and  |                      |                          |
+|                                                           | the concrete_* and strand_* keys; its members are        |                      |                          |
+|                                                           | checked on their ultimate moment, and a fire heats and   |                      |                          |
+|                                                           | can spall them with conductors.thermal.towers (theory:   |                      |                          |
+|                                                           | Concrete poles). wood_pole: a solid round wood pole with |                      |                          |
+|                                                           | a rectangular timber cross-arm on one foundation, whose  |                      |                          |
+|                                                           | frame ERF generates from base_width, top_width,          |                      |                          |
+|                                                           | arm_timber, arm_length, peak, segments and the wood_*    |                      |                          |
+|                                                           | keys; its members are checked on their bending strength, |                      |                          |
+|                                                           | and a fire chars them with conductors.thermal.towers     |                      |                          |
+|                                                           | (theory: Wood poles). wood_h_frame: two such wood poles  |                      |                          |
+|                                                           | pole_spacing apart under one timber cross-arm bolted     |                      |                          |
+|                                                           | beside their tops, each on its own foundation, with an   |                      |                          |
+|                                                           | optional X-brace between them (x_brace, brace_timber,    |                      |                          |
+|                                                           | brace_capacity; theory: Wood H-frames); it takes the     |                      |                          |
+|                                                           | wood pole's keys, and allowable_uplift and               |                      |                          |
+|                                                           | allowable_compression for each pole's foundation. A pole |                      |                          |
+|                                                           | of any kind takes none of solidity, arm_depth,           |                      |                          |
+|                                                           | leg_spacing, allowable_uplift, allowable_compression,    |                      |                          |
+|                                                           | frequency, weight, the foundation stiffnesses,           |                      |                          |
+|                                                           | frame_file, member_file, frame_panels, leg_angle,        |                      |                          |
+|                                                           | brace_angle, bracing, angle_principal_axes,              |                      |                          |
 |                                                           | diagonal_wind_factor or arm_outside_shaft = false; a     |                      |                          |
-|                                                           | wood pole or H-frame also none of pole_wall, pole_sides, |                      |                          |
+|                                                           | concrete pole also none of pole_wall, pole_sides,        |                      |                          |
+|                                                           | pole_bend_radius and steel_temperature; a wood pole or   |                      |                          |
+|                                                           | H-frame also none of pole_wall, pole_sides,              |                      |                          |
 |                                                           | pole_bend_radius, arm_tube, yield_strength or            |                      |                          |
 |                                                           | steel_temperature                                        |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
@@ -679,14 +696,14 @@ other types these must be set.
 | **conductors.<type>.allowable_uplift**                    | a footing's pull-out capacity (N); of an H-frame, each   | Real >= 0 (0: not    | 0                        |
 |                                                           | pole's foundation: flagged in towers.dat above it, and   | checked); not given  |                          |
 |                                                           | the capacity of each tower's footing uplift after every  | with structure =     |                          |
-|                                                           | coupling step (capacities.csv, failures.dat; a capacity  | pole or wood_pole    |                          |
-|                                                           | for failure_stop and tower_failure)                      |                      |                          |
+|                                                           | coupling step (capacities.csv, failures.dat; a capacity  | pole, concrete_pole  |                          |
+|                                                           | for failure_stop and tower_failure)                      | or wood_pole         |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.allowable_compression**               | a footing's bearing capacity (N); of an H-frame, each    | Real >= 0 (0: not    | 0                        |
 |                                                           | pole's foundation: flagged above it, and the capacity of | checked); not given  |                          |
 |                                                           | each tower's footing compression after every coupling    | with structure =     |                          |
-|                                                           | step (capacities.csv, failures.dat; a capacity for       | pole or wood_pole    |                          |
-|                                                           | failure_stop and tower_failure)                          |                      |                          |
+|                                                           | step (capacities.csv, failures.dat; a capacity for       | pole, concrete_pole  |                          |
+|                                                           | failure_stop and tower_failure)                          | or wood_pole         |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.frequency**                           | the tower's first bending frequency on a rigid           | Real >= 0; > 0 needs | 0                        |
 |                                                           | foundation (Hz): the tower sways in that mode under its  | weight > 0; not with |                          |
@@ -697,11 +714,11 @@ other types these must be set.
 | **conductors.<type>.damping_ratio**                       | the structural damping ratio (-, fraction of critical):  | Real in [0, 1); > 0  | 0.02                     |
 |                                                           | of the one mode with frequency; with frame_file,         | with frame_file,     |                          |
 |                                                           | frame_panels or a structure other than lattice (a steel  | frame_panels or a    |                          |
-|                                                           | pole, a wood pole or a wood H-frame), the frame's        | structure other than |                          |
-|                                                           | Rayleigh damping at its first natural frequency and at   | lattice; needs one   |                          |
-|                                                           | ten times it. On a tower that stands still it stops the  | of them or frequency |                          |
-|                                                           | run, or with frequency = 0 given is ignored with a       |                      |                          |
-|                                                           | warning                                                  |                      |                          |
+|                                                           | pole, a concrete pole, a wood pole or a wood H-frame),   | structure other than |                          |
+|                                                           | the frame's Rayleigh damping at its first natural        | lattice; needs one   |                          |
+|                                                           | frequency and at ten times it. On a tower that stands    | of them or frequency |                          |
+|                                                           | still it stops the run, or with frequency = 0 given is   |                      |                          |
+|                                                           | ignored with a warning                                   |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.foundation_rotational_stiffness**     | the footing's resistance to tilting (N m/rad); on a      | Real >= 0 (0:        | 0                        |
 |                                                           | tower that stands still as damping_ratio                 | rigid); > 0 needs    |                          |
@@ -757,9 +774,10 @@ other types these must be set.
 |                                                           | single (one diagonal, alternating from panel to panel)   |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.yield_strength**                      | the yield strength of the generated frame's or pole's    | Real >= 0 (0:        | 3.45e8                   |
-|                                                           | steel (Pa)                                               | 3.45e8); needs       |                          |
+|                                                           | steel, or of a concrete pole's cross-arm (Pa)            | 3.45e8); needs       |                          |
 |                                                           |                                                          | frame_panels or      |                          |
-|                                                           |                                                          | structure = pole     |                          |
+|                                                           |                                                          | structure = pole or  |                          |
+|                                                           |                                                          | concrete_pole        |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.angle_principal_axes**                | turn each generated angle (MSpin) so that its axis of    | Boolean; only with   | true                     |
 |                                                           | symmetry, its major principal axis, lies as on a tower:  | frame_panels         |                          |
@@ -800,20 +818,21 @@ other types these must be set.
 |                                                           | (sharp corners) gives the widest flat and the lowest     | round shaft; needs   |                          |
 |                                                           | permitted stress                                         | structure = pole     |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
-| **conductors.<type>.arm_tube**                            | a pole's cross-arm: a round tube's outside diameter and  | 2 Reals > 0:         | must be set (pole)       |
-|                                                           | wall thickness (m). It runs arm_length from tip to tip   | diameter <=          |                          |
-|                                                           | through the shaft at the cross-arm's height and carries  | top_width, wall      |                          |
-|                                                           | drag on its parts outside the shaft (shape factor 1.0)   | under a quarter of   |                          |
-|                                                           |                                                          | the diameter, D/t <= |                          |
+| **conductors.<type>.arm_tube**                            | a steel or concrete pole's steel cross-arm: a round      | 2 Reals > 0:         | must be set (pole)       |
+|                                                           | tube's outside diameter and wall thickness (m). It runs  | diameter <=          |                          |
+|                                                           | arm_length from tip to tip through the shaft at the      | top_width, wall      |                          |
+|                                                           | cross-arm's height and carries drag on its parts outside | under a quarter of   |                          |
+|                                                           | the shaft (shape factor 1.0)                             | the diameter, D/t <= |                          |
 |                                                           |                                                          | 0.414 E/Fy; needs    |                          |
-|                                                           |                                                          | structure = pole     |                          |
+|                                                           |                                                          | structure = pole or  |                          |
+|                                                           |                                                          | concrete_pole        |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.allowable_overturning**               | the overturning moment a pole's one foundation can hold  | Real >= 0 (0: not    | 0                        |
 |                                                           | (N m); of an H-frame, the moment at the base of each     | checked); needs      |                          |
 |                                                           | pole, the larger of the two being the demand: flagged in | structure = pole,    |                          |
-|                                                           | towers.dat above it, and the capacity of the tower's     | wood_pole or         |                          |
-|                                                           | footing_overturning component after every coupling step  | wood_h_frame         |                          |
-|                                                           | (capacities.csv, failures.dat; a capacity for            |                      |                          |
+|                                                           | towers.dat above it, and the capacity of the tower's     | concrete_pole,       |                          |
+|                                                           | footing_overturning component after every coupling step  | wood_pole or         |                          |
+|                                                           | (capacities.csv, failures.dat; a capacity for            | wood_h_frame         |                          |
 |                                                           | failure_stop and tower_failure)                          |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.wood_strength**                       | a wood pole's or H-frame's bending strength, the modulus | Real > 0; needs      | must be set (wood pole,  |
@@ -907,6 +926,71 @@ other types these must be set.
 |                                                           | linearly to its depth (s); 0: the whole layer as soon as | needs structure =    |                          |
 |                                                           | a member has charred, a step in the frame's stiffness    | wood_pole or         |                          |
 |                                                           |                                                          | wood_h_frame         |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.concrete_strength**                   | a concrete pole's 28-day compressive strength f'c (Pa;   | Real in [2e7,        | must be set              |
+|                                                           | spun poles have 5.5e7 or more, 8000 psi)                 | 1.5e8]; needs        |                          |
+|                                                           |                                                          | structure =          |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.concrete_modulus**                    | the concrete's modulus of elasticity (Pa), for the       | Real in [1e10,       | must be set              |
+|                                                           | frame's stiffness and the strands' strain                | 1e11]; needs         |                          |
+|                                                           |                                                          | structure =          |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.concrete_density**                    | the density of the concrete with its reinforcement       | Real in [1500,       | 2400                     |
+|                                                           | (kg/m^3)                                                 | 3500]; needs         |                          |
+|                                                           |                                                          | structure =          |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.concrete_wall**                       | the wall thickness of the hollow shaft at the ground and | 1 or 2 Reals > 0,    | must be set              |
+|                                                           | at the cross-arm (m), linear between them; one value is  | each under half the  |                          |
+|                                                           | both                                                     | diameter there;      |                          |
+|                                                           |                                                          | needs structure =    |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.strand_count**                        | the prestressing strands, equally spaced around the wall | Integer in [4, 200]; | must be set              |
+|                                                           | and all of the same length                               | needs structure =    |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.strand_area**                         | one strand's steel area (m^2; 9.87e-5 for a half-inch    | Real in [1e-6,       | must be set              |
+|                                                           | strand)                                                  | 1e-3]; needs         |                          |
+|                                                           |                                                          | structure =          |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.strand_strength**                     | the strands' breaking stress f_pu (Pa; 1.862e9 for 270   | Real in [1e9,        | must be set              |
+|                                                           | ksi strand)                                              | 2.5e9]; needs        |                          |
+|                                                           |                                                          | structure =          |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.strand_prestress**                    | the strands' effective stress after all losses (Pa)      | Real > 0, at most    | must be set              |
+|                                                           |                                                          | 0.8 strand_strength; |                          |
+|                                                           |                                                          | needs structure =    |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.strand_depth**                        | from the shaft's outer face to the strands' centres (m): | Real > 0, under the  | must be set              |
+|                                                           | the concrete cover plus half a strand                    | thinnest wall; needs |                          |
+|                                                           |                                                          | structure =          |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.concrete_emissivity**                 | the emissivity of the concrete's surface, also its       | Real in (0, 1];      | 0.8                      |
+|                                                           | absorptivity of the fire's radiation (NIST TN 1681:      | needs structure =    |                          |
+|                                                           | 0.8). Used with conductors.thermal.towers                | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.concrete_cells**                      | the rings each shaft member's wall is split into for its | Integer in [10,      | 40                       |
+|                                                           | temperatures. Used with conductors.thermal.towers; a     | 200]; needs          |                          |
+|                                                           | restart must keep it                                     | structure =          |                          |
+|                                                           |                                                          | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.spall_depth**                         | the depth of concrete that falls off a member, all       | Real in [0, 0.8      | 0                        |
+|                                                           | around and once, when its outer face first reaches       | times the thinnest   |                          |
+|                                                           | spall_temperature (m); 0: nothing spalls. No source      | wall]; needs         |                          |
+|                                                           | gives it for a pole under a wildfire: vary it. Used with | structure =          |                          |
+|                                                           | conductors.thermal.towers; a restart must keep it        | concrete_pole        |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<type>.spall_temperature**                   | the temperature of the outer face at which spall_depth   | Real in [100, 1000]; | must be set with         |
+|                                                           | falls off (C). The 220 to 280 C that NIST TN 1681        | needed with          | spall_depth              |
+|                                                           | reports are at the depth that spalls; the face gets      | spall_depth > 0 and  |                          |
+|                                                           | there much sooner                                        | refused without it   |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<type>.epsilon**                             | width of the Gaussian that spreads the drag of this      | Real > 0             | conductors.epsilon       |
 |                                                           | type's towers' drag nodes, in cells (dx); given without  |                      |                          |
