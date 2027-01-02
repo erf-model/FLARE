@@ -845,8 +845,8 @@ struct FireParams
         // rad_fraction of its release as ground point sources onto the
         // cells within rad_radius_m, where it adds to the heat-load
         // accumulator; that is how it loads its neighbours. Off by default.
-        // Every default here is a placeholder, not a value from a source:
-        // set each one for the structures of the case.
+        // Every default here but flame_dHc_J_kg is a placeholder, not a value
+        // from a source: set each one for the structures of the case.
         struct IgnitionParams {
             bool        enable             = false;
             amrex::Real heat_load_J_m2     = 6.0e6;   ///< Band heat load at ignition [J/m2]; <= 0 off
@@ -859,6 +859,11 @@ struct FireParams
             amrex::Real decay_fraction     = 0.5;     ///< Share of fuel_load_J_m2 the linear decay releases, [0, 1) (placeholder)
             amrex::Real rad_fraction = 0.3;     ///< Share of the release radiated onto the surroundings
             amrex::Real rad_radius_m = 100.0;   ///< Reach of the incident radiant flux [m]; <= 0 off
+            // The wind-blown flame of a burning structure heats the cells it
+            // covers (ERF_FlameContact.H).
+            bool        flame_contact           = false;
+            amrex::Real flame_flux_W_m2         = 5.0e4;  ///< Heat flux inside a flame [W/m2] (placeholder)
+            amrex::Real flame_dHc_J_kg = 1.5e7;  ///< Turns the release into the mass flux of the flame length [J/kg]
         } ignition;
     } structures;
 
@@ -1891,6 +1896,9 @@ struct FireParams
            pp.query("structures.ignition.decay_fraction",     st_ig.decay_fraction);
            pp.query("structures.ignition.rad_fraction", st_ig.rad_fraction);
            pp.query("structures.ignition.rad_radius_m", st_ig.rad_radius_m);
+           pp.query("structures.ignition.flame_contact",           st_ig.flame_contact);
+           pp.query("structures.ignition.flame_flux_W_m2",         st_ig.flame_flux_W_m2);
+           pp.query("structures.ignition.flame_dHc_J_kg", st_ig.flame_dHc_J_kg);
        }
        pp.queryarr("fuel_map.nonburnable_codes", fuel_map.nonburnable_codes);
        pp.query("fuel_map.fuel_set",       fuel_map.fuel_set);
@@ -2020,7 +2028,10 @@ struct FireParams
                   "structures.ignition.peak_flux_W_m2", "structures.ignition.fuel_load_J_m2",
                   "structures.ignition.growth_time_s", "structures.ignition.decay_fraction",
                   "structures.ignition.rad_fraction",
-                  "structures.ignition.rad_radius_m"});
+                  "structures.ignition.rad_radius_m", "structures.ignition.flame_contact",
+                  "structures.ignition.flame_flux_W_m2", "structures.ignition.flame_dHc_J_kg"});
+       keys_need("structures.ignition.flame_contact", structures.ignition.flame_contact,
+                 {"structures.ignition.flame_flux_W_m2", "structures.ignition.flame_dHc_J_kg"});
        if (heat_open_fraction && !structures.enable) {
            amrex::Abort("erf.fire.heat_open_fraction needs erf.fire.structures.enable");
        }
@@ -2066,6 +2077,18 @@ struct FireParams
            }
            if (st_ig.rad_radius_m < 0.0) {
                amrex::Abort("erf.fire.structures.ignition.rad_radius_m must be >= 0");
+           }
+           if (st_ig.flame_contact) {
+               if (!(st_ig.heat_load_J_m2 > 0.0)) {
+                   amrex::Abort("erf.fire.structures.ignition.flame_contact needs heat_load_J_m2 > 0 "
+                                "(a flame ignites a structure through its heat load)");
+               }
+               if (!(st_ig.flame_flux_W_m2 > 0.0 && st_ig.flame_flux_W_m2 <= 3.0e5)) {
+                   amrex::Abort("erf.fire.structures.ignition.flame_flux_W_m2 must be in (0, 3e5] W/m2");
+               }
+               if (!(st_ig.flame_dHc_J_kg >= 5.0e6 && st_ig.flame_dHc_J_kg <= 5.0e7)) {
+                   amrex::Abort("erf.fire.structures.ignition.flame_dHc_J_kg must be in [5e6, 5e7] J/kg");
+               }
            }
        }
 

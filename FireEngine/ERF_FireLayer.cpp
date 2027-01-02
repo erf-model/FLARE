@@ -1683,7 +1683,8 @@ void FireLayer::advance(const FireForcing& forcing)
     // their equivalent intensity is handed to the spotting launch below, and
     // their radiant fraction becomes the incident flux on the cells around them.
     if (m_struct_ign) {
-        m_struct_ign->apply_heat_sources(m_current_time, *fire_heat_flux, *fire_structure_id);
+        m_struct_ign->apply_heat_sources(m_current_time, *fire_heat_flux, *fire_structure_id,
+                                         fire_wind_ref.get());
     }
 
     // Exposure accumulators: heat load integrates the flux over the
@@ -3194,7 +3195,8 @@ void FireLayer::report_exposure()
     std::vector<amrex::Real> foot(N + 1, 0.0), sx(N + 1, 0.0), sy(N + 1, 0.0),
         hmax(N + 1, 0.0), wall(N + 1, 0.0), wall_burned(N + 1, 0.0),
         tfirst(N + 1, 1.0e30), tlast(N + 1, -1.0), imax(N + 1, 0.0),
-        hl_sum(N + 1, 0.0), hl_max(N + 1, 0.0), emb(N + 1, 0.0), rad_max(N + 1, 0.0);
+        hl_sum(N + 1, 0.0), hl_max(N + 1, 0.0), emb(N + 1, 0.0), rad_max(N + 1, 0.0),
+        foot_hl(N + 1, 0.0), foot_rad(N + 1, 0.0);
     const amrex::MultiFab* rad = m_struct_ign ? m_struct_ign->rad_flux() : nullptr;
 
     for (amrex::MFIter mfi(*fire_structure_id); mfi.isValid(); ++mfi) {
@@ -3220,6 +3222,8 @@ void FireLayer::report_exposure()
                 sy[sid]   += prob_lo[1] + (j + 0.5_rt) * dx[1];
                 hmax[sid]  = std::max(hmax[sid], hh(i, j, 0));
                 emb[sid]  += em(i, j, 0);
+                foot_hl[sid] = std::max(foot_hl[sid], hl(i, j, 0));
+                if (rad) { foot_rad[sid] = std::max(foot_rad[sid], rf(i, j, 0)); }
                 return;
             }
             if (mk(i, j, 0) > 0.5_rt) { return; }   // street or firebreak: not a wall cell
@@ -3264,6 +3268,8 @@ void FireLayer::report_exposure()
     amrex::ParallelDescriptor::ReduceRealMax(hl_max.data(),      N + 1);
     amrex::ParallelDescriptor::ReduceRealSum(emb.data(),         N + 1);
     amrex::ParallelDescriptor::ReduceRealMax(rad_max.data(),     N + 1);
+    amrex::ParallelDescriptor::ReduceRealMax(foot_hl.data(),     N + 1);
+    amrex::ParallelDescriptor::ReduceRealMax(foot_rad.data(),    N + 1);
 
     if (!amrex::ParallelDescriptor::IOProcessor()) { return; }
 
@@ -3283,6 +3289,9 @@ void FireLayer::report_exposure()
         // readers of the plain exposure CSV keep working.
         if (m_struct_ign) {
             csv << ",state,t_ignition_s,cause,structure_flux_Wm2,incident_flux_max_Wm2";
+            if (m_params.structures.ignition.flame_contact) {
+                csv << ",footprint_heat_load_MJm2,footprint_flux_Wm2";
+            }
         }
         csv << "\n";
     }
@@ -3313,6 +3322,9 @@ void FireLayer::report_exposure()
                 << "," << erf_structure_ignition::cause_name(m_struct_ign->cause_of(s))
                 << "," << m_struct_ign->flux_of(s, m_current_time)
                 << "," << rad_max[s];
+            if (m_params.structures.ignition.flame_contact) {
+                csv << "," << foot_hl[s] * 1.0e-6 << "," << foot_rad[s];
+            }
         }
         csv << "\n";
         if (burned) {

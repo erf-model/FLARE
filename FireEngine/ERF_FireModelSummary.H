@@ -289,6 +289,9 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
     if (fp.structures.enable) {
         add("  wind through open columns", "structures.wind_open_columns", on_off(fp.structures.wind_open_columns));
         add("  structure ignition", "structures.ignition.enable", on_off(fp.structures.ignition.enable));
+        if (fp.structures.ignition.enable) {
+            add("  structure flame contact", "structures.ignition.flame_contact", on_off(fp.structures.ignition.flame_contact));
+        }
     }
     add("Suppression", "suppression.enable", on_off(fp.suppression.enable));
     return L;

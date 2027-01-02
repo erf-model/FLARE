@@ -41,6 +41,12 @@ StructureIgnition::StructureIgnition (const FireGrid& fg,
             << m_curve.t_plateau << " s, decay " << m_curve.t_decay << " s (" << m_curve.duration()
             << " s in all); radiant fraction " << m_p.rad_fraction << " within "
             << m_p.rad_radius_m << " m\n";
+    if (m_p.flame_contact) {
+        m_flame = std::make_unique<FlameContact>(m_p.flame_dHc_J_kg, m_p.flame_flux_W_m2);
+        Print() << "[FIRE] Structure ignition: flame contact on, " << m_p.flame_flux_W_m2 * 1.0e-3
+                << " kW/m2 inside a flame, heat of combustion "
+                << m_p.flame_dHc_J_kg * 1.0e-6 << " MJ/kg\n";
+    }
 }
 
 Real StructureIgnition::flux_of (int s, Real time) const
@@ -136,7 +142,8 @@ void StructureIgnition::restore_from_field (const MultiFab& structure_id)
             << n_burned_out() << " burned out of " << m_n << "\n";
 }
 
-void StructureIgnition::apply_heat_sources (Real time, MultiFab& heat_flux, const MultiFab& structure_id)
+void StructureIgnition::apply_heat_sources (Real time, MultiFab& heat_flux, const MultiFab& structure_id,
+                                            const MultiFab* wind)
 {
     // Per-structure release now, on the host, then onto the device by id.
     std::vector<Real> h_q(m_n + 1, 0.0_rt);
@@ -171,15 +178,41 @@ void StructureIgnition::apply_heat_sources (Real time, MultiFab& heat_flux, cons
             li(i, j, k)  = qs * to_kW_m;
         });
     }
-    // The kernels above read d_q, which is freed on either early return below
+    // The kernels above read d_q, which is freed on return
     // (ParallelFor is asynchronous; the device vector's destructor is not).
     Gpu::streamSynchronize();
 
+    if (m_p.rad_radius_m > 0.0_rt && m_p.rad_fraction > 0.0_rt) { add_radiation(h_q); }
+
+    if (m_flame) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(wind, "flame_contact needs the wind on the fire grid");
+        std::vector<Real> u, v;
+        // the open ground within two atmospheric cells of the footprint
+        FlameContact::surrounding_wind(*wind, structure_id, h_q, m_foot_i, m_foot_j,
+                                       m_fg.geom.Domain(), 2 * m_fg.C, u, v);
+        m_flame->clear();
+        int n_burning = 0;
+        for (int s = 1; s <= m_n; ++s) {
+            if (h_q[s] <= 0.0_rt) { continue; }
+            ++n_burning;
+            m_flame->add_flame(s, h_q[s], u[s], v[s], m_foot_i[s], m_foot_j[s], m_fg.geom);
+        }
+        if (m_debug && n_burning > 0) {
+            Print() << "[FIRE STRUCTURE] flames of " << m_flame->count() << " of " << n_burning
+                    << " burning structures lean past the footprint; longest reach "
+                    << m_flame->longest_reach() << " m\n";
+        }
+        m_flame->lay_flux(*m_rad_flux, structure_id, m_fg.geom);
+    }
+}
+
+void StructureIgnition::add_radiation (const std::vector<Real>& h_q)
+{
     // Incident radiant flux: every burning footprint cell is a ground point
     // source of radiant power chi_r * q * dA, seen by the cells within the
     // cutoff radius. Sources are listed on the host (every rank knows every
     // footprint); each box takes only the sources whose reach touches it.
-    if (m_p.rad_radius_m <= 0.0_rt || m_p.rad_fraction <= 0.0_rt) { return; }
+    const Real dx      = m_fg.geom.CellSize(0);
     const Real dy      = m_fg.geom.CellSize(1);
     const Real dA      = dx * dy;
     const Real R       = m_p.rad_radius_m;
@@ -249,18 +282,24 @@ void StructureIgnition::update_state (Real time_new, Real dt,
     // Per-structure partial reductions on this rank: the largest heat load
     // and the largest current intensity in the wall band (the burnable cells
     // within m_ring of the footprint, as report_exposure() defines it), and
+    // with flame_contact also the heat load of the footprint itself, which a
+    // flame reaches when the yard around it is cleared and the band empty, and
     // the embers on the footprint. Cold band cells are skipped early. The
     // scan runs on the device with atomic per-structure maxima and sums (it
     // staged five fabs to the host and swept every fire cell serially until
     // 2026-10).
     std::vector<Real> hl_max(m_n + 1, 0.0_rt), ib_max(m_n + 1, 0.0_rt), emb(m_n + 1, 0.0_rt);
+    std::vector<Real> hl_foot(m_n + 1, 0.0_rt);
     {
         Gpu::DeviceVector<Real> d_hl(m_n + 1, 0.0_rt), d_ib(m_n + 1, 0.0_rt), d_emb(m_n + 1, 0.0_rt);
+        Gpu::DeviceVector<Real> d_hf(m_n + 1, 0.0_rt);
+        Real* p_hf  = d_hf.data();
         Real* p_hl  = d_hl.data();
         Real* p_ib  = d_ib.data();
         Real* p_emb = d_emb.data();
         const int ring = m_ring;
         const int nmax = m_n;
+        const bool load_on_footprint = m_p.flame_contact;
         for (MFIter mfi(structure_id); mfi.isValid(); ++mfi) {
             const Box& bx = mfi.validbox();
             auto const& id = structure_id.const_array(mfi);
@@ -271,7 +310,10 @@ void StructureIgnition::update_state (Real time_new, Real dt,
             ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int /*k*/) noexcept {
                 const int sid = static_cast<int>(id(i, j, 0) + 0.5_rt);
                 if (sid > 0) {
-                    if (sid <= nmax) { Gpu::Atomic::AddNoRet(&p_emb[sid], em(i, j, 0)); }
+                    if (sid <= nmax) {
+                        Gpu::Atomic::AddNoRet(&p_emb[sid], em(i, j, 0));
+                        if (load_on_footprint) { Gpu::Atomic::Max(&p_hf[sid], hl(i, j, 0)); }
+                    }
                     return;
                 }
                 if (mk(i, j, 0) > 0.5_rt) { return; }
@@ -298,10 +340,12 @@ void StructureIgnition::update_state (Real time_new, Real dt,
         Gpu::copy(Gpu::deviceToHost, d_hl.begin(),  d_hl.end(),  hl_max.begin());
         Gpu::copy(Gpu::deviceToHost, d_ib.begin(),  d_ib.end(),  ib_max.begin());
         Gpu::copy(Gpu::deviceToHost, d_emb.begin(), d_emb.end(), emb.begin());
+        Gpu::copy(Gpu::deviceToHost, d_hf.begin(),  d_hf.end(),  hl_foot.begin());
     }
     ParallelDescriptor::ReduceRealMax(hl_max.data(), m_n + 1);
     ParallelDescriptor::ReduceRealMax(ib_max.data(), m_n + 1);
     ParallelDescriptor::ReduceRealSum(emb.data(),    m_n + 1);
+    if (m_p.flame_contact) { ParallelDescriptor::ReduceRealMax(hl_foot.data(), m_n + 1); }
 
     // The same decision on every rank, from the same reduced numbers.
     bool changed = false;
@@ -320,7 +364,7 @@ void StructureIgnition::update_state (Real time_new, Real dt,
             m_h_t_above[s] += dt;
             changed = true;
         }
-        const int cause = ignition_cause(hl_max[s], m_p.heat_load_J_m2,
+        const int cause = ignition_cause(std::max(hl_max[s], hl_foot[s]), m_p.heat_load_J_m2,
                                          emb[s], m_p.ember_count,
                                          m_h_t_above[s], m_p.intensity_kW_m, m_p.residence_s);
         if (cause != None) {
@@ -332,7 +376,9 @@ void StructureIgnition::update_state (Real time_new, Real dt,
                     << " s cause=" << cause_name(cause)
                     << " heat_load_max_MJm2=" << hl_max[s] * 1.0e-6
                     << " embers=" << static_cast<long>(emb[s])
-                    << " time_above_intensity_s=" << m_h_t_above[s] << "\n";
+                    << " time_above_intensity_s=" << m_h_t_above[s];
+            if (m_p.flame_contact) { Print() << " footprint_heat_load_MJm2=" << hl_foot[s] * 1.0e-6; }
+            Print() << "\n";
         }
     }
     if (changed) { write_state_field(structure_id); }

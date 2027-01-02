@@ -7,9 +7,11 @@
 # off        inputs_off: the old path, exposure without ignition
 # on         inputs_on: ignition on, heat and ember criteria, with a checkpoint at step 20
 # radiation  inputs_radiation: no spotting, ember criterion off; B must ignite from A's radiation alone
+# flame      inputs_flame: no spotting, no radiation; B must ignite from A's flame alone
+# noflame    inputs_flame with flame_contact = false: B must not ignite
 # restart    inputs_on restarted from the step-20 checkpoint, into its own outputs
 #
-# The checker is then run on the three ignition cases, and once on the old
+# The checker is then run on the ignition cases, and once on the old
 # path, where it must fail (the old path has no ignition columns).
 
 set -u
@@ -34,12 +36,16 @@ if [ "${SKIP_RUN:-0}" != "1" ]; then
     must_run off       inputs_off
     must_run on        inputs_on erf.check_int=20 erf.check_file=chk_on
     must_run radiation inputs_radiation
+    must_run flame     inputs_flame
+    must_run noflame   inputs_flame erf.fire.structures.ignition.flame_contact=false \
+                       erf.fire.plot_file=plt_fire_noflame_ erf.fire.exposure.file=exposure_noflame.csv \
+                       erf.fire.fire_stats_csv_file=fire_stats_noflame.csv
     must_run restart   inputs_on erf.restart=chk_on00020 erf.fire.plot_file=plt_fire_restart_ \
                        erf.fire.exposure.file=exposure_restart.csv erf.fire.fire_stats_csv_file=fire_stats_restart.csv
 fi
 
 status=0
-$PY check_structure_ignition.py on radiation restart || status=1
+$PY check_structure_ignition.py on radiation flame noflame restart || status=1
 echo "== old path (ignition off): the ignition checks must fail"
 if $PY check_structure_ignition.py old > check_old.log 2>&1; then
     echo "  the checker passed on the old path: FAIL"
