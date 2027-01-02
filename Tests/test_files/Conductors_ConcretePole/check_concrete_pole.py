@@ -26,6 +26,7 @@ import sys
 G = 9.81                     # ERF's gravity
 SIGMA = 5.670374419e-8
 ES, CAP, CRUSH = 1.9719e11, 0.90, 0.003
+PSI = 6894.757293            # Pa
 # the strands' strength while hot, read from the hot-rolled and prestressing steel figure of NIST TN 1681 (Fig. 4.15): deg F, fraction
 STRAND = [(200, 1.0), (300, .983), (400, .94), (500, .865), (600, .76), (700, .64), (800, .50), (900, .375), (1000, .273),
           (1100, .185), (1200, .116), (1300, .069), (1400, .036)]
@@ -75,7 +76,6 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--dir", default=".")
     p.add_argument("--tower", default="S1_t1")
-    p.add_argument("--cold", action="store_true", help="no fire reaches the pole: only the cold checks")
     a = p.parse_args()
     bad = []
     base, top, walls, H, arm_length = 0.69088, 0.28448, (0.08763, 0.0635), 22.555, 3.0
@@ -176,6 +176,10 @@ def main():
     for i, r in enumerate(design[:n + 1]):
         for k in (0, 1):
             close(float(r[7 + k]), cold[i][k], 1e-3, "member %d's cold ultimate moment at end %d" % (i + 1, k + 1))
+            # cracking: 7.5 sqrt(f'c) in psi, plus the prestress over the whole section
+            D, t = shaft[i][k]
+            crack = 7.5 * math.sqrt(fc / PSI) * PSI + ns * As * fpe / area(D, t)
+            close(float(r[9 + k]), crack * inertia(D, t) / (0.5 * D), 1e-6, "member %d's cracking moment at end %d" % (i + 1, k + 1))
 
     # 2. the irradiance
     cells = [((i + 0.5) * 10.0, (j + 0.5) * 10.0) for j in range(100) for i in range(150)]

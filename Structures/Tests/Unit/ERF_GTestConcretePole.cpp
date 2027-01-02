@@ -4,28 +4,32 @@
 //
 // ConcreteChecks.TheMomentsAreThePCIGuides: the ultimate moments (times the guide's factor of 0.90) and the cracking
 //   moments of Example 1 in Appendix G of the PCI guide for prestressed concrete poles (PCI Journal 42(6), 1997) at
-//   twelve heights, within 8 % and 5 %. The guide does not give the strands' depth; 1.2 in is taken.
+//   twelve heights, within 9 % and 6 %. The guide does not give the strands' depth; 1.2 in is taken.
 // ConcreteChecks.AHeatedSectionIsTheStripSum: cold and with a spalled, unevenly heated wall, the ultimate moment is
 //   the one of an independent strip integration in Python.
 // ConcreteChecks.TheStrengthCurves: points of NIST TN 1681's Fig. 4.13 (equations) and Fig. 4.15 (read values), and the strands'
 //   strength after cooling against the mean losses Myers and Bailey (2009) measured.
 // ConcreteChecks.TheUtilisationAddsBendingAndAxialForce: M / M_n + N / N_n at each end's own strength; over the cracking
 //   moment the member is flagged; forces that are not finite give a utilisation that is not.
-// ConcretePoleFrame.ItIsAHollowCantilever: tip deflection, mass, members' roles and the refusals.
+// ConcretePoleFrame.ItIsAHollowCantilever: tip deflection, mass, members' roles, ultimate and cracking moments and the refusals.
 // ConcretePoleTower.ASpalledFrameIsSofterAndAsHeavy: set_reduction() takes the depth off the outer face.
 // ConcreteWall.ItFollowsTheReferenceSolution: 100 kW/m^2 for 120 s and cooling to 1200 s, against a fine-mesh BDF solution.
 // ConcreteWall.ItConservesHeat: the wall's heat content rises by what the face takes in.
 // ConcreteWall.ItSpallsOnce: at the trigger temperature the cover goes, the strands are bared, and nothing more falls.
 // ConcreteHeat.ItChecksTheHeatedPole: the class steps the walls and the cross-arm, hands the checks the heated strength,
-//   rebuilds the spalled frame, and comes back from a checkpoint to the bit.
+//   rebuilds the spalled frame, and comes back from a checkpoint to the bit; a damaged checkpoint is refused.
 // ConcreteHeat.TheStrandsRecoverInPart: bared strands are weakest while hot; cooled, they keep their peak's residual strength,
 //   the concrete stays as weak as at its peak, and a restart from the cooling gives the same.
 // ConcreteHeat.ASlimPoleDoesNotFailByCooling: the prestress the strands lost while hot does not come back.
+// ConcreteHeat.AShorterFireCanLeaveAWeakerPole: the strength left after 5 and 15 minutes of fire and cooling, against a separate
+//   Python calculation.
 // TowerType.AConcretePolesKeysAreChecked: every key out of range and every other structure's key.
 
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <string>
@@ -294,6 +298,8 @@ TEST(ConcretePoleFrame, ItIsAHollowCantilever)
         concrete_ends(d, below, above);
         const ConcreteSection mid{d.pole_diameter, d.pole_wall};
         mass += s.density * mid.area() * (m < 10 ? dz : 0.5);
+        EXPECT_NEAR(d.concrete_cracking, concrete_cracking_moment(s.material, below), 1e-6 * d.concrete_cracking);
+        EXPECT_NEAR(d.concrete_cracking_top, concrete_cracking_moment(s.material, above), 1e-6 * d.concrete_cracking);
         EXPECT_NEAR(d.concrete_moment, concrete_moment_capacity(s.material, below, ConcreteDamage()), 1e-6 * d.concrete_moment);
         EXPECT_NEAR(d.concrete_moment_top, concrete_moment_capacity(s.material, above, ConcreteDamage()), 1e-6 * d.concrete_moment);
         if (m < 10) {
@@ -541,6 +547,35 @@ TEST(ConcreteHeat, ItChecksTheHeatedPole)
     deeper.material.strand_depth = 0.035;
     ConcreteHeat moved({"c1"}, {deeper}, {*b.designs}, steel, dir);
     EXPECT_NE(erf_gtest::abort_message([&] { moved.restore(dir); }).find("a restart keeps them"), std::string::npos);
+    // a checkpoint whose parts do not fit together, or that holds what a run cannot write, stops the restart
+    EXPECT_EQ(back.mismatch(frames2), "");
+    FrameTower unspalled(tw, b.frame, g, b.designs, "whole", b.links);
+    EXPECT_NE(back.mismatch({&unspalled}).find("member 1 of concrete pole c1 has spalled in its wall but not in its frame"), std::string::npos);
+    ConcreteHeat cold({"c1"}, {h}, {*b.designs}, steel, dir);
+    EXPECT_NE(cold.mismatch(frames).find("spalled in its frame but not in its wall"), std::string::npos);
+    {
+        std::ifstream in(dir + "/concrete_heat");
+        const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        // the first pole's line ends with its number of rebuilds, and the first member's starts with two temperatures and the rings left
+        const std::size_t line2 = text.find('\n') + 1, line3 = text.find('\n', line2) + 1;
+        const std::size_t rebuilds = text.rfind(' ', line3 - 1) + 1;
+        const std::size_t rings = text.find(' ', text.find(' ', line3) + 1) + 1;
+        const std::size_t kept = ch.wall(0, 0).kept;
+        ASSERT_EQ(text.substr(rings, text.find(' ', rings) - rings), std::to_string(kept));
+        auto message = [&] (std::size_t at, std::size_t end, const std::string& with) {
+            const std::filesystem::path damaged = root / "damaged";
+            std::filesystem::create_directories(damaged);
+            { std::ofstream out(damaged / "concrete_heat"); out << text.substr(0, at) << with << text.substr(end); }
+            ConcreteHeat c({"c1"}, {h}, {*b.designs}, steel, dir);
+            return erf_gtest::abort_message([&] { c.restore(damaged.string()); });
+        };
+        const std::size_t rings_end = text.find(' ', rings);
+        EXPECT_NE(message(rings, rings_end, std::to_string(kept + 1)).find("neither the whole wall nor the wall under spall_depth"), std::string::npos);
+        EXPECT_NE(message(rings, rings_end, "0").find("neither the whole wall nor"), std::string::npos);
+        EXPECT_NE(message(rebuilds, line3 - 1, "-1").find("malformed"), std::string::npos);
+        EXPECT_NE(message(line3, text.find(' ', line3), "nan").find("malformed"), std::string::npos);
+        EXPECT_EQ(message(rings, rings_end, std::to_string(kept)), "") << "the file as written is read";
+    }
     ConcreteHeat renamed({"c2"}, {h}, {*b.designs}, steel, dir);
     EXPECT_NE(erf_gtest::abort_message([&] { renamed.restore(dir); }).find("does not match concrete pole c2"), std::string::npos);
     E[0][0] = std::numeric_limits<double>::quiet_NaN();
@@ -630,6 +665,32 @@ TEST(ConcreteHeat, ASlimPoleDoesNotFailByCooling)
     EXPECT_GT(least, 0.95 * end);
     EXPECT_GT(crush, 0.90 * squash);
     EXPECT_GT(concrete_moment_capacity(h.material, s, wall_damage(w)), 2.0 * end);
+}
+
+TEST(ConcreteHeat, AShorterFireCanLeaveAWeakerPole)
+{
+    // the limit TowerFrame.rst states, on the guide's section at the cross-arm under 100 kW/m^2, cooled for two hours: the strands keep
+    // their whole prestress until they yield, and only the longer fire gets there
+    const ConcreteSection s{0.28448, 0.0635};
+    ConcreteHeatSettings h;
+    h.material = si();
+    h.spall_depth = 0.025; h.spall_temperature = 250.0;
+    const double cold = concrete_moment_capacity(h.material, s, ConcreteDamage());
+    auto after = [&] (int fire_steps, double& peak) {
+        ConcreteWall w = make_wall(s, h);
+        w.start(20.0);
+        for (int n = 0; n < fire_steps; ++n) { wall_step(w, h, 25.0, 2.0, 20.0, 20.0, 1.0e5); }
+        for (int n = 0; n < 3600; ++n) { wall_step(w, h, 25.0, 2.0, 20.0, 20.0, 0.0); }
+        peak = w.strand_peak;
+        return concrete_moment_capacity(h.material, s, wall_damage(w)) / cold;
+    };
+    double peak5 = 0.0, peak15 = 0.0;
+    const double left5 = after(150, peak5), left15 = after(450, peak15);
+    // an explicit scheme on 0.5 mm rings and a strip sum in Python: 397 C and 0.338, 591 C and 0.468
+    EXPECT_NEAR(peak5, 397.3, 4.0);
+    EXPECT_NEAR(peak15, 590.6, 4.0);
+    EXPECT_NEAR(left5, 0.338, 0.004);
+    EXPECT_NEAR(left15, 0.468, 0.004);
 }
 
 TEST(TowerType, AConcretePolesKeysAreChecked)

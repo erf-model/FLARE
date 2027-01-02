@@ -844,6 +844,16 @@ capacity :math:`0.9 f_{pu} n_s A_s` with the factor :math:`k_s` of the time and 
   cooling from 100, 200, 300 and 450 °C, where the model takes 0.72, 0.72, 0.72 and 0.55.
 - Spalling happens once per member, at once and to one depth.
 - The heat that evaporating water takes up is left out, so the wall is somewhat hotter than a moist one.
+- A longer fire can leave a stronger pole after cooling. Up to the temperature at which the strands yield, the model keeps
+  the whole prestress, which uses up part of the weakened concrete's strength. A longer fire relieves it, and the
+  strands recover in part. Slim or highly prestressed sections show this, most of all once spalled. Example: the PCI
+  guide's pole at the cross-arm (284 mm outside diameter, 64 mm wall), 100 kW/m², 25 mm spalled at 250 °C and
+  :math:`h = 25` W/(m² K). After two hours of cooling 0.34 of the cold moment is left from a 5-minute fire (strands up
+  to 395 °C) and 0.47 from a 15-minute one (590 °C).
+- The least strength during a fire and its cooling shows this less, but it can still be lower for the shorter fire: under
+  200 kW/m² the same section falls to 0.32 in a 2-minute fire and to 0.36 in a 4-minute one. To assess a pole, run a
+  range of fire durations with the cooling included, and take the smallest ``moment_left_min`` over all rows of
+  ``concrete_heat.dat``. Each row has the least of the pole's members at that time only.
 - Thermal strains, the loss of prestress by heating other than by yielding, and the loss of bond between strand and
   concrete are not modelled.
 - The frame stays uncracked and its stiffness does not fall with temperature, only with
@@ -864,7 +874,8 @@ the dimensions, ``strand_depth``, ``concrete_cells`` and ``spall_depth``. The ot
 ``concrete_strength``, ``concrete_emissivity`` and ``spall_temperature`` are not in the checkpoint:
 the restart uses the inputs' values. A restart with
 ``conductors.thermal.towers = false`` from a checkpoint with a spalled member stops; from one
-without, it carries on at the cold strength, with a warning.
+without, it carries on at the cold strength, with a warning. A restart also stops when the walls and the frame in the
+checkpoint do not have the same members spalled.
 
 **Sources.** ASCE-PCI Committee on Concrete Poles (1997), Guide for the Design of
 Prestressed Concrete Poles, *PCI Journal* 42(6), 94-134 (Section 5.5, Appendix G).

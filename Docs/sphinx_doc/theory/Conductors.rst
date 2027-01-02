@@ -1353,7 +1353,8 @@ and existing logs are unchanged, and it writes ``capacities.csv`` and
    * - shaft member of a concrete pole (one per member)
      - utilisation times the strands' tension capacity,
        :math:`u\,(0.9 f_{pu} n_s A_s)` (:doc:`TowerFrame`, "Concrete poles")
-     - :math:`0.9 f_{pu} n_s A_s` at the strands' peak temperature
+     - :math:`0.9 k_s f_{pu} n_s A_s`, with the strands' strength factor :math:`k_s` from their
+       temperature at the time and their highest one (:doc:`TowerFrame`, "Concrete poles")
    * - member of a wood pole (one per member)
      - utilisation times the bending strength on the area left,
        :math:`u\,F_b A` (:doc:`TowerFrame`, "Wood poles")

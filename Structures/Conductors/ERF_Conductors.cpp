@@ -2846,7 +2846,11 @@ Conductors::restore (const std::string& dir)
             }
         }
         m_concrete_heat->restore(dir);
-        if (m_concrete_heat->started()) { m_concrete_heat->set_checks(poles); }
+        if (m_concrete_heat->started()) {
+            const std::string differs = m_concrete_heat->mismatch(poles);
+            if (!differs.empty()) { Abort("the conductor checkpoint '" + dir + "' does not fit together: " + differs); }
+            m_concrete_heat->set_checks(poles);
+        }
     } else if (erf_actuator::file_exists_everywhere(dir + "/concrete_heat")) {
         Print() << "conductors: WARNING the checkpoint's concrete temperatures are not used in this run (conductors.thermal.towers is "
                 << "false): the concrete poles are checked at their cold strength\n";

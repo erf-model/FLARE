@@ -30,7 +30,7 @@ the defaults, so that the check shows each is read.
 - `input_sounding`: still air, potential temperature 300 K, surface pressure 1000 hPa (the wind on
   the structures is the prescribed one).
 - `check_concrete_pole.py`: the check. Pure Python, no numpy, and no code shared with ERF. It
-  recomputes the cold ultimate moments by thin strips, the irradiance, every wall's temperatures by an
+  recomputes the cold ultimate moments by thin strips, the cracking moments, the irradiance, every wall's temperatures by an
   explicit scheme with steps of 0.1 s, the spalling, the ultimate moments left, the foundation's loads,
   the governing utilisation cold and heated, the deflection of the frame on its spalled sections and the
   capacity record. The script's header lists the steps.
@@ -69,7 +69,8 @@ the utilisations, and exits with 0:
 - a deflection of the cross-arm across the line of 0.062 m at the end (within 1 %).
 
 The fire burns to the end of the run, so the strands do not cool here. Their strength after cooling is covered by the
-unit tests `ConcreteHeat.TheStrandsRecoverInPart` and `ConcreteHeat.ASlimPoleDoesNotFailByCooling`.
+unit tests `ConcreteHeat.TheStrandsRecoverInPart`, `ConcreteHeat.ASlimPoleDoesNotFailByCooling` and
+`ConcreteHeat.AShorterFireCanLeaveAWeakerPole`.
 
 ## CTest
 
@@ -80,5 +81,6 @@ unit tests `ConcreteHeat.TheStrandsRecoverInPart` and `ConcreteHeat.ASlimPoleDoe
 | `Conductors_ConcreteSteelPoles` | with a steel pole's line beside it, 40 steps give the concrete pole's logs of the pole alone |
 | `Conductors_ConcretePole_RestartUnheatedAbort` | a restart without the heating from a spalled pole stops |
 | `Conductors_ConcretePole_RestartCellsAbort` | a restart with another number of rings stops |
+| `Conductors_ConcretePole_RestartMismatchAbort` | a restart from a checkpoint whose frame has spalled and whose wall has not stops |
 | `Conductors_ConcretePole_UnusedKeysNamed` | keys the run does not use are named |
 | `Conductors_ConcretePole_*Abort` | each key out of range, and keys on the wrong structure, stop the run |
