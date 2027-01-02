@@ -102,6 +102,9 @@ void FireLayer::write_checkpoint (const std::string& checkpointname) const
         amrex::Print() << "Writing fire structure ignition state to checkpoint" << std::endl;
         VisMF::Write(*ss, MultiFabFileFullPrefix(fire_lev, checkpointname, "Level_", "FireStructureState"));
     }
+    if (const amrex::MultiFab* vh = get_vegetation_heat()) {
+        VisMF::Write(*vh, MultiFabFileFullPrefix(fire_lev, checkpointname, "Level_", "FireVegetationHeat"));
+    }
     // State that carries across steps but was not written before: the spotting
     // diagnostics, which are recomputed only every spotting interval and held
     // in between; the temporal acceleration state; and the crown ROS carried
@@ -366,6 +369,7 @@ void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_
         restore_optional(get_structure_state_mut(), "FireStructureState");
         restore_structure_ignition_state();
     }
+    restore_optional(get_vegetation_heat_mut(), "FireVegetationHeat");
     restore_optional(get_albini_data_mut(),           "FireAlbiniData");
     restore_optional(get_accel_state_mut(),           "FireAccelState");
     restore_optional(get_crown_ros_active_mut(),      "FireCrownRosActive");

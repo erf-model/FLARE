@@ -1090,6 +1090,15 @@ add_test_fire_abort(FireStructureIgnition_flame_dHc_abort FireStructureIgnition 
 add_test_fire_abort(FireStructureIgnition_flame_no_heat_abort FireStructureIgnition inputs_flame
     "flame_contact needs heat_load_J_m2 > 0"
     "erf.fire.structures.ignition.heat_load_J_m2=0.0 erf.fire.structures.ignition.intensity_kW_m=100.0")
+# vegetation ignited by burning structures: the ranges of its inputs, and a source of heat
+add_test_fire_abort(FireStructureIgnition_veg_flux_abort FireStructureIgnition inputs_vegetation
+    "veg_flux_W_m2 must be in" "erf.fire.structures.ignition.veg_flux_W_m2=10.0")
+add_test_fire_abort(FireStructureIgnition_veg_heat_abort FireStructureIgnition inputs_vegetation
+    "veg_heat_J_m2 must be in" "erf.fire.structures.ignition.veg_heat_J_m2=0.5")
+add_test_fire_abort(FireStructureIgnition_veg_no_source_abort FireStructureIgnition inputs_vegetation
+    "veg_ignition needs the radiation" "erf.fire.structures.ignition.rad_fraction=0.0")
+add_test_fire_abort(FireStructureIgnition_veg_weak_flame_abort FireStructureIgnition inputs_vegetation
+    "flame_flux_W_m2 above veg_flux_W_m2" "erf.fire.structures.ignition.rad_fraction=0.0 erf.fire.structures.ignition.flame_contact=true erf.fire.structures.ignition.flame_flux_W_m2=9.0e3")
 # the Rothermel reaction-velocity exponent (erf.fire.reaction_velocity_formula), the
 # WRF-Fire fuel-load deflation (erf.fire.wrf_bmst_compat) and WRF-Fire's net fuel load
 # (erf.fire.wrf_net_fuel_load_formula): the head rate, calm and windy, against its

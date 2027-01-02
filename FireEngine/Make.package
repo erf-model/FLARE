@@ -13,6 +13,7 @@ CEXE_sources += ERF_Fire.cpp
 CEXE_sources += ERF_FirePlotfile.cpp
 CEXE_sources += ERF_StructureIgnition.cpp
 CEXE_sources += ERF_FlameContact.cpp
+CEXE_sources += ERF_VegetationIgnition.cpp
 CEXE_sources += ERF_CustomFuel.cpp
 CEXE_sources += ERF_FarsiteWindOutput.cpp
 CEXE_sources += ERF_FrozenWind.cpp
@@ -60,6 +61,7 @@ CEXE_headers += ERF_BehaveModel.H
 CEXE_headers += ERF_FuelWindHeight.H
 CEXE_headers += ERF_StructureIgnition.H
 CEXE_headers += ERF_FlameContact.H
+CEXE_headers += ERF_VegetationIgnition.H
 CEXE_headers += ERF_CustomFuel.H
 CEXE_headers += ERF_FuelModels.H
 

@@ -886,6 +886,18 @@ void FireLayer::initialize(const ERF& erf,
                                                            m_n_structures, m_params.exposure.ring,
                                                            m_params.fire_debug);
         m_struct_ign->build_footprints(*fire_structure_id);
+        if (m_params.structures.ignition.veg_ignition) {
+            m_veg_ign = std::make_unique<VegetationIgnition>(m_fg.ba, m_fg.dm,
+                                                             m_params.structures.ignition.veg_flux_W_m2,
+                                                             m_params.structures.ignition.veg_heat_J_m2);
+            const amrex::Real q_rad = m_struct_ign->peak_radiation_beside_footprint();
+            if (!m_params.structures.ignition.flame_contact
+                && q_rad <= m_params.structures.ignition.veg_flux_W_m2) {
+                amrex::Warning("[FIRE] erf.fire.structures.ignition.veg_ignition: the radiation beside the largest "
+                               "footprint peaks at " + std::to_string(q_rad * 1.0e-3) + " kW/m2, not above "
+                               "veg_flux_W_m2, so one structure alone cannot ignite the vegetation");
+            }
+        }
     }
 
     // Suppression: its own fields, and a mask for both propagation paths to
@@ -1685,6 +1697,20 @@ void FireLayer::advance(const FireForcing& forcing)
     if (m_struct_ign) {
         m_struct_ign->apply_heat_sources(m_current_time, *fire_heat_flux, *fire_structure_id,
                                          fire_wind_ref.get());
+    }
+
+    // The heat of the burning structures ignites the vegetation it falls on.
+    if (m_veg_ign) {
+        const amrex::Long n_lit = m_veg_ign->advance(
+            *m_struct_ign->rad_flux(), *fire_nonburnable, fire_fuel_load.get(),
+            m_params.moisture_dynamic ? fire_fuel_mc.get() : nullptr, m_params.moisture_1hr,
+            m_current_time + dt, dt, m_fg.geom, m_params.propagation_method != "levelset",
+            *fire_phi, *fire_arrival_time);
+        if (n_lit > 0) {
+            fire_fill_boundary(*fire_phi, m_fg.geom);
+            amrex::Print() << "[FIRE STRUCTURE] heat of burning structures ignited " << n_lit
+                           << " vegetation cells at t=" << m_current_time + dt << " s\n";
+        }
     }
 
     // Exposure accumulators: heat load integrates the flux over the

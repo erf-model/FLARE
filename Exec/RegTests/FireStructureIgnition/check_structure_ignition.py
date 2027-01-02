@@ -212,6 +212,48 @@ def check_flame(v, on):
           and abs(f(row, "footprint_heat_load_MJm2") - load_b) <= 1e-6 * load_b,
           f"B: flux {flux_b:.0f} W/m2, load {load_b:.4f} MJ/m2")
 
+def check_vegetation():
+    """The grass in the lee of A burns with veg_ignition and does not in
+    the radiation case, which is the same deck without it; a restart between
+    the first heat and the first ignition changes nothing."""
+    print("== vegetation")
+    names = ["fire_arrival_time", "fire_structure_id", "fire_phi"]
+    G, hdr = fields("plt_fire_vegetation_00040", names)
+    H, _ = fields("plt_fire_radiation_00040", names)
+    R, _ = fields("plt_fire_vegrestart_00040", names)
+    sid, at, old = G["fire_structure_id"], G["fire_arrival_time"], H["fire_arrival_time"]
+    a = cells(sid, 1.0)
+    i1, j0, j1 = max(i for i, _ in a), min(j for _, j in a), max(j for _, j in a)
+    lee = [(i1 + 1, j) for j in range(j0, j1 + 1)]
+    check("the front alone does not reach the lee of A", all(old[i][j] < 0.0 for i, j in lee),
+          f"{len(lee)} cells")
+    t = [at[i][j] for i, j in lee]
+    check("the grass in the lee of A is ignited", min(t) > 0.5, f"arrival {min(t):.1f} to {max(t):.1f} s")
+    # The arrival of each lee cell against the load summed here: the release of
+    # A and B from the CSV (a row every second step, the mean in between), the
+    # point sources of their footprints, and the limits of inputs_vegetation.
+    dx, dy, dt = hdr["dx"][0], hdr["dx"][1], 0.5
+    by_id = rows("vegetation"); q = {}
+    for s in (1, 2):
+        v = {round(f(r, "time_s") / dt): f(r, "structure_flux_Wm2") for r in by_id[s]}
+        q[s] = [v[k] if k in v else 0.5 * (v.get(k - 1, 0.0) + v.get(k + 1, 0.0)) for k in range(40)]
+    worst = 0.0
+    for (i, j), ta in zip(lee, t):
+        w = {s: sum(0.3 * dx * dy / (2.0 * math.pi * r2) for m, n in cells(sid, float(s))
+                    for r2 in [((i - m) * dx) ** 2 + ((j - n) * dy) ** 2] if r2 <= 60.0 ** 2) for s in (1, 2)}
+        load, k = 0.0, 0
+        while load < 1.7e5 and k < 40:
+            load += max(w[1] * q[1][k] + w[2] * q[2][k] - 1.0e4, 0.0) * dt / (1.0 + 1116.0 / 250.0 * 0.06)
+            k += 1
+        worst = max(worst, abs(k * dt - ta))
+    check("when the load is reached", worst < 0.51, f"largest difference {worst:.1f} s")
+    new = [(i, j) for i in range(len(at)) for j in range(len(at[0])) if at[i][j] >= 0.0 > old[i][j]]
+    far = max(min(math.hypot(i - m, j - n) for m, n in cells(sid, 1.0) + cells(sid, 2.0)) * dx for i, j in new)
+    check("the new fire is around A and B", 0.0 < far < 30.0, f"{len(new)} more cells burned, the farthest {far:.1f} m away")
+    check("no structure cell burns", all(sid[i][j] < 0.5 for i, j in new), "arrival time outside the footprints only")
+    worst = max(abs(x - y) for n in names for c, d in zip(G[n], R[n]) for x, y in zip(c, d))
+    check("identical after a restart before the ignition", worst < 1.0e-9, f"largest difference {worst:.1e}")
+
 def check_restart():
     print("== restart")
     a = last_plotfile("on"); b = last_plotfile("restart")
@@ -253,12 +295,13 @@ def check_restart():
     check("last CSV rows identical after restart", same, "; ".join(detail) if detail else f"{len(ra)} structures")
 
 if __name__ == "__main__":
-    args = sys.argv[1:] or ["on", "radiation", "flame", "noflame", "restart"]
+    args = sys.argv[1:] or ["on", "radiation", "flame", "noflame", "vegetation", "restart"]
     for a in args:
         if a == "on":          check_ignition_variant("on", False)
         elif a == "radiation": check_ignition_variant("radiation", True)
         elif a == "flame":     check_flame("flame", True)
         elif a == "noflame":   check_flame("noflame", False)
+        elif a == "vegetation": check_vegetation()
         elif a == "restart":   check_restart()
         elif a == "old":       check_ignition_variant("off", True)
         elif a.startswith("old:"):  # old:<variant>

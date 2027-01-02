@@ -291,6 +291,7 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
         add("  structure ignition", "structures.ignition.enable", on_off(fp.structures.ignition.enable));
         if (fp.structures.ignition.enable) {
             add("  structure flame contact", "structures.ignition.flame_contact", on_off(fp.structures.ignition.flame_contact));
+            add("  structures ignite vegetation", "structures.ignition.veg_ignition", on_off(fp.structures.ignition.veg_ignition));
         }
     }
     add("Suppression", "suppression.enable", on_off(fp.suppression.enable));

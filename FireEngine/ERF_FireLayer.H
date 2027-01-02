@@ -39,6 +39,7 @@
 // Phase 13A: Per-fuel wind height
 #include <ERF_FuelWindHeight.H>
 #include <ERF_StructureIgnition.H>
+#include <ERF_VegetationIgnition.H>
 #include <ERF_FarsiteWindOutput.H>
 // Phase 13B: ROS models
 #include <ERF_BalbiModel.H>
@@ -756,6 +757,10 @@ public:
     {
         return m_struct_ign ? m_struct_ign->state_field_mut() : nullptr;
     }
+    /// Heat load of the vegetation from burning structures [J/m2]; null unless
+    /// erf.fire.structures.ignition.veg_ignition.
+    const amrex::MultiFab* get_vegetation_heat() const { return m_veg_ign ? m_veg_ign->load_field() : nullptr; }
+    amrex::MultiFab* get_vegetation_heat_mut() { return m_veg_ign ? m_veg_ign->load_field_mut() : nullptr; }
     /// Incident radiant flux from burning structures [W/m2]; null unless ignition is on.
     const amrex::MultiFab* get_structure_rad_flux() const
     {
@@ -1030,6 +1035,7 @@ private:
     // per-structure state, the burning structures' heat and ember sources and
     // the incident radiant flux on the fire grid (ERF_StructureIgnition.H).
     std::unique_ptr<StructureIgnition>       m_struct_ign;
+    std::unique_ptr<VegetationIgnition>      m_veg_ign;             // null without structures.ignition.veg_ignition
     /// FARSITE/FlamMap gridded winds (erf.fire.farsite_winds.*); null when off
     std::unique_ptr<FarsiteWindWriter>       m_farsite_winds;
     /// Frozen GUST wind (erf.fire.frozen_wind.file); null when off. The

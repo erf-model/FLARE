@@ -1187,7 +1187,7 @@ at the first regrid).
 of a house, with a second house 20 m downwind and a third 90 m further, for
 40 steps with structure ignition off and on, in a radiation-only variant, with
 the flame of the first house as the only heat on the second, with that flame
-switched off, and restarted from step 20 (:ref:`sec:WUIStructureIgnition`). It requires the
+switched off, with the radiation igniting the grass, and restarted from step 20 (:ref:`sec:WUIStructureIgnition`). It requires the
 first house to ignite from the heat load at its wall, a second house to
 ignite later (from the first's radiation alone in the radiation-only variant,
 where the front never reaches its wall band and the third house stays
@@ -1197,6 +1197,8 @@ the step-10 plotfile to equal the point-source sum recomputed in the checker,
 the second house to ignite with the flame and not without it, the flame's flux
 to equal the published formulas recomputed in the checker and the footprint
 columns of the CSV to equal the plotfile,
+the grass in the lee of the first house to ignite when the recomputed heat load
+reaches its limit and to give the same fields after a restart at step 6,
 the restart to reproduce the last CSV rows, and the same checker to fail on
 the ignition-off run, whose CSV has no state column.
 ``FireStructureIgnition_no_exposure_abort``,
@@ -1206,7 +1208,10 @@ reads, with a burn curve whose growth phase alone would release more than
 (1 - ``decay_fraction``) of the fuel load, and with ``decay_fraction`` = 1. The
 three ``FireStructureIgnition_flame_*_abort`` tests pass when it stops for a
 flame flux or a heat of combustion out of range, or for ``flame_contact``
-without the heat-load criterion.
+without the heat-load criterion. The four
+``FireStructureIgnition_veg_*_abort`` tests do the same for the inputs of
+``veg_ignition``: its flux and heat load out of range, no source of heat, and a flame
+below the minimum flux.
 
 PBL start-up check
 ------------------

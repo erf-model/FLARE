@@ -6667,6 +6667,15 @@ Fuel and moisture
 | **erf.fire.structures.ignition.flame_dHc_J_kg**| Heat of combustion [J/kg] that turns the heat release into | Real in [5e6, 5e7]             | 1.5e7                  |
 |                                                | the mass flux the flame length follows from                |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.structures.ignition.veg_ignition**  | The heat of burning structures ignites the vegetation      | Boolean                        | false                  |
+|                                                | around them; needs their radiation or flame_contact        |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.structures.ignition.veg_flux_W_m2** | Flux below which the vegetation collects no heat load      | Real in [5e3, 5e4]             | 1.35e4                 |
+|                                                | [W/m2]; the default is for dry pine needles                |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.structures.ignition.veg_heat_J_m2** | Heat load above that flux at which dry fuel ignites        | Real in [1e4, 1e7]             | 4.4e5                  |
+|                                                | [J/m2]; the 1-hour moisture raises it                      |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 
 
 Ignition

@@ -194,6 +194,54 @@ with its axis 15.6° above the ground and its tip 8.3 m from the centre along th
 ground; 150 kW/m² gives 7.1 m and 500 kW/m² 10.6 m. The tip is lower than
 measured: seen from the centre it stands 9° above the ground.
 
+Vegetation ignited by a burning structure
+-----------------------------------------
+
+With :cpp:`erf.fire.structures.ignition.veg_ignition` the incident flux
+:math:`q` of the burning structures (their radiation and, with
+``flame_contact``, their flames) also ignites the vegetation it falls on. Litter
+under a constant flux ignites after a time :math:`t` with :math:`1/t` linear in
+:math:`q` (Mindykowski et al. 2011, figures 3b and 5), so
+:math:`(q - q_{min})\, t` is a constant of the fuel. For a flux that changes in
+time a cell ignites when
+
+.. math::
+
+   \int \frac{\max(q - q_{min},\, 0)}{1 + \frac{1116}{250} M}\, dt \ge E,
+
+where :math:`q_{min}` is :cpp:`erf.fire.structures.ignition.veg_flux_W_m2`,
+:math:`E` is :cpp:`erf.fire.structures.ignition.veg_heat_J_m2` and :math:`M` the
+moisture of the 1-hour fuel as a fraction (the field of the moisture model when
+``moisture_dynamic`` is on). The denominator is the ratio of the heats of
+preignition of wet and dry fuel of Rothermel (1972), :math:`250 + 1116 M` BTU/lb.
+
+The cell then joins the fire as a disc of half a cell, with the end of the step as
+its arrival time. On the level-set path the cells around it take their distance to
+it over three cells and at least 8 m, as at an ignition by temperature; without
+that the artificial viscosity puts out a cell lit far ahead of the front. Only a burnable cell with fuel that has not burned
+ignites. The load is written to the checkpoint.
+
+The defaults are for dry maritime pine needles. From the paper's dimensionless
+fit :math:`\tau/t = 0.438\, q/q_{cr} - 0.395`, its equation 6 for
+:math:`\tau` and the measured :math:`q_{cr}`, with an ambient temperature of
+293 K and the depths of their Table 2 (for the 2 % bed the 3 cm of their sample
+holder, as in the paper):
+
+=================================  ===================  ======================  =====================
+Dry fuel                           :math:`q_{cr}`       :math:`q_{min}`         :math:`E`
+=================================  ===================  ======================  =====================
+Pine needles, 2 % solid (default)  15.0 kW/m²           13.5 kW/m²              0.44 MJ/m²
+Pine needles, 4 % solid            13.75 kW/m²          12.4 kW/m²              0.48 MJ/m²
+Pine needles, 8 % solid            12.5 kW/m²           11.3 kW/m²              0.46 MJ/m²
+Kermes oak leaves, 2.3 % solid     17.5 kW/m²           15.8 kW/m²              0.38 MJ/m²
+Shredded grass                     not measured         10 kW/m² (assumed)      0.09 to 0.19 MJ/m²
+=================================  ===================  ======================  =====================
+
+The grass values come from the ignition times of Dlugogorski et al. (2014), 15.1
+to 18.9 s at 20 kW/m² and 2.5 to 3.3 s at 45 kW/m², with the minimum flux
+assumed. Pitts (2007) found no glowing of two grasses below about 10 kW/m²
+without a pilot.
+
 Embers from a burning structure
 -------------------------------
 
@@ -222,7 +270,8 @@ may turn ``flame_contact`` on. The heat load on the footprints then counts from
 the start of the run, with the radiation received before, so a structure past the
 threshold ignites at the first step; give such a restart a new
 :cpp:`erf.fire.exposure.file`, because its rows have two columns more than the
-header of the old one.
+header of the old one. ``veg_ignition`` may also be turned on; its heat load
+counts from the restart only.
 
 The state lives on the fire grid as a four-component field on the footprint
 cells: the state code (0 unignited, 1 burning, 2 burned out), the ignition
@@ -263,14 +312,20 @@ same checker run on the old path fails, since that CSV has no state column.
 the three ``FireStructureIgnition_flame_*_abort`` prove the start-up checks. The
 script also runs B's ignition by A's flame alone (no radiation, no embers) and
 the same deck without the flame, where B must not ignite, and compares the
-flame's flux with the formulas written again in the checker. The
+flame's flux with the formulas written again in the checker. A last variant runs
+the radiation deck with ``veg_ignition``: the grass in the lee of A ignites when the
+load recomputed from the releases in the CSV says so, and a restart between the
+first heat and the first ignition changes nothing. The four
+``FireStructureIgnition_veg_*_abort`` tests cover its inputs. The
 ``ignition`` variant of :ref:`sec:WUIValidation` runs the curve's placeholder
 defaults on the subdivision.
 
 The unit tests (``Tests/Unit/Fire/ERF_GTestStructureIgnition.cpp``) check the
 shape and the energy budget of the burn curve (its integral is the fuel load
 to 1e-6), the split the decay fraction sets, the rejected inputs, the point-source kernel and the precedence and
-switches of the ignition rule.
+switches of the ignition rule. ``ERF_GTestVegetationIgnition.cpp`` checks the
+vegetation's load against the measured ignition times, its rule on a grid, and that
+a cell lit 500 m ahead of the front keeps burning and spreads.
 
 Limitations
 -----------
@@ -298,7 +353,26 @@ Limitations
 - The per-structure reductions run on the host every step over the wall bands,
   as the exposure CSV does; with thousands of structures on a large fire grid
   they cost as much as the spotting model's host copy.
-- A structure's own state does not change the fire around it: its footprint
+- The moisture factor comes from a spread model, not from ignition tests. The
+  ignition times of poplar slabs (McAllister et al. 2011) rise by 20 to 38 % at
+  8 % moisture, where the factor is 1.36, and by 36 to 72 % at 18.5 %, where it
+  is 1.83.
+- The ignition data are for a pilot flame 1 cm above the bed and a flux normal to
+  it. The model has no pilot and no angle of incidence for flat litter, and both
+  make it ignite early.
+- The flux is the value at the cell centre, and a flame counts by the share of the
+  cell it covers, so the ignition depends on the cell size. Beside a 10 m house with
+  the default curve the radiation is 29, 20, 9 and 5 kW/m² on cells of 1, 2, 5 and
+  10 m, and only the first two are above the default minimum. A footprint of fewer
+  than 3 by 3 cells stays below it on any grid; the run warns at start-up. A cell less
+  than 27 % covered by a 50 kW/m² flame does not ignite either.
+- Fuel above its moisture of extinction still ignites, later, as it does under an
+  ember; its fire then does not spread.
+- The vegetation does not cool: a load stays when the flux falls below the
+  minimum. Flux from burning vegetation does not count, since the spread model
+  holds it. An ignited cell starts a new fire of one cell, so the time it takes
+  to grow depends on the cell size.
+- A structure's own state does not change the fuel around it: its footprint
   stays non-burnable and its fuel zero, so its release is not a fuel budget.
 
 References
@@ -307,6 +381,10 @@ References
 - Cohen, J. D. (2004). Relating flame radiation to home ignition using modeling and experimental crown fires. Canadian Journal of Forest Research, 34, 1616-1626. doi:10.1139/x04-049
 - Masoudvaziri, N., Szasdi Bardales, F., Keskin, O. K., Sarreshtehdari, A., Sun, K., Elhami-Khorasani, N. (2021). Streamlined wildland-urban interface fire tracing (SWUIFT): Modeling wildfire spread in communities. Environmental Modelling & Software, 143, 105097. doi:10.1016/j.envsoft.2021.105097
 - Thomas, P. H. (1963). The size of flames from natural fires. Symposium (International) on Combustion, 9, 844-859. doi:10.1016/S0082-0784(63)80091-0
+- Mindykowski, P., Fuentes, A., Consalvi, J. L., Porterie, B. (2011). Piloted ignition of wildland fuels. Fire Safety Journal, 46, 34-40. doi:10.1016/j.firesaf.2010.09.003
+- Dlugogorski, B. Z., Hirunpraditkoon, S., Kennedy, E. M. (2014). Ignition temperature and surface emissivity of heterogeneous loosely packed materials from pyrometric measurements. Fire Safety Science, 11, 262-275. doi:10.3801/IAFSS.FSS.11-262
+- Pitts, W. M. (2007). Ignition of cellulosic fuels by heated and radiative surfaces. NIST Technical Note 1481.
+- McAllister, S., Finney, M., Cohen, J. (2011). Critical mass flux for flaming ignition of wood as a function of external radiant heat flux and moisture content. 7th US National Technical Meeting of the Combustion Institute, Atlanta.
 - FERC (2013). Report on liquefied natural gas fires, Docket AD13-4, equation 7 (the tilt correlation of the American Gas Association).
 - Hedayati, F., Gorham, D., Monroy, X., Marandi, M., Sluder, E., Gollner, M., Cui, W., Merhi, A. (2026). Wind-driven building-to-building fire spread: experimental results and probabilistic modeling. Fire Technology, 62, 32. doi:10.1007/s10694-025-01854-3
 - Albini, F. A. (1983). Potential spotting distance from wind-driven surface fires. USDA Forest Service Research Paper INT-309. https://firedoc.nist.gov/article/zXczXYQBWEcjUZEYBfF9

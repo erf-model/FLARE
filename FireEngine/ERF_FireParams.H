@@ -864,6 +864,12 @@ struct FireParams
             bool        flame_contact           = false;
             amrex::Real flame_flux_W_m2         = 5.0e4;  ///< Heat flux inside a flame [W/m2] (placeholder)
             amrex::Real flame_dHc_J_kg = 1.5e7;  ///< Turns the release into the mass flux of the flame length [J/kg]
+            // The heat of a burning structure ignites the vegetation around
+            // it (ERF_VegetationIgnition.H). The two values are those of dry
+            // maritime pine needles, Mindykowski et al. (2011), bed MP1.
+            bool        veg_ignition = false;
+            amrex::Real veg_flux_W_m2 = 1.35e4;  ///< Flux below which nothing is added to the load [W/m2]
+            amrex::Real veg_heat_J_m2     = 4.4e5;   ///< Load above that flux at ignition, dry fuel [J/m2]
         } ignition;
     } structures;
 
@@ -1899,6 +1905,9 @@ struct FireParams
            pp.query("structures.ignition.flame_contact",           st_ig.flame_contact);
            pp.query("structures.ignition.flame_flux_W_m2",         st_ig.flame_flux_W_m2);
            pp.query("structures.ignition.flame_dHc_J_kg", st_ig.flame_dHc_J_kg);
+           pp.query("structures.ignition.veg_ignition", st_ig.veg_ignition);
+           pp.query("structures.ignition.veg_flux_W_m2", st_ig.veg_flux_W_m2);
+           pp.query("structures.ignition.veg_heat_J_m2",     st_ig.veg_heat_J_m2);
        }
        pp.queryarr("fuel_map.nonburnable_codes", fuel_map.nonburnable_codes);
        pp.query("fuel_map.fuel_set",       fuel_map.fuel_set);
@@ -2029,9 +2038,13 @@ struct FireParams
                   "structures.ignition.growth_time_s", "structures.ignition.decay_fraction",
                   "structures.ignition.rad_fraction",
                   "structures.ignition.rad_radius_m", "structures.ignition.flame_contact",
-                  "structures.ignition.flame_flux_W_m2", "structures.ignition.flame_dHc_J_kg"});
+                  "structures.ignition.flame_flux_W_m2", "structures.ignition.flame_dHc_J_kg",
+                  "structures.ignition.veg_ignition",
+                  "structures.ignition.veg_flux_W_m2", "structures.ignition.veg_heat_J_m2"});
        keys_need("structures.ignition.flame_contact", structures.ignition.flame_contact,
                  {"structures.ignition.flame_flux_W_m2", "structures.ignition.flame_dHc_J_kg"});
+       keys_need("structures.ignition.veg_ignition", structures.ignition.veg_ignition,
+                 {"structures.ignition.veg_flux_W_m2", "structures.ignition.veg_heat_J_m2"});
        if (heat_open_fraction && !structures.enable) {
            amrex::Abort("erf.fire.heat_open_fraction needs erf.fire.structures.enable");
        }
@@ -2088,6 +2101,23 @@ struct FireParams
                }
                if (!(st_ig.flame_dHc_J_kg >= 5.0e6 && st_ig.flame_dHc_J_kg <= 5.0e7)) {
                    amrex::Abort("erf.fire.structures.ignition.flame_dHc_J_kg must be in [5e6, 5e7] J/kg");
+               }
+           }
+           if (st_ig.veg_ignition) {
+               if (!st_ig.flame_contact && !(st_ig.rad_fraction > 0.0 && st_ig.rad_radius_m > 0.0)) {
+                   amrex::Abort("erf.fire.structures.ignition.veg_ignition needs the radiation "
+                                "(rad_fraction and rad_radius_m > 0) or flame_contact: nothing heats the vegetation");
+               }
+               if (!(st_ig.veg_flux_W_m2 >= 5.0e3 && st_ig.veg_flux_W_m2 <= 5.0e4)) {
+                   amrex::Abort("erf.fire.structures.ignition.veg_flux_W_m2 must be in [5e3, 5e4] W/m2");
+               }
+               if (!(st_ig.rad_fraction > 0.0 && st_ig.rad_radius_m > 0.0)
+                   && st_ig.flame_flux_W_m2 <= st_ig.veg_flux_W_m2) {
+                   amrex::Abort("erf.fire.structures.ignition.veg_ignition without radiation needs "
+                                "flame_flux_W_m2 above veg_flux_W_m2: the flames never heat the vegetation");
+               }
+               if (!(st_ig.veg_heat_J_m2 >= 1.0e4 && st_ig.veg_heat_J_m2 <= 1.0e7)) {
+                   amrex::Abort("erf.fire.structures.ignition.veg_heat_J_m2 must be in [1e4, 1e7] J/m2");
                }
            }
        }
