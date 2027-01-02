@@ -65,7 +65,7 @@ outputs, and runs the checker on `inputs_off`, where it must fail.
   12(ii), tilt `cos = 1/sqrt(u*)`) from A's release and the wind around it.
   With `flame_contact = false` (`noflame`) B stays unignited.
 - **Vegetation** (`vegetation`): the grass in the lee of A ignites at 10.0 to
-  14.5 s from A's radiation; in the `radiation` case, the same deck without
+  14.5 s from A's radiation, when the load recomputed in the checker reaches the limit; in the `radiation` case, the same deck without
   `veg_ignition`, the front does not reach it. A restart from step 6, after the
   first heat and before the first ignition, gives the same step-40 fields.
 - **Restart**: the run restarted from step 20 reproduces the last CSV row of
@@ -109,5 +109,5 @@ phase alone would release more than (1 - decay_fraction) of the fuel load;
 `FireStructureIgnition_flame_*_abort` tests pass when the run stops for a flame
 flux or a heat of combustion out of range, or for `flame_contact` without the
 heat-load criterion.
-The three `FireStructureIgnition_veg_*_abort` tests do the same for the inputs of
+The four `FireStructureIgnition_veg_*_abort` tests do the same for the inputs of
 `veg_ignition`.

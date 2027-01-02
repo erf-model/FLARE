@@ -890,6 +890,13 @@ void FireLayer::initialize(const ERF& erf,
             m_veg_ign = std::make_unique<VegetationIgnition>(m_fg.ba, m_fg.dm,
                                                              m_params.structures.ignition.veg_flux_W_m2,
                                                              m_params.structures.ignition.veg_heat_J_m2);
+            const amrex::Real q_rad = m_struct_ign->peak_radiation_beside_footprint();
+            if (!m_params.structures.ignition.flame_contact
+                && q_rad <= m_params.structures.ignition.veg_flux_W_m2) {
+                amrex::Warning("[FIRE] erf.fire.structures.ignition.veg_ignition: the radiation beside the largest "
+                               "footprint peaks at " + std::to_string(q_rad * 1.0e-3) + " kW/m2, not above "
+                               "veg_flux_W_m2, so one structure alone cannot ignite the vegetation");
+            }
         }
     }
 

@@ -1,5 +1,5 @@
 #include <ERF_VegetationIgnition.H>
-#include <ERF_AlbiniSpotting.H>
+#include <ERF_FireIgnition.H>
 
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -24,16 +24,19 @@ Long VegetationIgnition::advance (const MultiFab& flux, const MultiFab& nonburna
 {
     const Real q_min = m_flux_min;
     const Real heat  = m_heat;
-    const Real h     = amrex::min(geom.CellSize(0), geom.CellSize(1));
-    // the cell alone, as the landing cell of an ember with a disc inside it
-    const Real lit   = albini_spot_stamp(h, 0.5_rt * h, true, h, normalized);
+    // a disc of half a cell: the cell alone
+    const Real radius = 0.5_rt * amrex::min(geom.CellSize(0), geom.CellSize(1));
+    const int  ns     = ignition_stamp_reach(geom, radius, normalized);
+    MultiFab flag(phi.boxArray(), phi.DistributionMap(), 1, IntVect(AMREX_D_DECL(ns, ns, 0)));
+    flag.setVal(0.0_rt);
 
     ReduceOps<ReduceOpSum> ops;
     ReduceData<Long> data(ops);
     for (MFIter mfi(*m_load, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
         const Box& bx = mfi.tilebox();
         auto const& load = m_load->array(mfi);
-        auto const& p    = phi.array(mfi);
+        auto const& f    = flag.array(mfi);
+        auto const& p    = phi.const_array(mfi);
         auto const& at   = arrival_time.array(mfi);
         auto const& q    = flux.const_array(mfi);
         auto const& nb   = nonburnable.const_array(mfi);
@@ -42,17 +45,21 @@ Long VegetationIgnition::advance (const MultiFab& flux, const MultiFab& nonburna
         auto const w = has_w ? fuel_load->const_array(mfi) : Array4<const Real>{};
         auto const m = has_m ? moisture->const_array(mfi) : Array4<const Real>{};
         ops.eval(bx, data, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Long> {
-            if (nb(i, j, k) > 0.5_rt || p(i, j, k) <= 0.0_rt || at(i, j, k) >= 0.0_rt) { return {0}; }
+            if (nb(i, j, k) > 0.5_rt || p(i, j, k) < 0.0_rt || at(i, j, k) >= 0.0_rt) { return {0}; }
             if (has_w && w(i, j, k) <= 0.0_rt) { return {0}; }
             load(i, j, k) += erf_vegetation_ignition::load_increment(
                 q(i, j, k), q_min, has_m ? m(i, j, k, 0) : m_uniform, dt);
             if (load(i, j, k) < heat) { return {0}; }
-            p(i, j, k)  = lit;
+            f(i, j, k)  = 1.0_rt;
             at(i, j, k) = time_new;
             return {1};
         });
     }
     Long n = amrex::get<0>(data.value(ops));
     ParallelDescriptor::ReduceLongSum(n);
+    if (n > 0) {
+        fire_fill_boundary(flag, geom);
+        stamp_flagged_cells(phi, flag, &nonburnable, geom, radius, normalized);
+    }
     return n;
 }

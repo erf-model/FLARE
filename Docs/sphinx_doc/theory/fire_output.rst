@@ -398,7 +398,8 @@ native engine writes:
   ``FireCrownRosActive``; with the stick moisture model, ``FireStickMC``;
   with :cpp:`erf.fire.precip_source = atmosphere`, ``FirePrecipAccumPrev``;
   with exposure, ``FireHeatLoad``, ``FirePeakIntensity`` and
-  ``FireEmberLandings``; with structure ignition, ``FireStructureState``;
+  ``FireEmberLandings``; with structure ignition, ``FireStructureState``,
+  and with its ``veg_ignition``, ``FireVegetationHeat``;
   with spotting, ``FireAlbiniData``; with the temporal acceleration model,
   ``FireAccelState``;
 * with suppression, the four fields ``FireSuppressionMask``,

@@ -221,7 +221,6 @@ def check_vegetation():
     G, hdr = fields("plt_fire_vegetation_00040", names)
     H, _ = fields("plt_fire_radiation_00040", names)
     R, _ = fields("plt_fire_vegrestart_00040", names)
-    Q, _ = fields("plt_fire_vegetation_00010", ["fire_structure_rad_flux"])
     sid, at, old = G["fire_structure_id"], G["fire_arrival_time"], H["fire_arrival_time"]
     a = cells(sid, 1.0)
     i1, j0, j1 = max(i for i, _ in a), min(j for _, j in a), max(j for _, j in a)
@@ -230,8 +229,25 @@ def check_vegetation():
           f"{len(lee)} cells")
     t = [at[i][j] for i, j in lee]
     check("the grass in the lee of A is ignited", min(t) > 0.5, f"arrival {min(t):.1f} to {max(t):.1f} s")
+    # The arrival of each lee cell against the load summed here: the release of
+    # A and B from the CSV (a row every second step, the mean in between), the
+    # point sources of their footprints, and the limits of inputs_vegetation.
+    dx, dy, dt = hdr["dx"][0], hdr["dx"][1], 0.5
+    by_id = rows("vegetation"); q = {}
+    for s in (1, 2):
+        v = {round(f(r, "time_s") / dt): f(r, "structure_flux_Wm2") for r in by_id[s]}
+        q[s] = [v[k] if k in v else 0.5 * (v.get(k - 1, 0.0) + v.get(k + 1, 0.0)) for k in range(40)]
+    worst = 0.0
+    for (i, j), ta in zip(lee, t):
+        w = {s: sum(0.3 * dx * dy / (2.0 * math.pi * r2) for m, n in cells(sid, float(s))
+                    for r2 in [((i - m) * dx) ** 2 + ((j - n) * dy) ** 2] if r2 <= 60.0 ** 2) for s in (1, 2)}
+        load, k = 0.0, 0
+        while load < 1.7e5 and k < 40:
+            load += max(w[1] * q[1][k] + w[2] * q[2][k] - 1.0e4, 0.0) * dt / (1.0 + 1116.0 / 250.0 * 0.06)
+            k += 1
+        worst = max(worst, abs(k * dt - ta))
+    check("when the load is reached", worst < 0.51, f"largest difference {worst:.1f} s")
     new = [(i, j) for i in range(len(at)) for j in range(len(at[0])) if at[i][j] >= 0.0 > old[i][j]]
-    dx = hdr["dx"][0]
     far = max(min(math.hypot(i - m, j - n) for m, n in cells(sid, 1.0) + cells(sid, 2.0)) * dx for i, j in new)
     check("the new fire is around A and B", 0.0 < far < 30.0, f"{len(new)} more cells burned, the farthest {far:.1f} m away")
     check("no structure cell burns", all(sid[i][j] < 0.5 for i, j in new), "arrival time outside the footprints only")

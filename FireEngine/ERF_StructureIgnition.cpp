@@ -3,6 +3,8 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <algorithm>
 #include <cmath>
+#include <set>
+#include <utility>
 
 using namespace amrex;
 using namespace erf_structure_ignition;
@@ -108,6 +110,38 @@ void StructureIgnition::build_footprints (const MultiFab& structure_id)
         Print() << "[FIRE DEBUG] Structure ignition: " << total << " footprint cells over "
                 << m_n << " structures\n";
     }
+}
+
+Real StructureIgnition::peak_radiation_beside_footprint () const
+{
+    int big = 1;
+    for (int s = 2; s <= m_n; ++s) { if (m_foot_i[s].size() > m_foot_i[big].size()) { big = s; } }
+    if (m_n < 1 || m_foot_i[big].empty()) { return 0.0_rt; }
+    const std::vector<int>& fi = m_foot_i[big];
+    const std::vector<int>& fj = m_foot_j[big];
+    std::set<std::pair<int, int>> foot;
+    for (std::size_t c = 0; c < fi.size(); ++c) { foot.insert({fi[c], fj[c]}); }
+    const Real dx = m_fg.geom.CellSize(0), dy = m_fg.geom.CellSize(1);
+    const Real P  = m_p.rad_fraction * m_curve.q_peak * dx * dy;
+    const Real R2 = m_p.rad_radius_m * m_p.rad_radius_m;
+    std::set<std::pair<int, int>> beside;
+    for (const auto& c : foot) {
+        for (const auto& n : {std::make_pair(c.first + 1, c.second), std::make_pair(c.first - 1, c.second),
+                              std::make_pair(c.first, c.second + 1), std::make_pair(c.first, c.second - 1)}) {
+            if (foot.count(n) == 0) { beside.insert(n); }
+        }
+    }
+    Real best = 0.0_rt;
+    for (const auto& n : beside) {
+        Real sum = 0.0_rt;
+        for (std::size_t c = 0; c < fi.size(); ++c) {
+            const Real x = static_cast<Real>(n.first - fi[c]) * dx, y = static_cast<Real>(n.second - fj[c]) * dy;
+            const Real r2 = x * x + y * y;
+            if (r2 <= R2) { sum += point_source_incident_flux(P, r2, 0.25_rt * dx * dx); }
+        }
+        best = std::max(best, sum);
+    }
+    return best;
 }
 
 void StructureIgnition::restore_from_field (const MultiFab& structure_id)

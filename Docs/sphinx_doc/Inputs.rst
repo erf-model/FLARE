@@ -6673,7 +6673,7 @@ Fuel and moisture
 | **erf.fire.structures.ignition.veg_flux_W_m2** | Flux below which the vegetation collects no heat load      | Real in [5e3, 5e4]             | 1.35e4                 |
 |                                                | [W/m2]; the default is for dry pine needles                |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.structures.ignition.veg_heat_J_m2** | Heat load above that flux at which dry fuel ignites        | Real in [1e4, 1e7]             | 5.0e5                  |
+| **erf.fire.structures.ignition.veg_heat_J_m2** | Heat load above that flux at which dry fuel ignites        | Real in [1e4, 1e7]             | 4.4e5                  |
 |                                                | [J/m2]; the 1-hour moisture raises it                      |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 

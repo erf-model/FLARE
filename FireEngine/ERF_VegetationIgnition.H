@@ -59,9 +59,11 @@ public:
     /**
      * @brief Add the flux of a step and ignite the cells that reach the load.
      *
-     * A cell ignites when it is ahead of the front (phi > 0), burnable, holds
-     * fuel and has not burned. Its phi takes the value of the cell an ember
-     * lands in, and its arrival time the end of the step. Collective.
+     * A cell ignites when it is ahead of the front (phi >= 0), burnable, holds
+     * fuel and has not burned. It is lit as a disc of half a cell with
+     * stamp_flagged_cells(), which on the level-set path also writes the
+     * distance around it so that the fire does not go out, and its arrival
+     * time is the end of the step. Collective.
      *
      * @param[in]     flux         Incident flux of the burning structures [W/m2]
      * @param[in]     nonburnable  1 where nothing burns

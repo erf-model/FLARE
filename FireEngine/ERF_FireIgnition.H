@@ -101,90 +101,63 @@ void initialize_ignition(
     }
 }
 
+/// Width [m] of the distance band stamped beyond a new ignition (stamp_flagged_cells)
+inline
+amrex::Real ignition_band (const amrex::Geometry& geom_fire, bool normalized)
+{
+    const amrex::Real h = amrex::min(geom_fire.CellSize(0), geom_fire.CellSize(1));
+    return normalized ? amrex::Real(0.0) : amrex::max(amrex::Real(3.0) * h, amrex::Real(8.0));
+}
+
+/// Ghost cells in x and y the flag of stamp_flagged_cells needs
+inline
+int ignition_stamp_reach (const amrex::Geometry& geom_fire, amrex::Real radius, bool normalized)
+{
+    const amrex::Real h = amrex::min(geom_fire.CellSize(0), geom_fire.CellSize(1));
+    return amrex::max(1, static_cast<int>(std::ceil((radius + ignition_band(geom_fire, normalized)) / h)));
+}
+
 /**
- * @brief Temperature-threshold ignition.
+ * @brief Light the cells within `radius` of the cells flagged 1.
  *
- * Every burnable, unburned fire cell (phi >= 0, not in the non-burnable mask)
- * whose near-surface air temperature exceeds T_thr is ignited as a disc of
- * radius `radius` around its centre, stamped with the min() semantics of the
- * scheduled ignitions so existing fire is never overwritten. The stamp is the
- * signed distance to the disc, in metres on the level-set path and divided
- * by the radius and clamped to [-1, 1] on the FARSITE path, matching
- * initialize_ignition(). The hot cell itself gets -radius (or -1).
- *
- * The temperature field is whatever the caller maps onto the fire grid; the
- * fire layer passes the k = 0 air temperature (theta times the Exner function,
- * compute_t_from_conservative) it already holds for the fuel-moisture update,
- * so in a coupled run the fire's own heating can start new fire and in a
- * one-way run only the initial atmosphere can.
+ * On the level-set path the stamp also writes the (positive) distance to
+ * the hot cell over a band beyond the disc. A stamp of the disc alone
+ * left its cells a deep local minimum in whatever phi the neighbours held
+ * (the no-disc start, the domain diagonal, or the distance to a fire far
+ * away): the artificial viscosity reads that jump as a Laplacian, a lift
+ * of 1.6 eps phi_bg / dx in one substep at CFL 0.4, and a one-cell
+ * ignition went back above zero once phi_bg exceeded about
+ * dx^2 / (1.6 eps) (5.6 km on 30 m cells, 160 m on 5 m cells), sooner over
+ * a few substeps, so the fire went out. The band is three cells (the
+ * reach of the WENO5 stencil and of the Laplacian) and at least 8 m: on
+ * fine cells the viscosity carries the lift in over several cells before
+ * the jump collapses (a three-cell band let a 1 m-cell ignition under a
+ * 14 km background go out within 20 substeps; 8 m holds it, and in a
+ * sweep of the scheme held to 1000 km backgrounds on 1 to 1.5 m cells).
+ * The band cells stay unburned (only a crossing below zero counts as an
+ * ignition); the FARSITE indicator has no gradient to keep and takes the
+ * disc alone.
  *
  * @param[in,out] phi         Level-set field on the fire grid
- * @param[in]     temp        Near-surface temperature on the fire grid [K]
- * @param[in]     nonburnable Non-burnable mask (> 0.5 blocks ignition), or nullptr
- * @param[in]     geom_fire   Fire grid geometry
- * @param[in]     T_thr       Ignition temperature [K]
- * @param[in]     radius      Disc radius [m] stamped around each hot cell (> 0)
+ * @param[in]     flag        1 in the cells to light, with ignition_stamp_reach() ghost cells, filled
+ * @param[in]     nonburnable Non-burnable mask (> 0.5 takes no stamp), or nullptr
+ * @param[in]     radius      Disc radius [m] around each flagged cell centre
  * @param[in]     normalized  FARSITE [-1, 1] convention when true, metres when false
  * @return Number of cells that went from unburned to burning, summed over ranks
  */
 inline
-amrex::Long apply_threshold_ignition(
-    amrex::MultiFab& phi,
-    const amrex::MultiFab& temp,
-    const amrex::MultiFab* nonburnable,
-    const amrex::Geometry& geom_fire,
-    amrex::Real T_thr, amrex::Real radius,
-    bool normalized)
+amrex::Long stamp_flagged_cells (amrex::MultiFab& phi, const amrex::MultiFab& flag,
+                                 const amrex::MultiFab* nonburnable,
+                                 const amrex::Geometry& geom_fire, amrex::Real radius, bool normalized)
 {
     using namespace amrex;
 
-    const auto dx = geom_fire.CellSizeArray();
-    const Real dmin_cell = amrex::min(dx[0], dx[1]);
-    // On the level-set path the stamp also writes the (positive) distance to
-    // the hot cell over a band beyond the disc. A stamp of the disc alone
-    // left its cells a deep local minimum in whatever phi the neighbours held
-    // (the no-disc start, the domain diagonal, or the distance to a fire far
-    // away): the artificial viscosity reads that jump as a Laplacian, a lift
-    // of 1.6 eps phi_bg / dx in one substep at CFL 0.4, and a one-cell
-    // ignition went back above zero once phi_bg exceeded about
-    // dx^2 / (1.6 eps) (5.6 km on 30 m cells, 160 m on 5 m cells), sooner over
-    // a few substeps, so the fire went out. The band is three cells (the
-    // reach of the WENO5 stencil and of the Laplacian) and at least 8 m: on
-    // fine cells the viscosity carries the lift in over several cells before
-    // the jump collapses (a three-cell band let a 1 m-cell ignition under a
-    // 14 km background go out within 20 substeps; 8 m holds it, and in a
-    // sweep of the scheme held to 1000 km backgrounds on 1 to 1.5 m cells).
-    // The band cells stay unburned (only a crossing below zero counts as an
-    // ignition); the FARSITE indicator has no gradient to keep and takes the
-    // disc alone.
-    const Real band = normalized ? 0.0_rt : amrex::max(3.0_rt * dmin_cell, Real(8.0));
-    const int ns = amrex::max(1, static_cast<int>(std::ceil((radius + band) / dmin_cell)));
-
-    // Pass 1: flag the hot, burnable, unburned cells, with enough ghost cells
-    // in x and y for the stencil of pass 2 (filled across ranks and periodic
-    // faces, and copied from the nearest interior cell outside a
-    // non-periodic face); none in z, where the fire grid is one cell.
-    MultiFab flag(phi.boxArray(), phi.DistributionMap(), 1, IntVect(AMREX_D_DECL(ns, ns, 0)));
-    flag.setVal(0.0_rt);
+    const auto dx     = geom_fire.CellSizeArray();
+    const Real band   = ignition_band(geom_fire, normalized);
+    const int  ns     = ignition_stamp_reach(geom_fire, radius, normalized);
     const bool has_nb = (nonburnable != nullptr);
-    for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
-        const Box& bx = mfi.validbox();
-        auto const& f = flag.array(mfi);
-        auto const& p = phi.const_array(mfi);
-        auto const& T = temp.const_array(mfi);
-        Array4<const Real> nb;
-        if (has_nb) { nb = nonburnable->const_array(mfi); }
-        ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
-            const bool burnable = !has_nb || nb(i, j, k) < 0.5_rt;
-            f(i, j, k) = (burnable && p(i, j, k) >= 0.0_rt && T(i, j, k) > T_thr) ? 1.0_rt : 0.0_rt;
-        });
-    }
-    // Nothing hot anywhere (the usual step): no halo exchange and no stencil
-    // pass. The sum is global, so every rank takes the same branch.
-    if (flag.sum(0) < 0.5_rt) { return amrex::Long(0); }
-    fire_fill_boundary(flag, geom_fire);
 
-    // Pass 2: every cell within `radius` (plus the band on the level-set
+    // Every cell within `radius` (plus the band on the level-set
     // path) of a flagged cell takes the signed distance to the nearest
     // flagged centre, min-merged with the fire it already carries. Cells that
     // turn from unburned to burning are counted.
@@ -226,6 +199,73 @@ amrex::Long apply_threshold_ignition(
     amrex::Long n_ignited = amrex::get<0>(reduce_data.value(reduce_op));
     ParallelDescriptor::ReduceLongSum(n_ignited);
     return n_ignited;
+}
+
+/**
+ * @brief Temperature-threshold ignition.
+ *
+ * Every burnable, unburned fire cell (phi >= 0, not in the non-burnable mask)
+ * whose near-surface air temperature exceeds T_thr is ignited as a disc of
+ * radius `radius` around its centre, stamped with the min() semantics of the
+ * scheduled ignitions so existing fire is never overwritten. The stamp is the
+ * signed distance to the disc, in metres on the level-set path and divided
+ * by the radius and clamped to [-1, 1] on the FARSITE path, matching
+ * initialize_ignition(). The hot cell itself gets -radius (or -1).
+ *
+ * The temperature field is whatever the caller maps onto the fire grid; the
+ * fire layer passes the k = 0 air temperature (theta times the Exner function,
+ * compute_t_from_conservative) it already holds for the fuel-moisture update,
+ * so in a coupled run the fire's own heating can start new fire and in a
+ * one-way run only the initial atmosphere can.
+ *
+ * @param[in,out] phi         Level-set field on the fire grid
+ * @param[in]     temp        Near-surface temperature on the fire grid [K]
+ * @param[in]     nonburnable Non-burnable mask (> 0.5 blocks ignition), or nullptr
+ * @param[in]     geom_fire   Fire grid geometry
+ * @param[in]     T_thr       Ignition temperature [K]
+ * @param[in]     radius      Disc radius [m] stamped around each hot cell (> 0)
+ * @param[in]     normalized  FARSITE [-1, 1] convention when true, metres when false
+ * @return Number of cells that went from unburned to burning, summed over ranks
+ */
+inline
+amrex::Long apply_threshold_ignition(
+    amrex::MultiFab& phi,
+    const amrex::MultiFab& temp,
+    const amrex::MultiFab* nonburnable,
+    const amrex::Geometry& geom_fire,
+    amrex::Real T_thr, amrex::Real radius,
+    bool normalized)
+{
+    using namespace amrex;
+
+    const int ns = ignition_stamp_reach(geom_fire, radius, normalized);
+
+    // Pass 1: flag the hot, burnable, unburned cells, with enough ghost cells
+    // in x and y for the stencil of pass 2 (filled across ranks and periodic
+    // faces, and copied from the nearest interior cell outside a
+    // non-periodic face); none in z, where the fire grid is one cell.
+    MultiFab flag(phi.boxArray(), phi.DistributionMap(), 1, IntVect(AMREX_D_DECL(ns, ns, 0)));
+    flag.setVal(0.0_rt);
+    const bool has_nb = (nonburnable != nullptr);
+    for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+        const Box& bx = mfi.validbox();
+        auto const& f = flag.array(mfi);
+        auto const& p = phi.const_array(mfi);
+        auto const& T = temp.const_array(mfi);
+        Array4<const Real> nb;
+        if (has_nb) { nb = nonburnable->const_array(mfi); }
+        ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            const bool burnable = !has_nb || nb(i, j, k) < 0.5_rt;
+            f(i, j, k) = (burnable && p(i, j, k) >= 0.0_rt && T(i, j, k) > T_thr) ? 1.0_rt : 0.0_rt;
+        });
+    }
+    // Nothing hot anywhere (the usual step): no halo exchange and no stencil
+    // pass. The sum is global, so every rank takes the same branch.
+    if (flag.sum(0) < 0.5_rt) { return amrex::Long(0); }
+    fire_fill_boundary(flag, geom_fire);
+
+    // Pass 2: light the disc of every flagged cell.
+    return stamp_flagged_cells(phi, flag, nonburnable, geom_fire, radius, normalized);
 }
 
 #endif // ERF_FIRE_IGNITION_H

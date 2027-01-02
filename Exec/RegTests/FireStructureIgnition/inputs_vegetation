@@ -9,4 +9,4 @@ erf.fire.fire_stats_csv_file = "fire_stats_vegetation.csv"
 erf.fire.exposure.file = "exposure_vegetation.csv"
 erf.fire.structures.ignition.veg_ignition = true
 erf.fire.structures.ignition.veg_flux_W_m2 = 1.0e4   # (default 1.35e4)
-erf.fire.structures.ignition.veg_heat_J_m2 = 1.7e5       # (default 5e5)
+erf.fire.structures.ignition.veg_heat_J_m2 = 1.7e5       # (default 4.4e5)

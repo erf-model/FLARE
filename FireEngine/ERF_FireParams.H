@@ -869,7 +869,7 @@ struct FireParams
             // maritime pine needles, Mindykowski et al. (2011), bed MP1.
             bool        veg_ignition = false;
             amrex::Real veg_flux_W_m2 = 1.35e4;  ///< Flux below which nothing is added to the load [W/m2]
-            amrex::Real veg_heat_J_m2     = 5.0e5;   ///< Load above that flux at ignition, dry fuel [J/m2]
+            amrex::Real veg_heat_J_m2     = 4.4e5;   ///< Load above that flux at ignition, dry fuel [J/m2]
         } ignition;
     } structures;
 
@@ -2110,6 +2110,11 @@ struct FireParams
                }
                if (!(st_ig.veg_flux_W_m2 >= 5.0e3 && st_ig.veg_flux_W_m2 <= 5.0e4)) {
                    amrex::Abort("erf.fire.structures.ignition.veg_flux_W_m2 must be in [5e3, 5e4] W/m2");
+               }
+               if (!(st_ig.rad_fraction > 0.0 && st_ig.rad_radius_m > 0.0)
+                   && st_ig.flame_flux_W_m2 <= st_ig.veg_flux_W_m2) {
+                   amrex::Abort("erf.fire.structures.ignition.veg_ignition without radiation needs "
+                                "flame_flux_W_m2 above veg_flux_W_m2: the flames never heat the vegetation");
                }
                if (!(st_ig.veg_heat_J_m2 >= 1.0e4 && st_ig.veg_heat_J_m2 <= 1.0e7)) {
                    amrex::Abort("erf.fire.structures.ignition.veg_heat_J_m2 must be in [1e4, 1e7] J/m2");

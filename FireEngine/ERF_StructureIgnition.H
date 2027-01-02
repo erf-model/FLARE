@@ -175,6 +175,10 @@ public:
     /// burning structure are known on every rank.
     void build_footprints (const amrex::MultiFab& structure_id);
 
+    /// Largest radiation [W/m2] a cell beside the largest footprint receives
+    /// at the peak of the burn curve, from that structure alone.
+    amrex::Real peak_radiation_beside_footprint () const;
+
     /// Collective. Rebuild the host-side state from the state field after a
     /// checkpoint restore (every footprint cell of a structure holds the same
     /// values; the maximum over the footprint is reduced across ranks).
